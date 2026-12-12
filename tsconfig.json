@@ -1,0 +1,9 @@
+{
+  "extends": "./tsconfig.base.json",
+  "compilerOptions": {
+    "noEmit": true,
+    "customConditions": ["@kiotajs/source"],
+    "rootDir": "."
+  },
+  "include": ["packages/*/src", "packages/*/test", "test", "*.config.ts"]
+}

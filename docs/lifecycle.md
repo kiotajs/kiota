@@ -1,0 +1,136 @@
+# Lifecycle
+
+> **Package:** `@kiotajs/core`
+
+An application is configured, then started once, then stopped. This page covers what each stage does, how to shut
+down gracefully, and the hooks a module can run along the way.
+
+## Stages
+
+1. **Configuring.** `install`, `route`, `group`, `intercept`, `exception`, `onResponse`, `config`, `onStart`, `onReady`,
+   `onStopping` and `onStop` are allowed only now; afterwards they throw `ApplicationError`.
+2. **`start(options?)`** reads the [configuration](configuration.md), validates the container (building every singleton,
+   see [validation](di/validation.md#validation-at-startup)), checks that every handler and interceptor service is
+   registered, hands the routes to the engine (which refuses a path it can't serve), runs the start hooks, starts the
+   engine, logs the address (`Listening on http://...`) and runs the ready hooks. It resolves to the address the engine
+   listens on. If any step fails, the app stops and `start` rethrows, so a bad config, a bad path or a taken port fails
+   at boot, not on the first request.
+3. **`stop(options?)`** runs the stopping hooks, stops the engine, which stops accepting connections, lets requests in
+   flight finish and closes keep-alive connections as their requests end, runs the stop hooks, then disposes the
+   container. It is safe to call more than once, and during `start`, which it waits for. `await using app = ...` calls
+   it too.
+
+## Graceful shutdown
+
+By default `stop` waits for requests in flight as long as they take, so one slow request or long-lived connection (a
+stream, a long poll) can hold shutdown forever. Give it a limit with `stop({ timeout })` or the app's `stopTimeout`
+option, in milliseconds: when it runs out, the engine closes the connections still open, and `stop` goes on. Handlers of
+those requests may still be running when the container is disposed, so their services can fail with `DisposedError`;
+their clients have lost the response either way. A process manager usually kills the process some seconds after
+`SIGTERM`, so pick a timeout below that.
+
+```ts no-run
+import { Application } from '@kiotajs/core';
+import { ExpressEngine } from '@kiotajs/express';
+
+const app = new Application(new ExpressEngine(), { stopTimeout: 10_000 });
+// ...install modules...
+await app.start({ port: 3000 });
+
+process.once('SIGTERM', () => {
+  // Waits up to 10 seconds for requests in flight, then closes their connections.
+  void app.stop();
+});
+```
+
+## Lifecycle hooks
+
+A module can run code as the app starts and stops:
+
+- `app.onStart(hook)` runs after the container is validated and before the engine listens, so no request arrives until
+  it is done: warm a cache, run migrations, start a background job. Hooks run in the order they were added and may be
+  async. If one throws, the app doesn't start.
+- `app.onStop(hook)` runs when the app stops, after the engine has stopped (no request is running) and before the
+  container is disposed (services still work): stop the job, flush a buffer. Hooks run in reverse order, so the last one
+  started stops first. One that throws doesn't stop the others or the disposal; `stop` rethrows its error.
+- `app.onReady(hook)` runs once the engine listens, with its address (`{ host, port }`): register with service
+  discovery, mark the app ready. Requests may already be arriving. Hooks run in the order they were added; if one
+  throws, the app stops and `start` rejects.
+- `app.onStopping(hook)` runs first thing when a listening app stops, before the engine stops, so requests are still
+  served: mark the app not ready and give load balancers time to notice before the engine stops taking connections.
+  Hooks run in reverse order; one that throws doesn't stop the shutdown, and `stop` rethrows its error. A retried
+  `stop` doesn't run them again.
+
+```ts
+import { Application, type Module } from '@kiotajs/core';
+import { ExpressEngine } from '@kiotajs/express';
+
+class Metrics {
+  readonly counts: number[] = [];
+  #timer: NodeJS.Timeout | undefined;
+  start(): void {
+    this.#timer = setInterval(() => this.counts.push(Date.now()), 1000);
+  }
+  stop(): void {
+    clearInterval(this.#timer);
+  }
+}
+
+const metrics: Module = (app) => {
+  app.container.class(Metrics);
+  app.onStart(() => {
+    app.container.get(Metrics).start();
+  });
+  app.onStop(() => {
+    app.container.get(Metrics).stop();
+  });
+};
+
+const app = new Application(new ExpressEngine()).install(metrics);
+await app.start();
+await app.stop(); // clears the timer, then disposes the container
+```
+
+A readiness check is the usual pair of `onReady` and `onStopping`. Under Kubernetes, say, a pod that gets `SIGTERM`
+keeps receiving traffic for a few seconds until the endpoints update: failing the check and waiting before the engine
+stops avoids refused connections.
+
+```ts no-run
+import { Application, reply, type Module } from '@kiotajs/core';
+import { ExpressEngine } from '@kiotajs/express';
+
+const readiness: Module = (app) => {
+  let ready = false;
+  app.get('/ready', () =>
+    ready ? { status: 'ready' } : reply(503, { status: 'not ready' }),
+  );
+  app.onReady(({ port }) => {
+    ready = true;
+    app.log.info(`Ready on port ${String(port)}`);
+  });
+  app.onStopping(async () => {
+    ready = false;
+    // Still serving: wait for the load balancer to stop sending traffic.
+    await new Promise((resolve) => setTimeout(resolve, 5_000));
+  });
+};
+
+const app = new Application(new ExpressEngine()).install(readiness);
+await app.start({ port: 3000 });
+process.once('SIGTERM', () => void app.stop());
+```
+
+Use stop hooks for work tied to the app running. To close a resource, give its registration a `dispose` hook instead:
+the container closes it whether or not the app started.
+
+## Details
+
+- The container is not locked after `start`: a service registered later works, but `start`'s validation never saw it, so
+  register everything in modules.
+- If `start` fails, the app stops: it disposes the singletons built so far, and runs the stop hooks if `start` got as
+  far as the start hooks (so write stop hooks to cope with a job that never started).
+- `stop` disposes the container's open scopes first, then its singletons, newest first.
+- If the engine fails to stop, `stop` rejects and leaves the container open, since requests may still be using it; call
+  `stop` again to retry.
+- When `stop` is called more than once, the first call's options apply. Called before `start`, it disposes the
+  container, and `start` can't be called afterwards.

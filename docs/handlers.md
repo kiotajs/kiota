@@ -1,0 +1,198 @@
+# Handlers as services
+
+> **Package:** `@kiotajs/core`
+
+A route's handler can be a function, but a handler with dependencies is better as a service: a class registered in the
+[container](di/README.md), built with what it needs, and resolved for each request. This page shows how, and how to
+choose its lifetime.
+
+## Three kinds of handler
+
+A route takes one of three things as its handler, and which one is always plain from what you pass:
+
+- a **function**, which is called with the call;
+- a **`RequestHandler` object**, anything with a `handle(call)` method, whose `handle` is called;
+- **`service(key)`**, a `RequestHandler` registered in the container under `key` (a class, a token, a string or a
+  symbol).
+
+`RequestHandler` has one method, `handle(call)`, that takes the request and returns the response. The call's `params`,
+`query`, `headers` and `receive` read the request, next to the request's `scope`. So a handler takes the services it
+needs in its constructor and reads the request from the call. Nothing in it belongs to one request, so one instance
+serves them all: a `singleton`, the container's default lifetime.
+
+```ts
+import {
+  Application,
+  HttpError,
+  service,
+  type Call,
+  type RequestHandler,
+} from '@kiotajs/core';
+import { ExpressEngine, type ExpressModule } from '@kiotajs/express';
+import { testClient } from '@kiotajs/testing';
+
+class UserRepository {
+  readonly #users = new Map([['7', 'Ada']]);
+  find(id: string): string | undefined {
+    return this.#users.get(id);
+  }
+}
+
+class UserHandler implements RequestHandler {
+  constructor(private readonly users: UserRepository) {}
+
+  handle({ param }: Call): unknown {
+    const id = param('id');
+    const name = this.users.find(id);
+    if (name === undefined) throw new HttpError(404, `No user ${id}`);
+    return { id, name };
+  }
+}
+
+const users: ExpressModule = (app) => {
+  app.container
+    .class(UserRepository)
+    .factory(UserHandler, (r) => new UserHandler(r.get(UserRepository)));
+  app.get('/users/:id', service(UserHandler));
+};
+
+await using client = await testClient(
+  new Application(new ExpressEngine()).install(users),
+);
+
+console.log(await (await client.get('/users/7')).json()); // { id: '7', name: 'Ada' }
+```
+
+`RequestHandler` and `Call` with the default `unknown` request and response suit a handler meant for any engine, as this
+one is. When a handler needs the engine's own objects, `Call<Request, Response>` gives it Express's types (as do
+`RequestHandler<Request, Response>` and `ExpressModule`). `ExpressRequest` is the token for the request in a scope, not
+its type.
+
+`service()` is what tells kiota to resolve rather than call: without it, a key is refused when the route is added. In
+TypeScript, `service(UserHandler)` is checked against the route, so a class without a `handle` method doesn't compile.
+`handle` can be a method or a field (`handle = (call) => ...`). `start` checks that every key named with `service()` is
+registered, and fails naming the missing ones, so a forgotten registration fails at boot.
+
+## A scope per request
+
+Each request gets a new [scope](di/resolution.md#scopes). It holds the engine's request and response as [scope
+values](di/resolution.md#scope-values), under the engine's `request` and `response` keys (`ExpressRequest` and
+`ExpressResponse` for Express), so scoped services can depend on them. The scope is disposed once the response has been
+sent (or the client went away), or the handler failed, so a scoped transaction or connection is always closed.
+`service(key)` resolves the handler from that scope, which is why any lifetime works for it.
+
+## Choosing how a handler gets what it needs
+
+Which lifetime to give a handler depends on what it needs, and the same choice applies to interceptor services:
+
+| Way                                             | Lifetime    | Use it when                                                                  |
+| ----------------------------------------------- | ----------- | ---------------------------------------------------------------------------- |
+| Read the request from the call (above)          | `singleton` | The default: its services live as long as the app (repositories, clients).   |
+| Take request-scoped services in the constructor | `scoped`    | Every request needs a service of its own, such as a transaction or the user. |
+| Resolve them from `call.scope` in `handle`      | `singleton` | Only some requests, or one branch, need a request-scoped service.            |
+| A function or a plain object, without `service` | none        | The route is small, or its dependencies don't need the container.            |
+
+**Read the request from the call.** Start here. The constructor takes what lives as long as the app, and `handle` reads
+everything about the request from the call: `params`, `query` and `headers` (see [Reading the
+request](requests.md#reading-the-request)), `call.receive(schema)` for the body. `start` builds every singleton while it
+validates the container (see [validation](di/validation.md#validation-at-startup)), so a handler whose dependencies are
+missing or broken fails at boot, not on the first request. A singleton can't take a request-scoped service in its
+constructor: the [scope rule](di/resolution.md#the-scope-rule) forbids it, and `start` fails with a `ScopeError` if one
+does. That includes the request itself (`ExpressRequest`), which is why it comes through the call.
+
+**Take request-scoped services in the constructor.** When every request needs a service that lives for that request
+only, such as a transaction or unit of work that the scope commits as it closes, or the current user built from the
+request, register the handler as `scoped` and take the service in its constructor. The handler is then built for each
+request, from that request's scope, so its dependencies are plain constructor parameters and a test passes them in. It
+costs one construction per request, and `start` doesn't build scoped services, so a broken factory shows up on the first
+request (a test with [`testClient`](testing.md) finds it). Keep reading the request from the call even here, rather than
+taking `ExpressRequest` in the constructor: the handler then works with any call it's given.
+[Interceptors](interceptors.md#pass-on-what-an-interceptor-found) shows an interceptor handing such a handler the
+signed-in user.
+
+**Resolve from `call.scope`.** When only one branch of a handler needs a request-scoped service, or a handler would need
+many that most requests don't use, keep it a singleton and resolve them inside `handle` with `call.scope.get(Key)`. Only
+the requests that reach that line build the service. The price is that the dependency no longer shows in the
+constructor, and nothing checks it until that line runs, so prefer the constructor when every request needs it.
+
+**A function or a plain object.** `app.get('/health', () => 'ok')` needs no class and no registration. A function
+reaches services through `call.scope` and module variables, as in the [quick
+start](application.md#create-and-start-an-application). Move to `service()` once a handler has dependencies worth
+injecting, or a test should swap them (see [Testing](testing.md)). A `transient` handler service also works, but it is
+built on every resolve and gains nothing over `scoped`.
+
+The second and third ways side by side, with a transaction that the scope commits once the response is sent:
+
+```ts
+import {
+  Application,
+  service,
+  type Call,
+  type RequestHandler,
+} from '@kiotajs/core';
+import { ExpressEngine, type ExpressModule } from '@kiotajs/express';
+import { testClient } from '@kiotajs/testing';
+
+class Database {
+  readonly log: string[] = [];
+}
+
+class Transaction implements Disposable {
+  constructor(private readonly db: Database) {
+    db.log.push('begin');
+  }
+  insert(row: string): void {
+    this.db.log.push(`insert ${row}`);
+  }
+  [Symbol.dispose](): void {
+    this.db.log.push('commit');
+  }
+}
+
+// Every request writes, so the transaction comes through the constructor.
+class CreateOrderHandler implements RequestHandler {
+  constructor(private readonly tx: Transaction) {}
+
+  handle({ param }: Call): unknown {
+    this.tx.insert(`order ${param('id')}`);
+    return 'created';
+  }
+}
+
+// Only a refresh writes, so the handler stays a singleton and asks the scope.
+class OrderReportHandler implements RequestHandler {
+  handle({ query, scope }: Call): unknown {
+    if (!query.has('refresh')) return 'cached report';
+    scope.get(Transaction).insert('report');
+    return 'fresh report';
+  }
+}
+
+const orders: ExpressModule = (app) => {
+  app.container
+    .class(Database)
+    .factory(Transaction, (r) => new Transaction(r.get(Database)), {
+      lifetime: 'scoped',
+    })
+    .factory(
+      CreateOrderHandler,
+      (r) => new CreateOrderHandler(r.get(Transaction)),
+      { lifetime: 'scoped' },
+    )
+    .class(OrderReportHandler);
+  app
+    .post('/orders/:id', service(CreateOrderHandler))
+    .get('/orders/report', service(OrderReportHandler));
+};
+
+const app = new Application(new ExpressEngine()).install(orders);
+await using client = await testClient(app);
+const { log } = app.container.get(Database);
+
+await client.post('/orders/7');
+console.log(log); // [ 'begin', 'insert order 7', 'commit' ]
+await client.get('/orders/report');
+console.log(log.length); // 3: no transaction for a cached report
+await client.get('/orders/report?refresh');
+console.log(log.slice(3)); // [ 'begin', 'insert report', 'commit' ]
+```

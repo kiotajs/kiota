@@ -1,0 +1,78 @@
+{
+  "$schema": "https://docs.renovatebot.com/renovate-schema.json",
+  "description": "Dependency updates for the kiota pnpm workspace and its GitHub Actions workflows.",
+  "extends": [
+    "config:recommended",
+    ":semanticCommitsDisabled",
+    ":maintainLockFilesWeekly",
+    "schedule:weekly"
+  ],
+  "labels": ["dependencies"],
+  "rangeStrategy": "bump",
+  "minimumReleaseAge": "1 day",
+  "internalChecksFilter": "strict",
+  "prConcurrentLimit": 5,
+  "dependencyDashboard": true,
+  "vulnerabilityAlerts": {
+    "labels": ["dependencies", "security"]
+  },
+  "packageRules": [
+    {
+      "description": "Peer ranges are the versions the packages promise to support: change them by hand, with a changeset.",
+      "matchDepTypes": ["peerDependencies"],
+      "enabled": false
+    },
+    {
+      "description": "Runtime dependencies of published packages: only move the range when a new version falls outside it, and label the PR so it gets a changeset.",
+      "matchFileNames": ["packages/**/package.json"],
+      "matchDepTypes": ["dependencies"],
+      "rangeStrategy": "replace",
+      "addLabels": ["needs changeset"]
+    },
+    {
+      "description": "The supported Node versions (.nvmrc, engines, the CI matrix) are a deliberate choice, not a routine update.",
+      "matchDepNames": ["node"],
+      "enabled": false
+    },
+    {
+      "description": "@types/node follows the oldest supported Node (22), not the newest.",
+      "matchPackageNames": ["@types/node"],
+      "allowedVersions": "<23"
+    },
+    {
+      "description": "typescript-eslint 8 supports TypeScript <6.1: a newer TypeScript waits for it.",
+      "matchPackageNames": ["typescript"],
+      "allowedVersions": "<6.1"
+    },
+    {
+      "groupName": "dev dependencies (non-major)",
+      "matchDepTypes": ["devDependencies"],
+      "matchUpdateTypes": ["minor", "patch"],
+      "description": "Minor and patch dev updates in one PR; the named groups below take their own packages out of it."
+    },
+    {
+      "groupName": "ESLint",
+      "matchPackageNames": ["eslint", "@eslint/**", "typescript-eslint"]
+    },
+    {
+      "groupName": "Vitest and Vite",
+      "matchPackageNames": ["vitest", "@vitest/**", "vite"]
+    },
+    {
+      "groupName": "Changesets",
+      "matchPackageNames": ["@changesets/**"]
+    },
+    {
+      "groupName": "Express",
+      "matchPackageNames": ["express", "@types/express"]
+    },
+    {
+      "groupName": "package checks",
+      "matchPackageNames": ["publint", "@arethetypeswrong/cli"]
+    },
+    {
+      "groupName": "GitHub Actions",
+      "matchManagers": ["github-actions"]
+    }
+  ]
+}

@@ -1,0 +1,204 @@
+import { describe, expect, it, vi } from 'vitest';
+import {
+  CircularDependencyError,
+  Container,
+  DisposedError,
+  NotRegisteredError,
+  ServiceNotCreatedError,
+  Token,
+  ValidationError,
+} from '../../src/index.js';
+
+describe('Validate', () => {
+  const failuresOf = async (container: Container): Promise<string[]> => {
+    const error = await container.validate().then(
+      () => undefined,
+      (e: unknown) => e,
+    );
+    return error instanceof ValidationError
+      ? error.failures.map(({ error: e }) => (e as Error).message)
+      : [];
+  };
+
+  it('passes, and leaves the singletons it built cached', async () => {
+    const factory = vi.fn(() => ({}));
+    const container = new Container()
+      .factory('db', factory, { lifetime: 'singleton' })
+      .factory('ready', () => Promise.resolve(1), { lifetime: 'singleton' })
+      .alias('database', 'db');
+    await container.validate();
+    container.get('database');
+    expect(factory).toHaveBeenCalledOnce();
+  });
+
+  it('reports every failure at once, each broken service once', async () => {
+    const container = new Container()
+      .factory(
+        'db',
+        () => {
+          throw new Error('offline');
+        },
+        { lifetime: 'singleton' },
+      )
+      .factory('repo', (r) => r.get('db'), { lifetime: 'singleton' })
+      .factory('users', (r) => r.get('db'), { lifetime: 'singleton' })
+      .factory('cache', () => Promise.reject(new Error('no redis')), {
+        lifetime: 'singleton',
+      })
+      .factory('mailer', (r) => r.get('smtp'), { lifetime: 'singleton' })
+      .alias('loop', 'loop2')
+      .alias('loop2', 'loop')
+      .alias('dangling', 'missing');
+    const error = await container.validate().then(
+      () => undefined,
+      (e: unknown) => e,
+    );
+    expect(error).toBeInstanceOf(ValidationError);
+    const { failures, message } = error as ValidationError;
+    expect(failures.map((f) => f.key)).toEqual([
+      'db',
+      'cache',
+      'mailer',
+      'loop',
+      'dangling',
+    ]);
+    expect(failures[0]?.error).toBeInstanceOf(ServiceNotCreatedError);
+    expect(failures[3]?.error).toBeInstanceOf(CircularDependencyError);
+    expect(failures[4]?.error).toBeInstanceOf(NotRegisteredError);
+    expect(message).toMatch(
+      /^5 registrations failed validation:\n {2}- "db": /,
+    );
+    expect(message).toContain('- "cache": Could not create "cache": no redis');
+  });
+
+  it('builds singleton multi entries but no scoped or transient services', async () => {
+    const transient = vi.fn(() => 1);
+    const scoped = vi.fn(() => 1);
+    const plugin = vi.fn(() => 'p');
+    const container = new Container()
+      .factory('t', transient, { lifetime: 'transient' })
+      .factory('s', scoped, { lifetime: 'scoped' })
+      .factory('plugins', plugin, { lifetime: 'singleton', multi: true })
+      .factory('plugins', transient, { lifetime: 'transient', multi: true });
+    await container.validate();
+    expect(plugin).toHaveBeenCalledOnce();
+    expect(transient).not.toHaveBeenCalled();
+    expect(scoped).not.toHaveBeenCalled();
+  });
+
+  it('refuses to validate a disposed container', async () => {
+    const container = new Container();
+    await container.dispose();
+    await expect(container.validate()).rejects.toThrow(DisposedError);
+  });
+
+  it('reports two broken keys that share a description', async () => {
+    const first = new Token<number>('Config');
+    const second = new Token<number>('Config');
+    const container = new Container()
+      .factory(
+        first,
+        () => {
+          throw new Error('a broke');
+        },
+        { lifetime: 'singleton' },
+      )
+      .factory(
+        second,
+        () => {
+          throw new Error('b broke');
+        },
+        { lifetime: 'singleton' },
+      );
+    const messages = await failuresOf(container);
+    expect(messages).toHaveLength(2);
+    expect(messages.join()).toContain('a broke');
+    expect(messages.join()).toContain('b broke');
+  });
+
+  it('reports every broken entry of a multi key', async () => {
+    const container = new Container()
+      .factory(
+        'm',
+        () => {
+          throw new Error('m1');
+        },
+        { lifetime: 'singleton', multi: true },
+      )
+      .factory(
+        'm',
+        () => {
+          throw new Error('m2');
+        },
+        { lifetime: 'singleton', multi: true },
+      );
+    const messages = await failuresOf(container);
+    expect(messages).toHaveLength(2);
+    expect(messages.join()).toContain('m2');
+  });
+
+  it('still reports a broken service several singletons need once', async () => {
+    const container = new Container()
+      .factory(
+        'db',
+        () => {
+          throw new Error('offline');
+        },
+        { lifetime: 'transient' },
+      )
+      .factory('repo', (r) => r.get('db'), { lifetime: 'singleton' })
+      .factory('users', (r) => r.get('db'), { lifetime: 'singleton' })
+      .factory('a', (r) => r.get('missing'), { lifetime: 'singleton' })
+      .factory('b', (r) => r.get('missing'), { lifetime: 'singleton' });
+    expect(await failuresOf(container)).toHaveLength(2);
+  });
+
+  it('reports a cycle once, however it is reached', async () => {
+    const container = new Container()
+      .factory('x', (r) => r.get('cy1'), { lifetime: 'singleton' })
+      .factory('cy1', (r) => r.get('cy2'), { lifetime: 'singleton' })
+      .factory('cy2', (r) => r.get('cy1'), { lifetime: 'singleton' });
+    expect(await failuresOf(container)).toHaveLength(1);
+  });
+
+  it('stops with DisposedError when the container is disposed meanwhile', async () => {
+    let release: () => void = () => undefined;
+    const later = vi.fn(() => 1);
+    const container = new Container()
+      .factory(
+        'slow',
+        () =>
+          new Promise<number>((resolve) => {
+            release = () => {
+              resolve(1);
+            };
+          }),
+        { lifetime: 'singleton' },
+      )
+      .factory('later', later, { lifetime: 'singleton' });
+    const validation = container.validate();
+    const disposal = container.dispose();
+    release();
+    await expect(validation).rejects.toBeInstanceOf(DisposedError);
+    await disposal;
+    expect(later).not.toHaveBeenCalled();
+  });
+
+  it('accepts an alias to a key that scopes provide, when told about it', async () => {
+    const RequestToken = new Token<string>('Request');
+    const container = new Container()
+      .alias('request', RequestToken)
+      .alias('req', 'request')
+      .alias('mailer', 'smtp');
+    expect(container.createScope().value(RequestToken, 'r1').get('req')).toBe(
+      'r1',
+    );
+    expect(await failuresOf(container)).toHaveLength(2);
+    expect(
+      await container.validate({ scopeValues: [RequestToken] }).then(
+        () => [],
+        (e: unknown) => (e as ValidationError).failures.map(({ key }) => key),
+      ),
+    ).toEqual(['mailer']);
+  });
+});

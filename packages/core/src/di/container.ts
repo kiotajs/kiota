@@ -1,0 +1,178 @@
+import { BaseResolver } from './base-resolver.js';
+import { RegistrationError, ValidationError } from './errors.js';
+import { PathResolver } from './path-resolver.js';
+import { checkConflictPolicy, checkFactoryOptions } from './options.js';
+import { Resolution } from './resolution.js';
+import { Scope } from './scope.js';
+import { Site } from './site.js';
+import { describeKey, type Constructor, type Key } from './token.js';
+import type {
+  ContainerObserver,
+  ContainerOptions,
+  Factory,
+  RegistrationOptions,
+  ValidateOptions,
+  ValueOptions,
+} from './types.js';
+import { validateContainer } from './validation.js';
+
+/**
+ * A typed dependency injection container, with no dependencies of its own.
+ *
+ * Register services with `value`, `factory`, `class` and `alias`, then resolve
+ * them with `get`. Use `createScope` for per-request (or per-job) instances.
+ *
+ * @example
+ * const container = new Container()
+ *   .value(Config, { url: 'postgres://...' })
+ *   .factory(Db, (r) => new Db(r.get(Config)), {
+ *     dispose: (db) => db.close(),
+ *   })
+ *   .class(RequestContext, { lifetime: 'scoped' })
+ *   .alias('db', Db);
+ *
+ * const scope = container.createScope().value(Request, request);
+ * scope.get(RequestContext);
+ * await scope.dispose();
+ */
+export class Container extends BaseResolver {
+  readonly #resolution: Resolution;
+
+  constructor(options: ContainerOptions = {}) {
+    const resolution = new Resolution(
+      checkConflictPolicy(options.onConflict ?? 'error'),
+    );
+    super(new PathResolver(resolution, undefined, []));
+    this.#resolution = resolution;
+  }
+
+  /** Register an existing value. It is returned as is and never disposed by the container. */
+  value<T>(key: Key<T>, value: NoInfer<T>, options: ValueOptions = {}): this {
+    this.#resolution.registry.register(
+      key,
+      { kind: 'value', value, site: new Site() },
+      options.multi === true,
+    );
+    return this;
+  }
+
+  /** Register a factory that builds the service. */
+  factory<T>(
+    key: Key<T>,
+    factory: Factory<T>,
+    options: RegistrationOptions<NoInfer<T>> = {},
+  ): this {
+    if (typeof factory !== 'function') {
+      throw new RegistrationError(
+        `The factory for ${describeKey(key)} must be a function.`,
+      );
+    }
+    const { lifetime, dispose } = checkFactoryOptions(key, options);
+    this.#resolution.registry.register(
+      key,
+      {
+        kind: 'factory',
+        key,
+        factory,
+        lifetime,
+        dispose,
+        site: new Site(),
+      },
+      options.multi === true,
+    );
+    return this;
+  }
+
+  /** Register a class with a no-argument constructor under its own name. */
+  class<T>(ctor: Constructor<T>, options?: RegistrationOptions<T>): this;
+  /** Register a class with a no-argument constructor under another key, such as a token or base class. */
+  class<T>(
+    key: Key<T>,
+    ctor: Constructor<T>,
+    options?: RegistrationOptions<T>,
+  ): this;
+  class<T>(
+    keyOrCtor: Key<T>,
+    ctorOrOptions?: Constructor<T> | RegistrationOptions<T>,
+    options?: RegistrationOptions<T>,
+  ): this {
+    const [key, ctor, opts] =
+      typeof ctorOrOptions === 'function'
+        ? [keyOrCtor, ctorOrOptions, options]
+        : [keyOrCtor, keyOrCtor as Constructor<T>, ctorOrOptions];
+    if (typeof ctor !== 'function') {
+      throw new RegistrationError(
+        `The class for ${describeKey(key)} must be a constructor.`,
+      );
+    }
+    return this.factory(key, () => new ctor(), opts);
+  }
+
+  /** Make `key` resolve to whatever `target` resolves to, sharing its instance and lifetime. */
+  alias<T>(key: Key<T>, target: Key<NoInfer<T>>): this {
+    if (key === target) {
+      throw new RegistrationError(
+        `${describeKey(key)} cannot be an alias of itself.`,
+      );
+    }
+    this.#resolution.registry.register(
+      key,
+      { kind: 'alias', target, site: new Site() },
+      false,
+    );
+    return this;
+  }
+
+  /**
+   * Check the container at startup, before serving anything: build every
+   * singleton (waiting for async ones) and follow every alias, then throw one
+   * `ValidationError` listing every failure, instead of failing one request
+   * at a time. Scoped and transient services are not built, since that
+   * would need a scope or make throwaway instances; resolve one yourself to
+   * check it. The singletons it builds stay cached, as if resolved.
+   *
+   * Name the keys your scopes provide with `scope.value` in
+   * `options.scopeValues`, so that an alias to one isn't reported as
+   * pointing at nothing.
+   */
+  async validate(options: ValidateOptions = {}): Promise<void> {
+    const failures = await validateContainer(this.#resolution, options);
+    if (failures.length > 0) throw new ValidationError(failures);
+  }
+
+  /**
+   * Call `observer` as each service is created (by any factory, in the
+   * container or a scope) and as each disposal closes one, with how long it
+   * took: what a server logs to show where startup time goes, or to name
+   * the service when shutdown hangs. Returns a function that stops it. An
+   * observer that throws is ignored.
+   */
+  observe(observer: ContainerObserver): () => void {
+    this.#resolution.root.assertOpen();
+    return this.#resolution.observers.add(observer);
+  }
+
+  /**
+   * Start a scope: scoped services resolved from it are created once and
+   * disposed with it. Give it values only it sees, such as the current
+   * request, with `scope.value`.
+   */
+  createScope(): Scope {
+    return new Scope(this.#resolution);
+  }
+
+  /**
+   * Dispose every open scope, newest first, then every singleton the
+   * container created, newest first, with its `dispose` hook, or else
+   * `[Symbol.asyncDispose]` or `[Symbol.dispose]`. Each object is disposed
+   * once, by the singleton or scoped registration that first returned it; a
+   * factory that returns another service's instance does not own it. Values
+   * are never disposed, even when a factory returns one. Waits for pending
+   * async singletons first. Keeps going when one fails, then rethrows the
+   * error (an `AggregateError` for several, scopes' included). Safe to call
+   * more than once.
+   */
+  dispose(): Promise<void> {
+    return this.#resolution.root.dispose();
+  }
+}

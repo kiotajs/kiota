@@ -1,0 +1,123 @@
+# Testing
+
+> **Package:** `@kiotajs/testing` (a development dependency)
+
+```sh
+npm install --save-dev @kiotajs/testing
+```
+
+`@kiotajs/testing` has three helpers:
+
+- **`testClient(app)`** starts an application on a free port on `127.0.0.1` and returns a client for it. The app runs as
+  in production, engine, scopes, hooks and disposal included, so a test covers all of it. `await using` stops the app at
+  the end, or call `client.close()`.
+- **`testCall(options?)`** makes a `Call` to hand a handler or an interceptor directly, without an app or an engine:
+  `options.method`, `path`, `params`, `query` and `headers` are what the call reports of the request (`param` and
+  `parseQuery` check `params` and `query` as a request would), `options.body` is what `receive` validates (with the same
+  `400` as a request), and `options.container` is where its scope comes from. `options.request` and `options.response`
+  are the engine's objects, for code that reads them. `await using` disposes the scope.
+- **`TestEngine`** is an engine that serves the app in memory, with no server, socket or web framework (see
+  [below](#testing-without-a-server)).
+
+The client has `request(path, init?)`, which takes `fetch` options plus `json` (sent as a JSON body), and a shortcut per
+method: `get`, `post`, `put`, `patch` and `delete`. Each returns the `fetch` `Response`. Most examples in these docs use
+it.
+
+## Testing without a server
+
+`new TestEngine()` takes the place of `ExpressEngine`: start the app on it, then send requests with `engine.call(method,
+path, options?)` or its shortcuts `get`, `post`, `put`, `patch` and `delete`. `options.body` is the body as a parsed
+value and `options.headers` the headers. Each resolves to the response the app made, `{ sent, status, headers, body }`,
+with the body as the handler returned it, not encoded, so a test compares values. It needs no web framework, so it fits
+a [`Module`](modules.md) written for any engine, and an error the app doesn't answer rejects the call, so the
+test sees it rather than a `500`.
+
+```ts
+import { z } from 'zod';
+import { Application, HttpError, reply, type Module } from '@kiotajs/core';
+import { TestEngine } from '@kiotajs/testing';
+
+const notes: Module = (app) => {
+  const saved: string[] = [];
+  app
+    .post('/notes', async ({ receive }) => {
+      const { text } = await receive(z.object({ text: z.string() }));
+      saved.push(text);
+      return reply(
+        201,
+        { id: saved.length },
+        { location: `/notes/${String(saved.length)}` },
+      );
+    })
+    .get('/notes/:id', async ({ param }) => {
+      const text = saved[(await param('id', z.coerce.number())) - 1];
+      if (text === undefined) throw new HttpError(404);
+      return { text };
+    });
+};
+
+const engine = new TestEngine();
+await using app = new Application(engine).install(notes);
+await app.start();
+
+console.log(await engine.post('/notes', { body: { text: 'hi' } }));
+// { sent: true, status: 201, headers: { location: '/notes/1' }, body: { id: 1 } }
+console.log((await engine.get('/notes/1')).body); // { text: 'hi' }
+console.log((await engine.get('/notes/2')).status); // 404
+```
+
+Routes match by method and path as in Express 5: `:name` captures one segment and `*name` the rest of the path, case and
+one trailing slash are ignored, and a malformed escape such as `%E0%A4%A` is a `400` before any handler runs. Other
+Express syntax, such as optional groups (`/users{/:id}`) or a parameter inside a segment (`/:name.:ext`), makes `start`
+fail, rather than leave the route answering `404` in tests. A test response is complete when the handler returns, so set
+its fields before that. There are no automatic `HEAD` or `OPTIONS` answers, and the engine refuses calls before the app
+starts and after it stops; `stop` waits for the calls in flight. A handler that responds itself sets the response's
+fields, `sent` included, through `call.response` (`TestResponse`), and the request and response are in each scope under
+`TestEngineRequest` and `TestEngineResponse`. `stop({ timeout })` rejects the calls still running after the timeout, as
+a server closes their connections. Use `testClient` with the real engine when what the engine does matters: encoding,
+Express middleware, real HTTP.
+
+## Unit tests
+
+A unit test builds the handler with its dependencies, or test doubles, and calls it with a `testCall`. For an
+interceptor, `next` can be a stub `RequestHandler`:
+
+```ts
+import {
+  HttpError,
+  type Call,
+  type Interceptor,
+  type RequestHandler,
+} from '@kiotajs/core';
+import { testCall } from '@kiotajs/testing';
+
+class UserHandler implements RequestHandler {
+  constructor(private readonly names: ReadonlyMap<string, string>) {}
+  handle({ param }: Call): unknown {
+    const id = param('id');
+    const name = this.names.get(id);
+    if (name === undefined) throw new HttpError(404);
+    return { id, name };
+  }
+}
+
+const handler = new UserHandler(new Map([['7', 'Ada']]));
+await using call = testCall({ params: { id: '7' } });
+console.log(handler.handle(call)); // { id: '7', name: 'Ada' }
+
+const requireUser: Interceptor = {
+  intercept: (call, next) => {
+    if (!call.headers.has('x-user')) throw new HttpError(401);
+    return next.handle(call);
+  },
+};
+await using ada = testCall({ headers: { 'x-user': 'ada' } });
+console.log(requireUser.intercept(ada, { handle: () => 'ok' })); // ok
+```
+
+Code that reads the engine's own `request` needs a fake one in `options.request`, cast to the engine's type, with only
+what the code reads. To replace services in an app test instead, pass a container with `onConflict: 'keep-first'` and
+register the test doubles first (see [Testing with the container](di/testing.md)).
+
+To check an engine of your own, `@kiotajs/testing` also has `engineChecks`: see [Checking an
+engine](engines.md#checking-an-engine). For the container on its own, see [Testing with the container](di/testing.md).

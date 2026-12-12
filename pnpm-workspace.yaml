@@ -1,0 +1,19 @@
+packages:
+  - packages/*
+
+# The core's tests use @kiotajs/testing, which depends on the core. That
+# cycle is between dev dependencies only: no build or publish depends on it.
+ignoreWorkspaceCycles: true
+
+# Supply-chain guards. A version must be a day old before pnpm installs it,
+# and pnpm refuses one published with weaker trust evidence (for example,
+# without the provenance earlier versions had) than the versions before it.
+# Setting minimumReleaseAge here also makes it strict: a too-new version
+# fails the install instead of being let through.
+minimumReleaseAge: 1440
+trustPolicy: no-downgrade
+trustPolicyExclude:
+  # Pulled in by @types/node 22. Published in 2024 by the same maintainer as
+  # every undici-types release, but without the provenance some earlier 6.x
+  # releases had. Exact version only: a new one is checked again.
+  - undici-types@6.21.0

@@ -1,0 +1,13 @@
+{
+  // Compiles consumer.ts against the built packages, as an app installing
+  // them would: no @kiotajs/source condition, and the packages' .d.ts files
+  // checked too (skipLibCheck off). Run by `pnpm run check:packages`. Not
+  // named tsconfig.json, so ESLint lints consumer.ts with the root one,
+  // which needs no build.
+  "extends": "../../tsconfig.base.json",
+  "compilerOptions": {
+    "noEmit": true,
+    "skipLibCheck": false
+  },
+  "include": ["consumer.ts"]
+}

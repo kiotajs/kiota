@@ -1,0 +1,102 @@
+import { STATUS_CODES } from 'node:http';
+
+/**
+ * A response with a status and headers, for any engine. Return one from a
+ * handler (or an interceptor) with `reply(...)`; engines receive every
+ * response as a `Reply`.
+ */
+export class Reply {
+  constructor(
+    /** The status, or `undefined` to keep the one already set (200 by default). */
+    readonly status: number | undefined,
+    /** What to send; `undefined` sends an empty body. */
+    readonly body: unknown,
+    /** Headers to set, by name, such as `{ location: '/users/7' }`. */
+    readonly headers: Readonly<Record<string, string>> = {},
+  ) {}
+}
+
+/**
+ * A response with a status, for any engine: `reply(201, user)`,
+ * `reply(204)`, `reply(303, undefined, { location: '/users/7' })`.
+ */
+export function reply(
+  status: number,
+  body?: unknown,
+  headers?: Readonly<Record<string, string>>,
+): Reply {
+  return new Reply(status, body, headers);
+}
+
+/**
+ * Return it from a handler that responds itself through `call.response`
+ * after it returns, such as with Express's `response.sendFile(...)` or in a
+ * callback: the engine then sends nothing, and the app waits for that
+ * response to finish. A handler that has already responded when it returns
+ * needs it not; one that returns `undefined` without responding is answered
+ * with `204 No Content`.
+ *
+ * @example
+ * app.get('/report', ({ response }) => {
+ *   response.sendFile('/srv/report.pdf');
+ *   return responded;
+ * });
+ */
+export const responded: unique symbol = Symbol('kiota.responded');
+
+/** Options for `HttpError`. */
+export interface HttpErrorOptions {
+  /** A short summary for the problem's `title`. Defaults to the status text, such as `Not Found`. */
+  readonly title?: string;
+  /** More members for the problem details body, such as `{ errors: [...] }`. */
+  readonly extensions?: Readonly<Record<string, unknown>>;
+  /** The error that led to this one, kept as `cause`; never sent to the client. */
+  readonly cause?: unknown;
+}
+
+/**
+ * Thrown to answer with an HTTP error, from a handler, an interceptor or a
+ * service they use. The application turns it into a Problem Details
+ * response (RFC 9457, `application/problem+json`) on any engine:
+ *
+ * `{ type: 'about:blank', title: 'Not Found', status: 404, detail: 'No user 7' }`
+ *
+ * Other errors go to the engine, which reports them its own way.
+ */
+export class HttpError extends Error {
+  override readonly name = 'HttpError';
+  readonly title: string;
+  readonly extensions: Readonly<Record<string, unknown>>;
+  readonly #hasDetail: boolean;
+
+  constructor(
+    /** The HTTP status to answer with, such as `404`. */
+    readonly status: number,
+    /** The problem's `detail`, for the client. Leave it out for none. */
+    message?: string,
+    options: HttpErrorOptions = {},
+  ) {
+    super(
+      message ?? options.title ?? STATUS_CODES[status] ?? String(status),
+      options.cause === undefined ? undefined : { cause: options.cause },
+    );
+    this.title = options.title ?? STATUS_CODES[status] ?? 'Error';
+    this.extensions = options.extensions ?? {};
+    this.#hasDetail = message !== undefined;
+  }
+
+  /** The Problem Details response for this error. */
+  toReply(): Reply {
+    return new Reply(
+      this.status,
+      {
+        ...this.extensions,
+        type: 'about:blank',
+        title: this.title,
+        status: this.status,
+        ...(this.#hasDetail ? { detail: this.message } : {}),
+      },
+      { 'content-type': 'application/problem+json' },
+    );
+  }
+}

@@ -1,0 +1,123 @@
+# Handling errors
+
+> **Package:** `@kiotajs/core`
+
+When a request fails, the application answers it with an error response. This page covers `HttpError`, which answers
+with an HTTP status as Problem Details, and exception handlers, which map your own errors to responses.
+
+## HTTP errors
+
+Throw an `HttpError` from a handler, an interceptor or a service they use to answer with an HTTP error. The application
+turns it into a [Problem Details](https://www.rfc-editor.org/rfc/rfc9457) response, `application/problem+json`, the same
+on every engine. A request no route matches is a 404 the same way.
+
+```ts
+import { Application, HttpError } from '@kiotajs/core';
+import { ExpressEngine } from '@kiotajs/express';
+import { testClient } from '@kiotajs/testing';
+
+const app = new Application(new ExpressEngine()).post('/users', () => {
+  throw new HttpError(422, 'Name is required', {
+    extensions: { errors: [{ field: 'name', message: 'missing' }] },
+  });
+});
+
+await using client = await testClient(app);
+
+const invalid = await client.post('/users');
+console.log(invalid.status, await invalid.json());
+// 422 { errors: [...], type: 'about:blank', title: 'Unprocessable Entity', status: 422, detail: 'Name is required' }
+
+console.log(await (await client.get('/nowhere')).json());
+// { type: 'about:blank', title: 'Not Found', status: 404 }
+```
+
+`new HttpError(status, detail?, options?)` takes a `detail` for the client, so leave it out when there is nothing to
+tell. `options.title` replaces the status text, `options.extensions` adds members, and `options.cause` keeps the cause.
+The conversion happens outside every interceptor, so an interceptor can catch an `HttpError` from `next.handle(call)`
+and return something else, such as a custom 404 page. Any other error goes to the engine, which reports it its own way
+(for Express, see [Express engine](express.md#errors)).
+
+## Exception handlers
+
+Services shouldn't need to know about HTTP. Let them throw their own errors, and map each error class to a response
+once, with `app.exception(ErrorClass, (error, call) => ...)`. What the handler returns is the response, as with a route
+handler, and it can throw (or return) an `HttpError` to answer with Problem Details instead. When a status is all you
+need, give it in place of the handler: `app.exception(NotFoundError, 404)` answers as if the handler threw
+`new HttpError(404, error.message)`, so the error's message is sent as the `detail`. A server error status (`5xx`), such
+as `app.exception(DbError, 503)`, sends no `detail`: the message is about the server, not for the client. The most
+specific class registered wins, so a handler for `UserNotFoundError` beats one for its base class `NotFoundError`. An
+`HttpError` only goes to a handler for `HttpError` or one of its subclasses, so a catch-all such as
+`app.exception(Error, 500)` leaves 400s and 404s as they are.
+
+```ts
+import { Application, reply } from '@kiotajs/core';
+import { ExpressEngine } from '@kiotajs/express';
+import { testClient } from '@kiotajs/testing';
+
+class NotFoundError extends Error {}
+class ConflictError extends Error {}
+
+const app = new Application(new ExpressEngine())
+  .exception(NotFoundError, 404)
+  .exception(ConflictError, (error, { path }) =>
+    reply(409, { error: error.message, path }),
+  )
+  .get('/users/:id', ({ params }) => {
+    throw new NotFoundError(`No user ${params.id}`);
+  })
+  .post('/users', () => {
+    throw new ConflictError('That name is taken');
+  });
+
+await using client = await testClient(app);
+
+console.log(await (await client.get('/users/7')).json());
+// { type: 'about:blank', title: 'Not Found', status: 404, detail: 'No user 7' }
+console.log(await (await client.post('/users')).json());
+// { error: 'That name is taken', path: '/users' }
+```
+
+Exception handlers run outside every interceptor, so interceptors see the original error. Registering one for
+`HttpError` itself replaces the Problem Details format everywhere, the 404 for unmatched requests included. It can also
+answer only some statuses: the errors it returns nothing for keep their Problem Details, and a plain value it returns is
+sent with the error's status (use `reply` for another one).
+
+```ts
+import { Application, HttpError } from '@kiotajs/core';
+import { ExpressEngine } from '@kiotajs/express';
+import { testClient } from '@kiotajs/testing';
+
+const app = new Application(new ExpressEngine())
+  .exception(HttpError, (error) =>
+    error.status === 404 ? { message: 'Nothing here' } : undefined,
+  )
+  .get('/teapot', () => {
+    throw new HttpError(418);
+  });
+
+await using client = await testClient(app);
+
+const missing = await client.get('/nowhere');
+console.log(missing.status, await missing.json()); // 404 { message: 'Nothing here' }
+const teapot = await client.get('/teapot');
+console.log(teapot.status, await teapot.json());
+// 418 { type: 'about:blank', title: "I'm a Teapot", status: 418 }
+```
+
+[Details](#details) lists what happens when an exception handler throws or returns nothing.
+
+## Details
+
+- A handler, an interceptor or an exception handler that returns an `HttpError` answers as if it had thrown it: the
+  interceptors around it see it thrown, and it is answered with its Problem Details, never sent as a body.
+- An error after the response has begun (the handler wrote part of it) can't be answered, not even an `HttpError`: it
+  goes to the engine.
+- An error an exception handler throws is mapped too, by its own handler, so a `DbError` handler can rethrow a
+  `NotFoundError` and let that handler answer. Each handler runs at most once per request, so one that rethrows its own
+  error sends it on to the engine.
+- An exception handler that returns nothing and doesn't respond itself through `call.response` hasn't answered: the
+  error is handled as if it had no handler, so an `HttpError` gets its Problem Details and any other error goes on to
+  the engine. Logging and returning nothing is safe.
+- A plain value an exception handler returns for an `HttpError` is sent with the error's status. For any other error it
+  is sent like a route handler's value, with the status already set (200 unless something set one).

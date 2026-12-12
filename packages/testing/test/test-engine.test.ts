@@ -1,0 +1,220 @@
+import { describe, expect, it } from 'vitest';
+import { z } from 'zod';
+import { Application, HttpError, reply, type Module } from '@kiotajs/core';
+import {
+  TestEngine,
+  TestEngineRequest,
+  type TestResponse,
+} from '../src/index.js';
+
+const users: Module = (app) => {
+  app
+    .get('/users/:id', async ({ param, query }) => ({
+      id: await param('id', z.coerce.number()),
+      full: query.has('full'),
+    }))
+    .post('/users', async (call) => {
+      const { name } = await call.receive(z.object({ name: z.string() }));
+      return reply(201, { name }, { location: '/users/1' });
+    })
+    .get('/files/*rest', ({ params }) => params.rest)
+    .get('/me', ({ headers }) => headers.get('x-user'));
+};
+
+async function started(module: Module = users) {
+  const engine = new TestEngine();
+  const app = new Application(engine).install(module);
+  await app.start();
+  return { engine, app, [Symbol.asyncDispose]: () => app.stop() };
+}
+
+describe('TestEngine', () => {
+  it('runs routes in memory, with params, query and headers', async () => {
+    await using ctx = await started();
+    const { engine } = ctx;
+
+    expect(await engine.get('/users/7?full')).toEqual({
+      sent: true,
+      status: 200,
+      headers: {},
+      body: { id: 7, full: true },
+    });
+    expect(
+      (await engine.get('/me', { headers: { 'X-User': 'ada' } })).body,
+    ).toBe('ada');
+    expect((await engine.get('/files/a/b%20c.txt')).body).toBe('a/b c.txt');
+  });
+
+  it('passes the body to receive and keeps the reply', async () => {
+    await using ctx = await started();
+    const { engine } = ctx;
+
+    expect(await engine.post('/users', { body: { name: 'Ada' } })).toEqual({
+      sent: true,
+      status: 201,
+      headers: { location: '/users/1' },
+      body: { name: 'Ada' },
+    });
+    expect((await engine.post('/users', { body: {} })).status).toBe(400);
+  });
+
+  it('answers unmatched requests with the 404', async () => {
+    await using ctx = await started();
+    const { engine } = ctx;
+
+    for (const path of ['/nowhere', '/users/', '/users/7/posts', '/files']) {
+      expect((await engine.get(path)).status, path).toBe(404);
+    }
+    expect((await engine.delete('/users/7')).status).toBe(404);
+  });
+
+  it('lets a handler respond itself through the response', async () => {
+    await using ctx = await started((app) => {
+      app.get('/', ({ response }) => {
+        const res = response as TestResponse;
+        Object.assign(res, { sent: true, status: 418, body: 'teapot' });
+      });
+    });
+    const { engine } = ctx;
+
+    expect(await engine.get('/')).toMatchObject({
+      status: 418,
+      body: 'teapot',
+    });
+  });
+
+  it('holds the request in the scope under TestEngineRequest', async () => {
+    await using ctx = await started((app) => {
+      app.get('/', ({ scope }) => scope.get(TestEngineRequest).path);
+    });
+    const { engine } = ctx;
+
+    expect((await engine.get('/?x=1')).body).toBe('/');
+  });
+
+  it('rejects with an error the app left to the engine', async () => {
+    await using ctx = await started((app) => {
+      app
+        .get('/boom', () => {
+          throw new Error('boom');
+        })
+        .get('/http', () => {
+          throw new HttpError(409);
+        });
+    });
+    const { engine } = ctx;
+
+    await expect(engine.get('/boom')).rejects.toThrow('boom');
+    expect((await engine.get('/http')).status).toBe(409);
+  });
+
+  it('refuses calls before start and after stop', async () => {
+    const engine = new TestEngine();
+    const app = new Application(engine).get('/', () => 'ok');
+    await expect(engine.get('/')).rejects.toThrow('has not started');
+    await app.start();
+    expect((await engine.get('/')).body).toBe('ok');
+    await app.stop();
+    await expect(engine.get('/')).rejects.toThrow('has stopped');
+  });
+
+  it('lets calls in flight finish before the app stops', async () => {
+    let release: () => void = () => undefined;
+    const gate = new Promise<void>((resolve) => {
+      release = resolve;
+    });
+    const { engine, app } = await started((app) => {
+      app.get('/slow', async () => {
+        await gate;
+        return 'done';
+      });
+    });
+    const slow = engine.get('/slow');
+    let stopped = false;
+    const stopping = app.stop().then(() => {
+      stopped = true;
+    });
+    await new Promise((resolve) => setTimeout(resolve, 5));
+    expect(stopped).toBe(false);
+    release();
+    expect((await slow).body).toBe('done');
+    await stopping;
+    expect(stopped).toBe(true);
+  });
+
+  it('starts once, reporting the address asked for', async () => {
+    const engine = new TestEngine();
+    expect(await engine.start({ port: 8080 })).toEqual({
+      host: '127.0.0.1',
+      port: 8080,
+    });
+    await expect(engine.start({})).rejects.toThrow('already started');
+  });
+});
+
+describe('TestEngine routing like Express', () => {
+  it('ignores one trailing slash', async () => {
+    await using ctx = await started();
+    const { engine } = ctx;
+    expect((await engine.get('/users/7/')).body).toEqual({
+      id: 7,
+      full: false,
+    });
+    expect((await engine.get('/me/')).status).toBe(200);
+  });
+
+  it('answers a malformed escape with 400, before any handler', async () => {
+    await using ctx = await started();
+    const { engine } = ctx;
+    expect(await engine.get('/users/%E0%A4%A')).toEqual({
+      sent: true,
+      status: 400,
+      headers: {},
+      body: undefined,
+    });
+  });
+
+  it.each(['/users{/:id}', '/files/:name.:ext', '/(a|b)', '/*rest/more'])(
+    'refuses %s, which it cannot match, when the app starts',
+    async (path) => {
+      const app = new Application(new TestEngine()).get(path, () => 'never');
+      await expect(app.start()).rejects.toThrow(/can't match the route path/);
+    },
+  );
+
+  it('ignores case in literal segments, as Express does by default', async () => {
+    const engine = new TestEngine();
+    await using app = new Application(engine).get(
+      '/Users/:id',
+      ({ params }) => params,
+    );
+    await app.start();
+
+    expect((await engine.get('/users/Ada')).body).toEqual({ id: 'Ada' });
+  });
+
+  it('refuses a path before the start hooks run', async () => {
+    const events: string[] = [];
+    const app = new Application(new TestEngine())
+      .onStart(() => {
+        events.push('start hook');
+      })
+      .get('/users{/:id}', () => 'never');
+    await expect(app.start()).rejects.toThrow(/can't match/);
+    expect(events).toEqual([]);
+  });
+
+  it('accepts literal, :name and a last *name segment', async () => {
+    const engine = new TestEngine();
+    await using app = new Application(engine).get(
+      '/files/:dir/*rest',
+      ({ params }) => params,
+    );
+    await app.start();
+
+    expect((await engine.get('/files/a/b/c')).body).toEqual({
+      dir: 'a',
+      rest: 'b/c',
+    });
+  });
+});

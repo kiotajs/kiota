@@ -1,0 +1,2 @@
+# Prettier checks for LF line endings, so keep them on every platform.
+* text=auto eol=lf

@@ -1,0 +1,43 @@
+import { readdirSync, readFileSync } from 'node:fs';
+import { dirname, join, resolve } from 'node:path';
+import { fileURLToPath } from 'node:url';
+import { describe, expect, it } from 'vitest';
+import * as core from '../src/index.js';
+
+const src = resolve(dirname(fileURLToPath(import.meta.url)), '..', 'src');
+
+/** Every module specifier a file imports or re-exports. */
+function imports(file: string): string[] {
+  const text = readFileSync(file, 'utf8');
+  return [...text.matchAll(/from '([^']+)'/g)].map((m) => m[1] ?? '');
+}
+
+function coreFiles(): string[] {
+  const files = [join(src, 'index.ts')];
+  for (const dir of ['di', 'app']) {
+    for (const name of readdirSync(join(src, dir))) {
+      files.push(join(src, dir, name));
+    }
+  }
+  return files;
+}
+
+describe('The core package', () => {
+  it('imports only Node built-ins and its own modules', () => {
+    // Engines and the test tools depend on the core, never the reverse, and
+    // the core has no runtime dependencies.
+    const offending = coreFiles().flatMap((file) =>
+      imports(file)
+        .filter((spec) => !spec.startsWith('.') && !spec.startsWith('node:'))
+        .map((spec) => `${file}: ${spec}`),
+    );
+    expect(offending).toEqual([]);
+  });
+
+  it('leaves engines and test tools to their own packages', () => {
+    expect(Object.keys(core)).not.toContain('ExpressEngine');
+    expect(Object.keys(core)).not.toContain('testClient');
+    expect(Object.keys(core)).not.toContain('testCall');
+    expect(Object.keys(core)).not.toContain('TestEngine');
+  });
+});

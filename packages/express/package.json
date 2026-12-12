@@ -1,0 +1,58 @@
+{
+  "name": "@kiotajs/express",
+  "version": "0.0.0",
+  "description": "Serve a kiota application with Express 5",
+  "license": "MIT",
+  "keywords": [
+    "express",
+    "http",
+    "kiota"
+  ],
+  "homepage": "https://github.com/kiotajs/kiota/tree/main/packages/express#readme",
+  "bugs": "https://github.com/kiotajs/kiota/issues",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/kiotajs/kiota.git",
+    "directory": "packages/express"
+  },
+  "type": "module",
+  "sideEffects": false,
+  "exports": {
+    ".": {
+      "@kiotajs/source": "./src/index.ts",
+      "types": "./dist/index.d.ts",
+      "default": "./dist/index.js"
+    },
+    "./package.json": "./package.json"
+  },
+  "files": [
+    "dist",
+    "!dist/.tsbuildinfo",
+    "src"
+  ],
+  "engines": {
+    "node": ">=22.13"
+  },
+  "publishConfig": {
+    "access": "public"
+  },
+  "scripts": {
+    "check:package": "publint --pack pnpm --strict && attw --pack . --profile esm-only"
+  },
+  "peerDependencies": {
+    "@kiotajs/core": "workspace:^",
+    "@types/express": "^5.0.6",
+    "express": "^5.3.0"
+  },
+  "peerDependenciesMeta": {
+    "@types/express": {
+      "optional": true
+    }
+  },
+  "devDependencies": {
+    "@kiotajs/core": "workspace:*",
+    "@kiotajs/testing": "workspace:*",
+    "@types/express": "^5.0.6",
+    "express": "^5.3.0"
+  }
+}

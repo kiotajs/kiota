@@ -1,0 +1,89 @@
+# Writing an engine
+
+> **Packages:** `@kiotajs/core` for the `HttpEngine` interface, `@kiotajs/testing` for `engineChecks`
+
+An `Application` doesn't serve HTTP itself: an engine does, through the `HttpEngine` interface. `ExpressEngine`, in
+`@kiotajs/express`, is one. This page is for writing another, on another server. To build an app, start with [Creating a
+project](getting-started.md) instead.
+
+An engine implements `HttpEngine<Req, Res>`, where `Req` and `Res` are its server's own request and response objects.
+The application calls `route` and `fallback` as it starts, before the engine's `start`, and the rest per request or on
+shutdown:
+
+| Member                | What the application uses it for                                                                                                                                       |
+| --------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `request`, `response` | The keys each request's scope holds the request and response under.                                                                                                    |
+| `route(route)`        | Called for each route on `start`. Call `route.handle(req, res)` for each matching request; throw for a path it can't serve.                                            |
+| `fallback(handle)`    | Called once on `start`. Call `handle(req, res)` for each request nothing else answered.                                                                                |
+| `readBody(req)`       | Return the parsed body (or `undefined`), for `call.receive`. Called at most once a request.                                                                            |
+| `readRequest(req)`    | Return a `RequestView` (method, path, params, query, headers), for the call. Called at most once a request.                                                            |
+| `respond(res, reply)` | Send a `Reply` (status, headers, body), unless a response was already sent. Not called when a handler responds itself.                                                 |
+| `headersSent(res)`    | Whether the response has begun. The app won't answer errors after that.                                                                                                |
+| `statusCode(res)`     | The response's status as sent, for `onResponse` hooks.                                                                                                                 |
+| `finished(res)`       | Resolve once the response is complete or its connection closed (at once if already complete).                                                                          |
+| `start(options)`      | Listen on `options.port` and `options.host`; resolve to the address. Report to `options.log` (see below).                                                              |
+| `stop(options)`       | Stop listening, close keep-alive connections as their requests end, and resolve once requests in flight are done; after `options.timeout` ms, close their connections. |
+
+`route.handle` and the fallback's `handle` run the whole request on the application's side, scope included, and reject
+when it fails. That can happen after the response was sent, when the request's scope fails to dispose: then report the
+error without touching the response. Otherwise answer it the server's way, such as with a `500` (`ExpressEngine` sends
+Problem Details, as the app does for an `HttpError`). Either way, report the errors no caller gets back to
+`options.log`, the application's logger, given to `start`: `ExpressEngine` logs both with `log.error`. An engine that
+hands errors back to a caller, as `TestEngine` rejects its calls, needn't log them.
+
+After a request's handling, the application awaits `finished(res)` before it runs `onResponse` hooks and disposes the
+request's scope, so a handler that responds itself later (a stream, a callback) keeps its scoped services and the hooks
+see the final status. Resolve on the connection closing too, so a client that goes away doesn't hold the scope open.
+
+`readRequest` reports the request in web-standard types, so code reads it the same way on every engine: `method` in
+capitals, `path` without the query string, `params` as strings (empty when no route matched), `query` as a
+`URLSearchParams` and `headers` as a `Headers`. Give the route's parameters under the names its path declares.
+
+`respond` receives every value a handler returns as a `Reply`: a `status` (or `undefined` to keep the one already set),
+`headers`, and a `body` (`undefined` for none). How the body is encoded is the engine's choice. Express's rules are a
+good default: strings as `text/plain` unless a type was set, bytes (buffers, other typed arrays and `ArrayBuffer`s) as
+they are, anything else as JSON.
+
+`TestEngine` in `@kiotajs/testing` (`packages/testing/src/engine.ts`) is a complete in-memory engine, about 300 lines,
+and `packages/express/src/engine.ts` is a full one on a real server.
+
+## Checking an engine
+
+`engineChecks` in `@kiotajs/testing` turns the rules above into checks to run with your test runner: routing and the
+fallback, `readRequest`, `readBody`, `respond`, `headersSent`, `statusCode` and `finished` as hooks see them, errors the
+app leaves to the engine, and `stop` (waiting for requests in flight, and closing them after `timeout`). Each check
+starts an application on a new engine from `create` and stops it. `ExpressEngine` and `TestEngine` pass them all.
+
+```ts no-run
+import { describe, it } from 'vitest';
+import { ExpressEngine } from '@kiotajs/express';
+import { engineChecks } from '@kiotajs/testing';
+
+describe('ExpressEngine', () => {
+  for (const check of engineChecks({ create: () => new ExpressEngine() })) {
+    it(check.name, check.run);
+  }
+});
+```
+
+The checks send requests with `fetch` to the address `start` resolves to. For an engine that serves no socket, pass
+`send(engine, address, request)`, which sends `{ method, path, headers?, json? }` its own way and resolves to
+`{ status, headers, body }` (the body parsed when it is JSON); `TestEngine` is handled without it. A failing check
+throws a `ConformanceError` that names what differed.
+
+## Types
+
+| Type                                        | Description                                                                                            |
+| ------------------------------------------- | ------------------------------------------------------------------------------------------------------ |
+| `HttpEngine<Req, Res>`                      | What an engine implements: the table above.                                                            |
+| `EngineRoute<Req, Res>`                     | `{ method, path, handle(req, res) }`, a route as the engine receives it.                               |
+| `RequestView`                               | `{ method, path, params, query, headers }`, what `readRequest` returns.                                |
+| `HttpMethod`                                | `'GET' \| 'POST' \| 'PUT' \| 'PATCH' \| 'DELETE' \| 'HEAD' \| 'OPTIONS'`                               |
+| `Reply`                                     | `{ status, body, headers }`: a response, as `respond` receives it. `reply(...)` makes one.             |
+| `ListenOptions`                             | `{ port?, host? }`, for `start`; `port` defaults to `0`, any free port.                                |
+| `EngineStartOptions`                        | `ListenOptions` and `log`, the application's `Logger`: what `start` receives.                          |
+| `StopOptions`                               | `{ timeout? }`, for `stop`: milliseconds to wait for requests in flight.                               |
+| `EngineAddress`                             | `{ host, port }`, where the engine listens, as `start` resolves. `addressUrl(address)` makes it a URL. |
+| `EngineHarness`, `EngineCheck`              | `{ create, send? }` for `engineChecks`, and `{ name, run }`, one check it returns.                     |
+| `ConformanceRequest`, `ConformanceResponse` | What a harness's `send` receives and resolves to.                                                      |
+| `ConformanceError`                          | Thrown by a check the engine fails.                                                                    |

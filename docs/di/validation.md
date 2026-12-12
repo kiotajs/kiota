@@ -1,0 +1,326 @@
+# Validation and errors
+
+> **Package:** `@kiotajs/core`
+
+Wiring mistakes, such as a missing registration, a cycle or a broken factory, are best found before the first request.
+This page covers `validate()`, which finds them at startup, `observe()`, which reports what the container builds and
+disposes, and the errors the container throws.
+
+## Validation at startup
+
+`await container.validate()` checks the whole container before you serve anything. It builds every singleton (waiting
+for async ones) and follows every alias, then throws a single `ValidationError` that lists every failure. Without it,
+a typo in one registration only surfaces when the first request needs that service.
+
+```ts
+import { Container, Token, ValidationError } from '@kiotajs/core';
+
+const DatabaseUrl = new Token<string>('DatabaseUrl');
+class Database {
+  constructor(readonly url: string) {}
+}
+class Cache {
+  constructor() {
+    throw new Error('REDIS_URL is not set');
+  }
+}
+
+const container = new Container()
+  .factory(Database, (r) => new Database(r.get(DatabaseUrl))) // DatabaseUrl was never registered
+  .class(Cache)
+  .alias('db', Database)
+  .alias('mailer', 'smtp'); // points at nothing
+
+try {
+  await container.validate();
+} catch (error) {
+  if (!(error instanceof ValidationError)) throw error;
+  console.log(error.message);
+  // 3 registrations failed validation:
+  //   - Database: No service is registered for Token(DatabaseUrl) (while resolving Database). If ...
+  //       Database: registered at …
+  //   - Cache: Could not create Cache: REDIS_URL is not set
+  //       Cache: registered at …
+  //   - "mailer": No service is registered for "smtp" (while resolving "mailer").
+  //       "mailer": registered at …
+  for (const { key, error: cause } of error.failures) {
+    console.log(key, cause);
+  }
+}
+```
+
+What it does and doesn't do:
+
+- Each broken service is reported once, under the first registration that needs it.
+- Aliases are followed, not built through: an alias passes as long as its chain ends at a registration. `'db'` above
+  passes, since `Database` is registered; `Database` itself is what fails.
+- Scoped and transient services aren't built: that would need a scope, or make throwaway instances. Resolve one
+  yourself to check it, for example in a test.
+- The singletons it builds stay cached, as if you had resolved them, and are disposed with the container.
+- It throws `DisposedError` if the container is, or becomes, disposed while it runs.
+- An alias to a key that only scopes provide, with `scope.value`, points at nothing as far as the container knows. Name
+  such keys in `scopeValues`, and an alias whose chain ends at one counts as resolving:
+
+  ```ts
+  import { Container, Token } from '@kiotajs/core';
+
+  interface Request {
+    readonly id: string;
+  }
+  const RequestToken = new Token<Request>('Request');
+
+  const container = new Container().alias('request', RequestToken);
+
+  await container.validate({ scopeValues: [RequestToken] }); // passes
+
+  await using scope = container.createScope().value(RequestToken, { id: 'r1' });
+  console.log(scope.get<Request>('request').id); // r1
+  ```
+
+## Observing creation and disposal
+
+`container.observe(observer)` calls `observer` as each service is created by a factory (in the container or any of its
+scopes) and as disposal closes one. Each event is reported twice, with `status: 'begin'` and then `status: 'end'`; the
+end event says how long it took in milliseconds, and carries `error` if it failed. It returns a function that stops
+observing.
+
+Use it to log where startup time goes:
+
+```ts
+import { Container, Token, type ContainerEvent, type Key } from '@kiotajs/core';
+
+// String(SomeClass) prints its source, so name classes by their name.
+const nameOf = (key: Key): string =>
+  typeof key === 'function' ? key.name : String(key);
+
+const Slow = new Token<Promise<string>>('Slow');
+
+const container = new Container()
+  .factory(
+    Slow,
+    () => new Promise((resolve) => setTimeout(() => resolve('ready'), 20)),
+  )
+  .factory('fast', () => 'ok');
+
+const timings: string[] = [];
+const stop = container.observe((event: ContainerEvent) => {
+  if (event.status !== 'end' || event.phase !== 'create') return;
+  timings.push(`${nameOf(event.key)} took ${event.ms.toFixed(0)}ms`);
+});
+
+await container.validate();
+stop();
+console.log(timings); // ['Token(Slow) took 20ms', 'fast took 0ms'] (roughly)
+```
+
+An async factory's creation ends when its promise settles, so the time includes the wait.
+
+Or to find which service a hanging shutdown is stuck on, by tracking disposals that began and haven't ended:
+
+```ts
+import { Container, type Key } from '@kiotajs/core';
+
+const nameOf = (key: Key): string =>
+  typeof key === 'function' ? key.name : String(key);
+
+class Worker implements AsyncDisposable {
+  async [Symbol.asyncDispose](): Promise<void> {
+    await new Promise((resolve) => setTimeout(resolve, 50));
+  }
+}
+
+const container = new Container().class(Worker);
+container.get(Worker);
+
+const closing = new Set<Key>();
+container.observe((event) => {
+  if (event.phase !== 'dispose') return;
+  if (event.status === 'begin') closing.add(event.key);
+  else closing.delete(event.key);
+});
+
+const shutdown = container.dispose();
+// In a real app this would be several seconds; the worker here takes 50ms.
+const watchdog = setTimeout(() => {
+  console.log('still closing:', [...closing].map(nameOf)); // still closing: ['Worker']
+}, 10);
+await shutdown;
+clearTimeout(watchdog);
+```
+
+Notes:
+
+- Values are not reported: no factory builds them.
+- Transients are reported when created; they are never disposed by the container.
+- An observer that throws is ignored, so logging can't break resolution.
+
+## Errors
+
+Every error the container throws extends `ContainerError`, so one `instanceof` check tells container problems apart
+from your own. Each subclass carries the details as properties as well as in the message, and every one has `sites`:
+where each key it names was registered (see [below](#messages-say-where-each-service-was-registered)).
+
+| Error                     | Thrown when                                                              | Properties     |
+| ------------------------- | ------------------------------------------------------------------------ | -------------- |
+| `NotRegisteredError`      | `get` asks for a key nobody registered                                   | `key`          |
+| `CircularDependencyError` | Services depend on each other in a loop, directly or through aliases     | `path`         |
+| `ScopeError`              | A scoped service is resolved from the root container or from a singleton | `key`          |
+| `ServiceNotCreatedError`  | A factory throws or its promise rejects                                  | `key`, `cause` |
+| `RegistrationError`       | A registration is invalid (see below)                                    |                |
+| `ValidationError`         | `validate()` found failures                                              | `failures`     |
+| `DisposedError`           | A disposed container or scope is used                                    |                |
+
+`RegistrationError` covers mistakes in the wiring itself:
+
+- a duplicate key under the `'error'` conflict policy;
+- a key or alias target that isn't a string, a symbol, a `Token` or a class (only possible from plain JavaScript or a
+  cast);
+- an alias to itself;
+- a factory that isn't a function, or a class that isn't a constructor;
+- an unknown lifetime or conflict policy;
+- a dispose hook on a transient, or a dispose hook that isn't a function;
+- registering a key both as a multi list and as a single service (whatever the conflict policy), or shadowing a multi
+  list with a scope value;
+- `get` on a multi key, or `getAll` on a single one.
+
+### Messages name the whole path
+
+When resolution fails deep inside the graph, the message names every service on the way, so you can see which
+registration to fix:
+
+```ts
+import {
+  CircularDependencyError,
+  Container,
+  NotRegisteredError,
+} from '@kiotajs/core';
+
+class Config {}
+class Database {}
+class Repository {}
+class Service {}
+
+const container = new Container()
+  .factory(Service, (r) => (r.get(Repository), new Service()))
+  .factory(Repository, (r) => (r.get(Database), new Repository()))
+  .factory(Database, (r) => (r.get(Config), new Database()));
+
+try {
+  container.get(Service);
+} catch (error) {
+  if (error instanceof NotRegisteredError) {
+    console.log(error.message);
+    // No service is registered for Config (while resolving Service -> Repository -> Database). If ...
+    //   Service: registered at …
+    //   Repository: registered at …
+    //   Database: registered at …
+  }
+}
+
+const loop = new Container()
+  .factory('a', (r) => r.get('b'))
+  .factory('b', (r) => r.get('a'));
+
+try {
+  loop.get('a');
+} catch (error) {
+  if (error instanceof CircularDependencyError) {
+    console.log(error.message);
+    // Circular dependency: "a" -> "b" -> "a".
+    //   "a": registered at …
+    //   "b": registered at …
+  }
+}
+```
+
+When the service that needs the missing key is a singleton, as `Database` is here, the message goes on with a hint:
+`If Config is a value each scope provides (scope.value), Database can't see it, since it is a singleton: register
+Database as scoped.` A value an interceptor puts in the request's scope, such as the current user, is the usual case.
+
+### Messages say where each service was registered
+
+The container remembers the file, line and column of every `value`, `factory`, `class` and `alias` call, and of every
+`scope.value`. An error that names keys ends with one line per key it knows the registration of, so you can jump
+straight to the code to fix. The same sites are on the error's `sites` property, a `Map` from key to `file:line:column`,
+in the order the keys are named. Paths are relative to the working directory.
+
+```text
+No service is registered for Config (while resolving Service -> Repository -> Database). If ...
+  Service: registered at src/app.ts:13:4
+  Repository: registered at src/app.ts:14:4
+  Database: registered at src/app.ts:15:4
+```
+
+Which keys get a line:
+
+| Error                     | Sites listed                                                                          |
+| ------------------------- | ------------------------------------------------------------------------------------- |
+| `NotRegisteredError`      | Every service on the path to the missing key (which has none, being missing).         |
+| `CircularDependencyError` | Every key on the path.                                                                |
+| `ScopeError`              | The services on the path, and the scoped service.                                     |
+| `ServiceNotCreatedError`  | The services on the path, and the one whose factory failed (the exact `multi` entry). |
+| `RegistrationError`       | For a duplicate key, or a key mixing multi and single, the earlier registration.      |
+| `ValidationError`         | Each failure's own lines, indented under it.                                          |
+
+```ts
+import { Container, RegistrationError } from '@kiotajs/core';
+
+const container = new Container().value('port', 3000);
+
+try {
+  container.value('port', 8080);
+} catch (error) {
+  if (error instanceof RegistrationError) {
+    console.log(error.message);
+    // "port" is already registered.
+    //   "port": registered at …  (the first registration, line 3 here)
+    console.log(error.sites.get('port')); // the same file:line:column
+  }
+}
+```
+
+The site is the first stack frame outside the container's own code, so `class` and helper modules that call
+`factory` for you report your line, not the container's. When a key registered with `{ multi: true }` is on the path,
+its line is the entry involved, not the list's first. Capturing the stack on every registration, `scope.value`
+included, is cheap: it is only turned into text when an error needs it.
+
+Sites come from the JavaScript the runtime runs:
+
+- Running compiled code from `dist/`, they point at the `.js` files unless you start Node with `--enable-source-maps`,
+  which maps them back to the TypeScript.
+- In a bundle, the container shares a file with your code, so it can't tell its frames from yours and lists no sites.
+
+### Factory errors keep their cause
+
+When a factory throws, `ServiceNotCreatedError` wraps the error, names the chain of services, and keeps the original
+as `cause`, with its own stack:
+
+```ts
+import { Container, ServiceNotCreatedError } from '@kiotajs/core';
+
+class Config {}
+class App {}
+
+const container = new Container()
+  .factory(Config, () => {
+    throw new RangeError('PORT must be a number');
+  })
+  .factory(App, (r) => (r.get(Config), new App()));
+
+try {
+  container.get(App);
+} catch (error) {
+  if (error instanceof ServiceNotCreatedError) {
+    console.log(error.message);
+    // Could not create Config (while resolving App -> Config): PORT must be a number
+    //   App: registered at …
+    //   Config: registered at …
+    console.log(error.key === Config); // true: the service whose factory failed
+    console.log(error.cause instanceof RangeError); // true
+  }
+}
+```
+
+A container error raised inside a factory (a missing dependency, a cycle, a scope mistake, or a dependency that itself
+failed) is passed through as it is, since it already names its path. A factory that throws is not cached, so the next
+`get` runs it again.

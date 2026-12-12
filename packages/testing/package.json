@@ -1,0 +1,50 @@
+{
+  "name": "@kiotajs/testing",
+  "version": "0.0.0",
+  "description": "Test tools for kiota applications and engines",
+  "license": "MIT",
+  "keywords": [
+    "testing",
+    "http",
+    "kiota"
+  ],
+  "homepage": "https://github.com/kiotajs/kiota/tree/main/packages/testing#readme",
+  "bugs": "https://github.com/kiotajs/kiota/issues",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/kiotajs/kiota.git",
+    "directory": "packages/testing"
+  },
+  "type": "module",
+  "sideEffects": false,
+  "exports": {
+    ".": {
+      "@kiotajs/source": "./src/index.ts",
+      "types": "./dist/index.d.ts",
+      "default": "./dist/index.js"
+    },
+    "./package.json": "./package.json"
+  },
+  "files": [
+    "dist",
+    "!dist/.tsbuildinfo",
+    "src"
+  ],
+  "engines": {
+    "node": ">=22.13"
+  },
+  "publishConfig": {
+    "access": "public"
+  },
+  "scripts": {
+    "check:package": "publint --pack pnpm --strict && attw --pack . --profile esm-only"
+  },
+  "peerDependencies": {
+    "@kiotajs/core": "workspace:^"
+  },
+  "devDependencies": {
+    "@kiotajs/core": "workspace:*",
+    "@types/express": "^5.0.6",
+    "zod": "^4.6.7"
+  }
+}

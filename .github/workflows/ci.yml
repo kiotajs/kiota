@@ -1,0 +1,98 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  # Checks whose result doesn't depend on the Node version: run once.
+  checks:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v6
+      - uses: actions/setup-node@v6
+        with:
+          node-version: '26'
+          package-manager-cache: false
+      - uses: pnpm/action-setup@v6
+        with:
+          cache: true
+      - run: pnpm install --frozen-lockfile
+      - run: pnpm run typecheck
+      - run: pnpm run lint
+      - run: pnpm run format:check
+      # Builds every package, then checks what each would publish (publint,
+      # Are the Types Wrong, and a consumer compiled against the build).
+      - run: pnpm run check:packages
+
+  # The tests, on every Node version the packages support.
+  test:
+    name: test (Node ${{ matrix.node }})
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        # The oldest Node the packages support, then each LTS line after it
+        # (26 is the active LTS since October 2026).
+        node: ['22.13', '24', '26']
+    steps:
+      - uses: actions/checkout@v6
+      - uses: actions/setup-node@v6
+        with:
+          node-version: ${{ matrix.node }}
+          package-manager-cache: false
+      - uses: pnpm/action-setup@v6
+        with:
+          cache: true
+      - run: pnpm install --frozen-lockfile
+      - run: pnpm test
+
+  # The tests on Bun, so the packages keep working there. `--bun` runs Vitest
+  # and its workers on Bun instead of Node.
+  test-bun:
+    name: test (Bun)
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v6
+      - uses: actions/setup-node@v6
+        with:
+          node-version: '26'
+          package-manager-cache: false
+      - uses: pnpm/action-setup@v6
+        with:
+          cache: true
+      - uses: oven-sh/setup-bun@v2
+        with:
+          bun-version: latest
+      - run: pnpm install --frozen-lockfile
+      - run: bun --bun run test
+
+  # The tests on Deno, through its Node compatibility, so the packages keep
+  # working there. Vitest and its workers run on Deno instead of Node.
+  test-deno:
+    name: test (Deno)
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v6
+      - uses: actions/setup-node@v6
+        with:
+          node-version: '26'
+          package-manager-cache: false
+      - uses: pnpm/action-setup@v6
+        with:
+          cache: true
+      - uses: denoland/setup-deno@v2
+        with:
+          deno-version: 2.x
+      - run: pnpm install --frozen-lockfile
+      - run: deno run -A ./node_modules/vitest/vitest.mjs run
+        env:
+          DENO_NO_UPDATE_CHECK: '1'

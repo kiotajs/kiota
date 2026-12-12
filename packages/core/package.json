@@ -1,0 +1,49 @@
+{
+  "name": "@kiotajs/core",
+  "version": "0.0.0",
+  "description": "A typed DI container and HTTP application core for Node.js",
+  "license": "MIT",
+  "keywords": [
+    "dependency-injection",
+    "di",
+    "http",
+    "framework",
+    "kiota",
+    "typescript"
+  ],
+  "homepage": "https://github.com/kiotajs/kiota/tree/main/packages/core#readme",
+  "bugs": "https://github.com/kiotajs/kiota/issues",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/kiotajs/kiota.git",
+    "directory": "packages/core"
+  },
+  "type": "module",
+  "sideEffects": false,
+  "exports": {
+    ".": {
+      "@kiotajs/source": "./src/index.ts",
+      "types": "./dist/index.d.ts",
+      "default": "./dist/index.js"
+    },
+    "./package.json": "./package.json"
+  },
+  "files": [
+    "dist",
+    "!dist/.tsbuildinfo",
+    "src"
+  ],
+  "engines": {
+    "node": ">=22.13"
+  },
+  "publishConfig": {
+    "access": "public"
+  },
+  "scripts": {
+    "check:package": "publint --pack pnpm --strict && attw --pack . --profile esm-only"
+  },
+  "devDependencies": {
+    "@kiotajs/testing": "workspace:*",
+    "zod": "^4.6.7"
+  }
+}
