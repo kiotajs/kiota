@@ -1,5 +1,26 @@
 # @kiotajs/core
 
+## 0.3.0
+
+### Minor Changes
+
+- [#13](https://github.com/kiotajs/kiota/pull/13) [`5a3b534`](https://github.com/kiotajs/kiota/commit/5a3b534461bbcc0ae7477ffc95e42ba0d60f9408) Thanks [@augusito](https://github.com/augusito)! - `container.withScope(work)` starts a scope, runs `work` with it and disposes the scope once `work` returns or throws, for a unit of work such as a job or a database transaction. Give the scope its values in `work` with `scope.value`. If both `work` and disposal fail, both errors are rethrown in an `AggregateError`. The one-transaction recipe now uses it.
+
+- [#16](https://github.com/kiotajs/kiota/pull/16) [`635c58f`](https://github.com/kiotajs/kiota/commit/635c58f726d971abbffdb242f8d76f54511499c1) Thanks [@augusito](https://github.com/augusito)! - `app.onConfigured(hook)` runs as the app starts, once the configuration is read and the container validated, before the routes go to the engine. Use it to set the engine up from configuration, such as Express middleware that must come before the routes: CORS origins from `app.config`, for example, can now be set up inside a module instead of in `main.ts`.
+
+- [#17](https://github.com/kiotajs/kiota/pull/17) [`bc12f56`](https://github.com/kiotajs/kiota/commit/bc12f56d3284d77ade07a14929d4ed9a69ccb6e2) Thanks [@augusito](https://github.com/augusito)! - Shorter types for route helpers that add a group's routes from a file of their own: `RoutesAt<'/admin'>` (`@kiotajs/core`, prefix first, request and response types optional) and `ExpressRoutes<'/admin'>` (`@kiotajs/express`, with Express's types), both for `Routes<Req, Res, '/admin'>`.
+
+- [#18](https://github.com/kiotajs/kiota/pull/18) [`1cd11db`](https://github.com/kiotajs/kiota/commit/1cd11db724a505ba3b19501548c2b8ed4675e065) Thanks [@augusito](https://github.com/augusito)! - Check responses against the schemas in a route's `responses`: `new Application(engine, { validateResponses: 'throw' })` fails a request whose body doesn't match the schema documented for its status with `ResponseValidationError` (a 500 unless an exception handler maps it), and `'warn'` logs the mismatch and sends the body anyway. The body is checked as the client gets it, after JSON conversion, so a `Date` is checked as its ISO string. Off by default; meant for tests.
+
+- [#15](https://github.com/kiotajs/kiota/pull/15) [`d541fba`](https://github.com/kiotajs/kiota/commit/d541fba27578556c1b1ad0a2633c389b613f81a6) Thanks [@augusito](https://github.com/augusito)! - `start` can check scoped services too. With `new Application(engine, { validateScoped: true })`, it builds each scoped service once in a throwaway scope, disposed right after, with stand-ins for the engine's request and response. Name the keys your interceptors put in each request's scope with `app.declareScopeValue(key)`, so that they get a stand-in too, and an alias to one counts as resolving. A service that reads a stand-in while it is built is skipped. The same check is `container.validate({ scoped: true, scopeValues })`.
+
+### Patch Changes
+
+- [#21](https://github.com/kiotajs/kiota/pull/21) [`b1a20f5`](https://github.com/kiotajs/kiota/commit/b1a20f53485ee0111f22992d675ada583f6d21c4) Thanks [@augusito](https://github.com/augusito)! - Fixes to the 0.3.0 checks:
+
+  - `validateScoped` no longer hides a real failure that comes together with one caused by a stand-in, such as two dispose hooks failing at once, and reports a declared scope value with multi registrations in the `ValidationError` instead of throwing a `RegistrationError`.
+  - `validateResponses` checks a handler's value inside the interceptor chain, so interceptors see a mismatch thrown from `next.handle`; skips a value returned after the handler answered through `call.response`; and in `'warn'` mode logs a body it can't check (such as one with a `BigInt`) instead of failing the request.
+
 ## 0.2.1
 
 ### Patch Changes
