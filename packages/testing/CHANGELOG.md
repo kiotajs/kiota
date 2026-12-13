@@ -1,5 +1,16 @@
 # @kiotajs/testing
 
+## 0.2.0
+
+### Minor Changes
+
+- [#12](https://github.com/kiotajs/kiota/pull/12) [`47e2849`](https://github.com/kiotajs/kiota/commit/47e284900725b4a644f3562b85d19eaa6cfbda17) Thanks [@augusito](https://github.com/augusito)! - `testCall` takes a route's input schemas as `input`, so that `receive()` and `parseQuery()` with no argument check the body and query as a request would, and a handler of a route that declares its input can be unit tested.
+
+### Patch Changes
+
+- Updated dependencies [[`ee3d3ea`](https://github.com/kiotajs/kiota/commit/ee3d3eacfcf3e8491d8c06f512878cdddddcd677)]:
+  - @kiotajs/core@0.2.0
+
 ## 0.1.2
 
 ### Patch Changes
