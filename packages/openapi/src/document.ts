@@ -114,11 +114,22 @@ const VALIDATION_PROBLEM: JsonSchema = {
 const PROBLEM = 'application/problem+json';
 const JSON_TYPE = 'application/json';
 
-/** Whether a route's path is `prefix` or under it, by whole segments. */
+/**
+ * Whether an OpenAPI path (after optional parts are expanded) is `prefix`
+ * or under it, by whole segments. The prefix is in Express syntax, like
+ * the routes, so `/shops/:shopId` matches `/shops/{shopId}/orders`.
+ */
 function underPrefix(prefix: string | undefined): (path: string) => boolean {
-  const trimmed = prefix?.replace(/\/+$/, '') ?? '';
+  const trimmed = (prefix ?? '').replace(/^\/*/u, '/').replace(/\/+$/u, '');
   if (trimmed === '') return () => true;
-  return (path) => path === trimmed || path.startsWith(`${trimmed}/`);
+  let template = trimmed;
+  try {
+    const [first] = toOpenApiPaths(trimmed);
+    if (first !== undefined) template = first.template;
+  } catch (error) {
+    if (!(error instanceof PathError)) throw error;
+  }
+  return (path) => path === template || path.startsWith(`${template}/`);
 }
 
 /**
@@ -144,7 +155,6 @@ export function buildOpenApi(
 
   for (const route of routes) {
     if (route.hidden === true) continue;
-    if (!under(route.path)) continue;
     if (options.include !== undefined && !options.include(route)) continue;
     const where = `${route.method} ${route.path}`;
     if (!METHODS.has(route.method)) {
@@ -153,7 +163,11 @@ export function buildOpenApi(
     }
     let variants: OpenApiPath[];
     try {
-      variants = toOpenApiPaths(route.path);
+      // By expanded path, so `/admin{/:id}` is under `/admin` as both
+      // `/admin` and `/admin/{id}`.
+      variants = toOpenApiPaths(route.path).filter((variant) =>
+        under(variant.template),
+      );
     } catch (error) {
       if (!(error instanceof PathError)) throw error;
       warn(
@@ -161,6 +175,7 @@ export function buildOpenApi(
       );
       continue;
     }
+    if (variants.length === 0) continue;
     const builder = new OperationBuilder(route, registry, used, where, warn);
     for (const [index, variant] of variants.entries()) {
       const method = route.method.toLowerCase();

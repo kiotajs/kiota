@@ -44,6 +44,9 @@ function run({ file }) {
       timeout: 30_000,
     });
     let stderr = '';
+    child.on('error', (error) => {
+      done(String(error));
+    });
     child.stderr.on('data', (chunk) => (stderr += chunk));
     child.on('close', (code, signal) => {
       done(code === 0 ? undefined : stderr || `exited with ${signal ?? code}`);

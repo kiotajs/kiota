@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest';
 import { z } from 'zod';
 import { Application, HttpError, type Logger } from '@kiotajs/core';
 import { TestEngine } from '@kiotajs/testing';
-import { openapi, type OpenApiDocument } from '../src/index.js';
+import { buildOpenApi, openapi, type OpenApiDocument } from '../src/index.js';
 
 const info = { title: 'Shop', version: '1.0.0' };
 
@@ -62,6 +62,21 @@ describe('openapi()', () => {
     await app.start();
 
     expect(paths).toEqual([['/admin', '/admin/orders'], ['/admin']]);
+  });
+
+  it('matches prefix against expanded paths, in Express syntax', () => {
+    const app = new Application(new TestEngine())
+      .get('/admin{/:id}', () => 'admin')
+      .get('/shops/:shopId/orders', () => [])
+      .get('/shops', () => []);
+    const paths = (prefix: string): string[] =>
+      Object.keys(buildOpenApi(app.routes(), { info, prefix }).paths);
+
+    expect(paths('/admin')).toEqual(['/admin/{id}', '/admin']);
+    expect(paths('admin/')).toEqual(['/admin/{id}', '/admin']);
+    expect(paths('/admin/:id')).toEqual(['/admin/{id}']);
+    expect(paths('/shops/:shopId')).toEqual(['/shops/{shopId}/orders']);
+    expect(paths('/')).toHaveLength(4);
   });
 
   it('runs intercept around the document route only', async () => {

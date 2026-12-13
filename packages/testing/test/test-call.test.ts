@@ -3,6 +3,7 @@ import { describe, expect, expectTypeOf, it } from 'vitest';
 import { z } from 'zod';
 import {
   Container,
+  DisposedError,
   HttpError,
   type Call,
   type Interceptor,
@@ -42,12 +43,13 @@ describe('testCall', () => {
     await call.dispose();
     await call[Symbol.asyncDispose]();
     expect(closed).toBe(1);
-    expect(() => call.scope.get('closer')).toThrow();
+    expect(() => call.scope.get('closer')).toThrow(DisposedError);
     expect(container.has('closer')).toBe(true);
 
     const own = testCall();
+    expect(own.scope.has('closer')).toBe(false);
     await own.dispose();
-    expect(() => own.scope.get('closer')).toThrow();
+    expect(() => own.scope.has('closer')).toThrow(DisposedError);
   });
 
   it('hands a handler the request without an app', async () => {
