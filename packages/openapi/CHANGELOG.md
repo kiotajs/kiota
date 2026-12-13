@@ -1,5 +1,15 @@
 # @kiotajs/openapi
 
+## 0.2.1
+
+### Patch Changes
+
+- [#14](https://github.com/kiotajs/kiota/pull/14) [`b34d98d`](https://github.com/kiotajs/kiota/commit/b34d98db8cd4b8a298e579f7bf006759d8e9fb7f) Thanks [@augusito](https://github.com/augusito)! - `openapi()` takes `intercept`, interceptors for the document's route only, so a document such as an admin API's can
+  sit behind authentication. `prefix: '/admin'` (on `openapi()` and `buildOpenApi`) describes only the routes under a
+  path prefix, as a shorthand for `include`.
+- Updated dependencies [[`b34d98d`](https://github.com/kiotajs/kiota/commit/b34d98db8cd4b8a298e579f7bf006759d8e9fb7f)]:
+  - @kiotajs/core@0.2.1
+
 ## 0.2.0
 
 ### Minor Changes

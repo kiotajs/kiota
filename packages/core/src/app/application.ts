@@ -86,6 +86,8 @@ export class Application<Req = unknown, Res = unknown>
   readonly #stopTimeout: number | undefined;
   readonly #configSource: ConfigSources;
   readonly #config: ConfigEntry[] = [];
+  readonly #scopeValues = new Set<Key>();
+  readonly #validateScoped: boolean;
   #state: State = 'configuring';
   /** Whether `start` ran the start hooks, so `stop` runs the stop hooks. */
   #hooksStarted = false;
@@ -98,6 +100,7 @@ export class Application<Req = unknown, Res = unknown>
     this.engine = engine;
     this.container = options.container ?? new Container();
     this.#stopTimeout = options.stopTimeout;
+    this.#validateScoped = options.validateScoped === true;
     this.#configSource = options.config ?? process.env;
     this.log = options.log ?? defaultLogger();
     this.container.value(Log, this.log);
@@ -282,6 +285,12 @@ export class Application<Req = unknown, Res = unknown>
     return this;
   }
 
+  declareScopeValue(key: Key): this {
+    this.#assertConfiguring('declare a scope value');
+    this.#scopeValues.add(key);
+    return this;
+  }
+
   onStart(hook: LifecycleHook): this {
     this.#assertConfiguring('add a start hook');
     this.#onStart.push(hook);
@@ -331,7 +340,8 @@ export class Application<Req = unknown, Res = unknown>
 
   /**
    * Read the configuration, validate the container (with the engine's
-   * request and response keys as scope values), check that every handler
+   * request and response keys and the declared keys as scope values, and
+   * the scoped services too with `validateScoped`), check that every handler
    * and interceptor key is registered, hand the routes to the engine, run
    * the start hooks, start listening, log the address and run the ready
    * hooks. If any step fails, the app is stopped (its container disposed)
@@ -357,7 +367,12 @@ export class Application<Req = unknown, Res = unknown>
     );
     for (const [key, value] of config) this.container.value(key, value);
     await this.container.validate({
-      scopeValues: [this.engine.request, this.engine.response],
+      scopeValues: [
+        this.engine.request,
+        this.engine.response,
+        ...this.#scopeValues,
+      ],
+      scoped: this.#validateScoped,
     });
     const appInterceptors = RouteGroup.ownInterceptors(this.#root);
     assertKeysRegistered(this.#routes, appInterceptors, this.container);

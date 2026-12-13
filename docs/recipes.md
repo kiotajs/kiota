@@ -21,8 +21,9 @@ Two things make it work:
   work, a scoped service resolved from the request's scope gets the container's database, as before, at the cost of one
   construction per request.
 - **The scope is a new one, from the container.** A request's scope can't start a scope of its own, so a small
-  `UnitOfWork` service holds the container and starts one per transaction. It is disposed before the transaction ends,
-  so scoped services close first, then the transaction commits, or rolls back if the work threw.
+  `UnitOfWork` service holds the container and starts one per transaction with `container.withScope`. The scope is
+  disposed before the transaction ends, so scoped services close first, then the transaction commits, or rolls back if
+  the work threw.
 
 ```ts
 import {
@@ -91,14 +92,9 @@ class UnitOfWork {
   ) {}
 
   run<T>(work: (scope: Scope) => T | Promise<T>): Promise<T> {
-    return this.db.transaction(async (tx) => {
-      const scope = this.container.createScope().value(Database, tx);
-      try {
-        return await work(scope);
-      } finally {
-        await scope.dispose();
-      }
-    });
+    return this.db.transaction((tx) =>
+      this.container.withScope((scope) => work(scope.value(Database, tx))),
+    );
   }
 }
 
@@ -154,8 +150,10 @@ Things to know:
 - A singleton that depends on `Database` keeps the container's database even inside a unit of work. If a service must
   join the transaction, make it `scoped`; if it must not (an audit log that should survive a rollback), a singleton is
   the way to say so.
-- `start` builds singletons but not scoped services (see [validation](di/validation.md#validation-at-startup)), so a
-  broken `CartService` factory shows up on the first checkout. Test the route.
+- `start` builds singletons but not scoped services (see [validation](di/validation.md#validation-at-startup)), so by
+  default a broken `CartService` factory shows up on the first checkout. Turn on
+  [`validateScoped`](lifecycle.md#check-scoped-services-at-start) to have `start` build each scoped service once, or
+  test the route.
 - The other way is to keep the services singletons and pass the transaction to each method (`create(tx, cart)`). It
   needs no scope, but every method that writes takes the transaction as a parameter.
 

@@ -1,5 +1,12 @@
 # @kiotajs/express
 
+## 0.2.1
+
+### Patch Changes
+
+- Updated dependencies [[`b34d98d`](https://github.com/kiotajs/kiota/commit/b34d98db8cd4b8a298e579f7bf006759d8e9fb7f)]:
+  - @kiotajs/core@0.2.1
+
 ## 0.2.0
 
 ### Patch Changes

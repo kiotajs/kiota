@@ -94,6 +94,13 @@ export interface ValidateOptions {
    * since it does in a scope that has the value.
    */
   readonly scopeValues?: Iterable<Key>;
+  /**
+   * Also build every scoped service once, in a throwaway scope that is
+   * disposed afterwards, with a stand-in for each key in `scopeValues`.
+   * A service that uses a stand-in while it is built (reads the request,
+   * say) is skipped, since only a real scope can build it. Off by default.
+   */
+  readonly scoped?: boolean;
 }
 
 /** One registration that `validate` could not build or follow. */

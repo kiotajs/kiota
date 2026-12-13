@@ -174,6 +174,10 @@ A scope is a unit of work, such as one HTTP request, one queue message or one te
 one; it shares the container's registrations and singletons, keeps its own scoped instances, and disposes them when
 you call `scope.dispose()`.
 
+`container.withScope(work)` does all three in one call: it starts a scope, runs `work` with it, and disposes the scope
+once `work` returns or throws, then resolves to what `work` returned. If `work` throws, the error is rethrown after
+disposal; if disposal fails as well, both are rethrown in an `AggregateError`, the work's error first.
+
 ### Scope values
 
 `scope.value(key, value)` registers a value that only this scope sees. It is the way to hand the current request, user
@@ -215,14 +219,11 @@ const container = new Container()
     { lifetime: 'scoped' },
   );
 
-async function handle(request: Request): Promise<string> {
-  const scope = container.createScope().value(RequestToken, request);
-  try {
-    return scope.get(OrderService).listOrders();
-  } finally {
-    // Disposes the scope when the function returns or throws.
-    await scope.dispose();
-  }
+function handle(request: Request): Promise<string> {
+  // `withScope` disposes the scope when the work returns or throws.
+  return container.withScope((scope) =>
+    scope.value(RequestToken, request).get(OrderService).listOrders(),
+  );
 }
 
 console.log(await handle({ id: 'req-1', userId: 'ada' })); // [req-1] orders for ada
@@ -265,9 +266,10 @@ before it listens. Use it rather than wiring scopes to a server by hand.
 
 ### Disposing scopes
 
-Always dispose a scope when its work ends, with `await scope.dispose()` in a `finally`, or with `await using` where the runtime has it (see
-[Disposing twice, and using after disposal](disposal.md#disposing-twice-and-using-after-disposal)). It disposes the scoped
-instances the scope created, newest first. A scope that is never disposed never closes its transactions or connections,
-and the container keeps it in its list of open scopes until the container itself is disposed.
+Always dispose a scope when its work ends: with `container.withScope`, with `await scope.dispose()` in a `finally`,
+or with `await using` where the runtime has it (see
+[Disposing twice, and using after disposal](disposal.md#disposing-twice-and-using-after-disposal)). It disposes the
+scoped instances the scope created, newest first. A scope that is never disposed never closes its transactions or
+connections, and the container keeps it in its list of open scopes until the container itself is disposed.
 
 Using a disposed scope throws `DisposedError`. Disposing the container disposes every scope still open first.
