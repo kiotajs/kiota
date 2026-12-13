@@ -1,8 +1,9 @@
-import { Token, type Container } from '../di/index.js';
+import { Token, type Container, type Key } from '../di/index.js';
 import { describeKey } from '../di/token.js';
 import type { HttpMethod } from './engine.js';
 import { ApplicationError } from './errors.js';
 import { HttpError } from './http.js';
+import { injectedKeys } from './inject.js';
 import { ServiceRef } from './service.js';
 import type {
   GroupOptions,
@@ -318,19 +319,26 @@ export function notFound(): never {
 
 /**
  * Throw if a route, or the app's own interceptors (which also run for
- * unmatched requests), name (with `service`) a handler or interceptor that
- * `container` doesn't have.
+ * unmatched requests), name a key that `container` doesn't have and that
+ * isn't one of `scopeValues`: a handler or interceptor with `service`, or
+ * a service a function takes with `inject`.
  */
 export function assertKeysRegistered<Req, Res>(
   routes: readonly Route<Req, Res>[],
   appInterceptors: readonly InterceptorLike<Req, Res>[],
   container: Container,
+  scopeValues: readonly Key[] = [],
 ): void {
   const missing = new Set<string>();
-  const check = (value: unknown): void => {
-    if (value instanceof ServiceRef && !container.has(value.key)) {
-      missing.add(describeKey(value.key));
+  const present = new Set<Key>(scopeValues);
+  const need = (key: Key): void => {
+    if (!present.has(key) && !container.has(key)) {
+      missing.add(describeKey(key));
     }
+  };
+  const check = (value: unknown): void => {
+    if (value instanceof ServiceRef) need(value.key);
+    else injectedKeys(value).forEach(need);
   };
   appInterceptors.forEach(check);
   for (const route of routes) {

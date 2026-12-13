@@ -229,11 +229,19 @@ export type RouteHandler<
 > = HandlerLike<
   Req,
   Res,
-  CallParams<Prefix, Path, InputOf<NoInfer<O>>>,
-  InputOf<NoInfer<O>>,
+  CallParams<Prefix, Path, InputOf<NoInfer<Given<O>>>>,
+  InputOf<NoInfer<Given<O>>>,
   R
 > &
   CheckReturn<NoInfer<O>, NoInfer<R>>;
+
+/**
+ * The route options `O`, or no options while TypeScript hasn't inferred
+ * them (it stands `never` in for them then). Without it, a handler made by
+ * a call, such as `inject([...], (service, call) => ...)` on a route with
+ * no options, would get no type for its call.
+ */
+type Given<O> = [O] extends [never] ? RouteInput : O;
 
 /**
  * What `intercept` takes: a function, which is called; an `Interceptor`

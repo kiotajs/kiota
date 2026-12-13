@@ -361,16 +361,22 @@ export class Application<
       mergeConfig(this.#configSource),
     );
     for (const [key, value] of config) this.container.value(key, value);
+    const scopeValues = [
+      this.engine.request,
+      this.engine.response,
+      ...this.#scopeValues,
+    ];
     await this.container.validate({
-      scopeValues: [
-        this.engine.request,
-        this.engine.response,
-        ...this.#scopeValues,
-      ],
+      scopeValues,
       scoped: this.#validateScoped,
     });
     const appInterceptors = RouteGroup.ownInterceptors(this.#root);
-    assertKeysRegistered(this.#routes, appInterceptors, this.container);
+    assertKeysRegistered(
+      this.#routes,
+      appInterceptors,
+      this.container,
+      scopeValues,
+    );
     // Before the routes, so the engine can set up middleware that must come
     // first from the configuration just read.
     for (const hook of this.#onConfigured) await hook();

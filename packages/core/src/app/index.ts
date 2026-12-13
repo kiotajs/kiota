@@ -13,6 +13,8 @@ export { HttpError, Reply, reply, responded } from './http.js';
 export { Log } from './log.js';
 export type { Logger } from './log.js';
 export { ServiceRef, service } from './service.js';
+export { inject } from './inject.js';
+export type { Injected } from './inject.js';
 export { validateBody } from './schema.js';
 export {
   ResponseValidationError,
