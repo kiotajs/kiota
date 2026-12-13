@@ -71,7 +71,8 @@ time, from the handler's return type, and, with `validateResponses`, at run time
 A function handler or a handler object whose route documents a status with a schema has its return type checked
 against it, as JSON sends it: a plain value against the `200` schema, and `reply(status, body)` against its status's
 schema (`reply` keeps the status in its type). A `Date`, or anything with `toJSON`, counts as what `toJSON` returns, so
-a `Date` fits `z.iso.datetime()`; `undefined` properties count as left out. A handler that doesn't fit fails to
+a `Date` fits `z.iso.datetime()`; `undefined` properties count as left out, and `undefined` items in an array as
+`null`. A handler that doesn't fit fails to
 compile, with an error that names the status, what the schema expects and what the handler returns:
 
 ```ts
@@ -109,8 +110,11 @@ const app = new Application(new TestEngine())
 console.log(app.routes().length); // 2
 ```
 
+With a status that may be one of several, as in `reply(found ? 200 : 404, found ? order : problem)`, the types don't
+say which body goes with which status, so each body need only fit one of them.
+
 Left unchecked, since the types can't tell: a handler typed to return `unknown` (write `(): unknown => ...` to opt
-out), a `service(...)` handler, a status that is only a `number` (`reply(status, body)` with a variable), statuses the
+out) or only `object`, properties typed `any` or `unknown`, a `service(...)` handler, a status that is only a `number` (`reply(status, body)` with a variable), statuses the
 route doesn't document with a schema, its groups' `responses`, binary bodies, streams, `undefined`, `responded` and
 `HttpError`s. The run-time check covers them.
 

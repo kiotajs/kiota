@@ -152,4 +152,78 @@ describe('Typed handler returns', () => {
       id: string;
     }>();
   });
+  /* eslint-disable @typescript-eslint/no-explicit-any, @typescript-eslint/no-unsafe-assignment -- any is what these check */
+  it('types any, unknown, tuples, array holes and toJSON(key) as JSON does', () => {
+    class Money {
+      constructor(readonly cents: number) {}
+      toJSON(key: string): string {
+        return `${key}:${String(this.cents)}`;
+      }
+    }
+    expectTypeOf<JsonOf<{ a: any; u: unknown }>>().toEqualTypeOf<{
+      a: any;
+      u: unknown;
+    }>();
+    expectTypeOf<JsonOf<{ t: readonly [number, Date] }>>().toEqualTypeOf<{
+      t: [number, string];
+    }>();
+    expectTypeOf<JsonOf<(number | undefined | (() => void))[]>>().toEqualTypeOf<
+      (number | null)[]
+    >();
+    expectTypeOf<JsonOf<{ m: Money; 0: string }>>().toEqualTypeOf<{
+      m: string;
+      0: string;
+    }>();
+  });
+
+  it('checks those against the schema without false errors', () => {
+    const loose: any = 1;
+    const opaque: unknown = 1;
+    const bag: object = {};
+    app()
+      .get('/any', () => ({ a: loose }), {
+        responses: { 200: z.object({ a: z.number() }) },
+      })
+      .get('/unknown', () => ({ a: opaque }), {
+        responses: { 200: z.object({ a: z.unknown() }) },
+      })
+      .get('/tuple', () => ({ t: [1, 'a'] as [number, string] }), {
+        responses: { 200: z.object({ t: z.tuple([z.number(), z.string()]) }) },
+      })
+      // @ts-expect-error: the tuple's second item is a string, not a number
+      .get('/tuple-bad', () => ({ t: [1, 'a'] as [number, string] }), {
+        responses: { 200: z.object({ t: z.tuple([z.number(), z.number()]) }) },
+      })
+      .get('/object', () => bag, {
+        responses: { 200: z.record(z.string(), z.unknown()) },
+      })
+      // @ts-expect-error: an undefined item is sent as null
+      .get('/holes', () => [1, undefined], {
+        responses: { 200: z.array(z.number()) },
+      });
+    expect(true).toBe(true);
+  });
+
+  /* eslint-enable @typescript-eslint/no-explicit-any, @typescript-eslint/no-unsafe-assignment */
+
+  it('lets each body of a reply with a union status fit one of them', () => {
+    const found = Math.random() > 0.5;
+    const responses = {
+      200: z.object({ id: z.string() }),
+      404: z.object({ why: z.string() }),
+    };
+    app()
+      .get(
+        '/pair',
+        () => reply(found ? 200 : 404, found ? { id: 'o1' } : { why: 'gone' }),
+        { responses },
+      )
+      .get(
+        '/neither',
+        // @ts-expect-error: { why: 1 } fits neither status
+        () => reply(found ? 200 : 404, found ? { id: 'o1' } : { why: 1 }),
+        { responses },
+      );
+    expect(true).toBe(true);
+  });
 });

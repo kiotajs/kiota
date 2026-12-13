@@ -9,37 +9,55 @@ import type { HttpError, Reply, responded } from './http.js';
 /**
  * `T` as `JSON.stringify` sends it, which is what a response schema is
  * checked against: a `Date` (or anything with `toJSON`) becomes what its
- * `toJSON` returns, functions and `undefined` properties are left out.
+ * `toJSON` returns, functions and `undefined` properties are left out, and
+ * in an array (or tuple) they become `null`. `any` and `unknown` stay as
+ * they are.
  */
-export type JsonOf<T> = T extends { toJSON(): infer J }
-  ? JsonOf<J>
-  : T extends string | number | boolean | null
-    ? T
-    : T extends readonly (infer U)[]
-      ? JsonOf<U>[]
-      : T extends object
-        ? JsonObject<T>
-        : never;
+export type JsonOf<T> = unknown extends T
+  ? T
+  : T extends { toJSON(...args: never[]): infer J }
+    ? JsonOf<J>
+    : T extends string | number | boolean | null
+      ? T
+      : T extends readonly unknown[]
+        ? { -readonly [I in keyof T]: JsonItem<T[I]> }
+        : T extends object
+          ? JsonObject<T>
+          : never;
 
 type Fn = (...args: never[]) => unknown;
+
+/** An array item as JSON sends it: `null` for what an object leaves out. */
+type JsonItem<T> = unknown extends T
+  ? T
+  : T extends undefined | Fn | symbol
+    ? null
+    : JsonOf<T>;
+
+/** A property `JSON.stringify` may leave out: one that can be `undefined`. */
+type MaybeLeftOut<V> = unknown extends V
+  ? false
+  : undefined extends V
+    ? true
+    : false;
 
 type JsonObject<T> = Simplify<
   {
     [
-      K in keyof T as K extends string
+      K in keyof T as K extends string | number
         ? T[K] extends Fn
           ? never
-          : undefined extends T[K]
+          : MaybeLeftOut<T[K]> extends true
             ? never
             : K
         : never
     ]: JsonOf<T[K]>;
   } & {
     [
-      K in keyof T as K extends string
+      K in keyof T as K extends string | number
         ? T[K] extends Fn
           ? never
-          : undefined extends T[K]
+          : MaybeLeftOut<T[K]> extends true
             ? K
             : never
         : never
@@ -73,19 +91,22 @@ type ResponsesOf<O> = O extends { readonly responses: infer R } ? R : object;
 /** A body sent with `status` that doesn't fit its schema, or `never`. */
 type BodyMismatch<Responses, Status, Body> = Body extends Unchecked
   ? never
-  : Status extends keyof Responses
-    ? [DocSchema<Responses[Status]>] extends [never]
-      ? never
-      : unknown extends SchemaInput<DocSchema<Responses[Status]>>
+  : // Typed only as `object`: as unknown as `unknown` is.
+    object extends Body
+    ? never
+    : Status extends keyof Responses
+      ? [DocSchema<Responses[Status]>] extends [never]
         ? never
-        : [JsonOf<Body>] extends [SchemaInput<DocSchema<Responses[Status]>>]
+        : unknown extends SchemaInput<DocSchema<Responses[Status]>>
           ? never
-          : {
-              readonly status: Status;
-              readonly expected: SchemaInput<DocSchema<Responses[Status]>>;
-              readonly returned: JsonOf<Body>;
-            }
-    : never;
+          : [JsonOf<Body>] extends [SchemaInput<DocSchema<Responses[Status]>>]
+            ? never
+            : {
+                readonly status: Status;
+                readonly expected: SchemaInput<DocSchema<Responses[Status]>>;
+                readonly returned: JsonOf<Body>;
+              }
+      : never;
 
 /** A body sent as it is, which the run-time check skips too. */
 type Unchecked =
@@ -101,10 +122,27 @@ type ReturnMismatch<Responses, X> = X extends
   : X extends Reply<infer S, infer B>
     ? number extends S
       ? never
-      : S extends number
-        ? BodyMismatch<Responses, S, B>
-        : BodyMismatch<Responses, 200, B>
+      : ReplyMismatch<Responses, S extends number ? S : 200, B>
     : BodyMismatch<Responses, 200, X>;
+
+/**
+ * A body of `reply(status, body)` that fits none of the statuses it may be
+ * sent with, or `never`. With a union of statuses, such as
+ * `reply(found ? 200 : 404, found ? order : problem)`, the types don't
+ * say which body goes with which status, so each body need only fit one.
+ */
+type ReplyMismatch<Responses, S, B> = B extends unknown
+  ? [FitsSome<Responses, S, B>] extends [never]
+    ? BodyMismatch<Responses, S, B>
+    : never
+  : never;
+
+/** `true` when `Body` fits the schema of at least one status in `S`. */
+type FitsSome<Responses, S, Body> = S extends unknown
+  ? [BodyMismatch<Responses, S, Body>] extends [never]
+    ? true
+    : never
+  : never;
 
 /**
  * `unknown` when what a handler returns (`R`) fits the schemas its route
