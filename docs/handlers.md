@@ -93,6 +93,7 @@ Which lifetime to give a handler depends on what it needs, and the same choice a
 | Read the request from the call (above)          | `singleton` | The default: its services live as long as the app (repositories, clients).   |
 | Take request-scoped services in the constructor | `scoped`    | Every request needs a service of its own, such as a transaction or the user. |
 | Resolve them from `call.scope` in `handle`      | `singleton` | Only some requests, or one branch, need a request-scoped service.            |
+| A function with `inject([...], fn)`             | none        | A function handler that takes services, checked by `start` like a class.     |
 | A function or a plain object, without `service` | none        | The route is small, or its dependencies don't need the container.            |
 
 **Read the request from the call.** Start here. The constructor takes what lives as long as the app, and `handle` reads
@@ -119,11 +120,16 @@ the requests that reach that line build the service. The price is that the depen
 constructor, and nothing checks it until that line runs (see [what `start` checks](#what-start-checks)), so prefer the
 constructor when every request needs it.
 
+**A function with `inject`.** `inject(keys, fn)` names the services a function handler takes, up front, so `start`
+checks them as it checks `service()` keys, and the handler stays a function. Each request resolves them from its scope,
+in the order of `keys`, and passes them before the call, so any lifetime works, scoped services included (see
+[below](#functions-with-inject)).
+
 **A function or a plain object.** `app.get('/health', () => 'ok')` needs no class and no registration. A function
 reaches services through `call.scope` and module variables, as in the [quick
-start](application.md#create-and-start-an-application), but `start` can't see what it resolves. Move to `service()` once
-a handler has dependencies worth injecting, a test should swap them (see [Testing](testing.md)), or it resolves anything
-from `call.scope`. A `transient` handler service also works, but it is
+start](application.md#create-and-start-an-application), but `start` can't see what it resolves. Wrap it in `inject`, or
+move to `service()`, once a handler has dependencies worth injecting, a test should swap them (see
+[Testing](testing.md)), or it resolves anything from `call.scope`. A `transient` handler service also works, but it is
 built on every resolve and gains nothing over `scoped`.
 
 The second and third ways side by side, with a transaction that the scope commits once the response is sent:
@@ -206,6 +212,69 @@ try {
 }
 ```
 
+## Functions with `inject`
+
+`inject([ProductService], (products, call) => ...)` gives a function handler its services as arguments. The keys are a
+list, as you would name them for `call.scope.get`: classes and tokens type their argument, a string or symbol key gives
+`unknown` (name it with a `Token` to type it). The call comes after them, typed from the route as a plain function
+handler's is, and the [typed return check](responses.md#at-compile-time) applies to what it returns.
+
+```ts
+import { Application, Token, inject } from '@kiotajs/core';
+import { TestEngine } from '@kiotajs/testing';
+
+class ProductService {
+  find(id: string): { id: string; title: string } {
+    return { id, title: `Product ${id}` };
+  }
+}
+const Currency = new Token<string>('Currency');
+
+const engine = new TestEngine();
+const app = new Application(engine).get(
+  '/products/:id',
+  inject([ProductService, Currency], (products, currency, call) => ({
+    ...products.find(call.params.id),
+    currency,
+  })),
+);
+app.container.class(ProductService).value(Currency, 'EUR');
+await app.start();
+
+console.log((await engine.get('/products/7')).body); // { id: '7', title: 'Product 7', currency: 'EUR' }
+await app.stop();
+```
+
+Forget a registration and `start` fails, before any request, as it does for a `service()` key:
+
+```ts
+import { Application, inject } from '@kiotajs/core';
+import { TestEngine } from '@kiotajs/testing';
+
+class ProductService {}
+
+const app = new Application(new TestEngine()).get(
+  '/products',
+  inject([ProductService], () => []),
+);
+
+try {
+  await app.start();
+} catch (error) {
+  console.log((error as Error).message); // Routes use services that are not registered: ProductService.
+}
+```
+
+The request's own values count as registered: the engine's request and response keys, and keys an interceptor gives the
+scope that a module names with [`app.declareScopeValue`](interceptors.md#pass-on-what-an-interceptor-found). An
+interceptor function takes `inject` too, with the services before `call` and `next`:
+`inject([Auth], (auth, call, next) => ...)`.
+
+`inject` checks that the keys are registered, and container validation builds the singletons among them; what a scoped
+service's factory resolves is still found on the first request (see [the table below](#what-start-checks)). To call an
+`inject` handler in a unit test, give it a [`testCall`](testing.md) whose `container` has the services (or test
+doubles) registered: `handler(testCall({ container }))`.
+
 ## What `start` checks
 
 `start` turns a forgotten registration into an error at boot only where it can see the key. Everything else fails on the
@@ -214,11 +283,13 @@ first request that reaches it, with a `NotRegisteredError` that the client gets 
 | What                                                             | Checked by `start`                                  |
 | ---------------------------------------------------------------- | --------------------------------------------------- |
 | A key named with `service()`, for a handler or an interceptor    | Yes: it must be registered.                         |
+| A key named with `inject()`, for a function                      | Yes: it must be registered (or a scope value).      |
 | What a singleton's factory resolves, handlers included           | Yes: validation builds every singleton.             |
 | What a `scoped` or `transient` service's factory resolves        | No: it is built on the first request that needs it. |
 | `call.scope.get(Key)` in a function, a `handle` method or a hook | No: it runs only when a request reaches that line.  |
 
-So prefer `service()` handlers, registered as singletons with their dependencies in the constructor: that is the shape
-`start` checks completely. Keep function handlers for routes that resolve nothing, such as a health check. Where a route
+So prefer `service()` handlers, registered as singletons with their dependencies in the constructor, or functions that
+name theirs with `inject()`: those are the shapes `start` checks. Keep bare function handlers for routes that resolve
+nothing, such as a health check. Where a route
 does reach the container at request time, through `call.scope` or a scoped service, a test that calls it with
 [`testClient`](testing.md) is what finds a missing registration.

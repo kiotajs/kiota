@@ -80,6 +80,18 @@ describe('ExpressEngine', () => {
     expect(await response.json()).toEqual({ received: { a: 1 } });
   });
 
+  it("doesn't send X-Powered-By from its own app, and leaves a given app as it is", async () => {
+    await using own = new Application(new ExpressEngine()).get('/', () => 'ok');
+    const response = await (await serve(own))('/');
+    expect(response.headers.has('x-powered-by')).toBe(false);
+
+    await using given = new Application(
+      new ExpressEngine({ app: express() }),
+    ).get('/', () => 'ok');
+    const answer = await (await serve(given))('/');
+    expect(answer.headers.get('x-powered-by')).toBe('Express');
+  });
+
   it('sends strings as plain text unless the handler set a type', async () => {
     await using app = new Application(new ExpressEngine())
       .get('/echo/:text', ({ request }) => String(request.params.text))

@@ -59,7 +59,8 @@ export interface ExpressEngineOptions {
   /**
    * The Express app to serve, set up as you like (settings, middleware,
    * static files). The application's routes are added to it on `start`.
-   * Defaults to a new app that parses JSON bodies.
+   * Defaults to a new app that parses JSON bodies and doesn't send
+   * `X-Powered-By`. An app you pass is used as it is.
    */
   readonly app?: Express;
 }
@@ -94,7 +95,7 @@ export class ExpressEngine implements HttpEngine<Request, Response> {
   #closing: Server | undefined;
 
   constructor(options: ExpressEngineOptions = {}) {
-    this.app = options.app ?? express().use(express.json());
+    this.app = options.app ?? defaultApp();
   }
 
   /** Report `error` to the application's log (set on `start`, before any request). */
@@ -395,4 +396,11 @@ function asBuffer(body: unknown): Buffer | undefined {
   }
   if (body instanceof ArrayBuffer) return Buffer.from(body);
   return undefined;
+}
+
+/** The app an engine serves when given none: JSON bodies, no `X-Powered-By`. */
+function defaultApp(): Express {
+  const app = express();
+  app.disable('x-powered-by');
+  return app.use(express.json());
 }

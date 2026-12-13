@@ -240,8 +240,8 @@ An `ExpressModule` installs only on an app whose engine is known to be an `Expre
 ## Security headers
 
 The same goes for security headers. [`helmet`](https://www.npmjs.com/package/helmet) sets a sensible set of them and
-removes `X-Powered-By`. To remove only `X-Powered-By`, `engine.app.disable('x-powered-by')` is enough; there is no need
-to pass an Express app of your own for it.
+removes `X-Powered-By`. The engine's default Express app doesn't send `X-Powered-By` anyway; an app you pass to
+`new ExpressEngine({ app })` does until you call `app.disable('x-powered-by')`.
 
 ```ts
 import helmet from 'helmet';

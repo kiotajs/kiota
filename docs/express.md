@@ -8,16 +8,17 @@ npm install --save-dev @types/express # for TypeScript
 ```
 
 `new ExpressEngine(options?)`, from `@kiotajs/express`, serves the application with Express 5 (install `express` 5 next
-to it: it is a peer dependency). By default it creates an Express app that parses JSON bodies. Pass your own `app` to
-set it up as you like; the application's routes are added to it on `start`, after whatever you added. `engine.app` is
+to it: it is a peer dependency). By default it creates an Express app that parses JSON bodies and doesn't send
+`X-Powered-By`. Pass your own `app` to set it up as you like (it is used as it is, so it sends `X-Powered-By` unless you
+`app.disable('x-powered-by')`); the application's routes are added to it on `start`, after whatever you added. `engine.app` is
 the Express app either way, for anything the application doesn't cover, such as settings, middleware for every request,
 or an error handler.
 
 ## Options
 
-| Option | Type      | Default                         | Description                                  |
-| ------ | --------- | ------------------------------- | -------------------------------------------- |
-| `app`  | `Express` | `express().use(express.json())` | The Express app to serve the application on. |
+| Option | Type      | Default                                                 | Description                                  |
+| ------ | --------- | ------------------------------------------------------- | -------------------------------------------- |
+| `app`  | `Express` | `express().use(express.json())`, without `X-Powered-By` | The Express app to serve the application on. |
 
 `ExpressRequest` and `ExpressResponse` are the tokens for the current request and response, `ExpressModule` is
 `Module<express.Request, express.Response, ExpressEngine>`, a module whose `app.engine` is the `ExpressEngine` (so
