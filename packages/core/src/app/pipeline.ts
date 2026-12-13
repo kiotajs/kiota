@@ -151,7 +151,7 @@ export class RequestPipeline<Req, Res> {
       thrown.error = error;
       // Too late to answer: the engine cuts the response.
       if (this.#engine.headersSent(response)) throw error;
-      value = await this.#recover(error, call, input);
+      value = await this.#recover(error, call, input, thrown);
     }
     // The handler responds itself, later.
     if (value === responded) return;
@@ -280,12 +280,14 @@ export class RequestPipeline<Req, Res> {
    * another error has it mapped too, by a handler not used yet. One that
    * returns nothing and sends nothing hasn't answered: the error is handled
    * as if it had no handler. A plain value answering an `HttpError` is sent
-   * with the error's status.
+   * with the error's status. A mismatch in what an exception handler
+   * returns replaces the error in `thrown`: it is what the answer reports.
    */
   async #recover(
     error: unknown,
     call: Call<Req, Res>,
     input: RouteInput | RouteInfo,
+    thrown: { error?: unknown },
     used = new Set<ExceptionHandler<never, Req, Res>>(),
   ): Promise<unknown> {
     const handler = this.#exceptions.find(error);
@@ -303,8 +305,9 @@ export class RequestPipeline<Req, Res> {
           value = new Reply(error.status, value);
         }
         await this.#checkResponse(value, call, input);
-      } catch (thrown) {
-        return this.#recover(thrown, call, input, used);
+      } catch (next) {
+        if (next instanceof ResponseValidationError) thrown.error = next;
+        return this.#recover(next, call, input, thrown, used);
       }
       if (value !== undefined) return value;
       // It responded itself through `call.response`.

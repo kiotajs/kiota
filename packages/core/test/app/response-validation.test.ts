@@ -231,6 +231,37 @@ describe('Response validation', () => {
     expect((await engine.send('GET', '/problem')).status).toBe(404);
   });
 
+  it('logs and reports a mismatch in what an exception handler returns', async () => {
+    const engine = new FakeEngine();
+    const errors: unknown[] = [];
+    const outcomes: ResponseInfo[] = [];
+    const ignore = (): void => undefined;
+    await using app = new Application(engine, {
+      validateResponses: 'throw',
+      log: {
+        debug: ignore,
+        info: ignore,
+        warn: ignore,
+        error: (...args: unknown[]) => errors.push(args[1]),
+      },
+    })
+      .exception(HttpError, (error) => reply(error.status, { reason: 42 }))
+      .onResponse((_call, info) => {
+        outcomes.push(info);
+      })
+      .get(
+        '/gone',
+        () => {
+          throw new HttpError(404);
+        },
+        { responses: { 404: z.object({ reason: z.string() }) } },
+      );
+    await app.start();
+    expect((await engine.send('GET', '/gone')).status).toBe(500);
+    expect(errors).toEqual([expect.any(ResponseValidationError)]);
+    expect(outcomes[0]?.error).toBeInstanceOf(ResponseValidationError);
+  });
+
   it('lets an exception handler answer a mismatch', async () => {
     const engine = new FakeEngine();
     await using app = new Application(engine, { validateResponses: 'throw' })
