@@ -1,5 +1,18 @@
 # @kiotajs/express
 
+## 0.4.0
+
+### Minor Changes
+
+- [#22](https://github.com/kiotajs/kiota/pull/22) [`53813a0`](https://github.com/kiotajs/kiota/commit/53813a01357fe5bd77dad82a104cf0b95ff91967) Thanks [@augusito](https://github.com/augusito)! - A module sees the app's engine with its own type: `Application`, `ApplicationSetup` and `Module` take the engine as a third type parameter, and `ExpressModule`'s `app.engine` is the `ExpressEngine`, so a module can add Express middleware with `app.engine.app.use(...)` instead of being handed the engine.
+
+  This is a type-only breaking change: an `ExpressModule` now installs only on an app typed with the `ExpressEngine`, as `new Application(new ExpressEngine())` is. Code that types the app as `Application<Request, Response>` needs `Application<Request, Response, ExpressEngine>` to install one.
+
+### Patch Changes
+
+- Updated dependencies [[`91e24c9`](https://github.com/kiotajs/kiota/commit/91e24c90abcb2760a9361fcd6e5c1c246ee3b96a), [`53813a0`](https://github.com/kiotajs/kiota/commit/53813a01357fe5bd77dad82a104cf0b95ff91967), [`53813a0`](https://github.com/kiotajs/kiota/commit/53813a01357fe5bd77dad82a104cf0b95ff91967), [`53813a0`](https://github.com/kiotajs/kiota/commit/53813a01357fe5bd77dad82a104cf0b95ff91967)]:
+  - @kiotajs/core@0.4.0
+
 ## 0.3.0
 
 ### Minor Changes

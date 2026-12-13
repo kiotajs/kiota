@@ -1,5 +1,16 @@
 # @kiotajs/testing
 
+## 0.4.0
+
+### Minor Changes
+
+- [#22](https://github.com/kiotajs/kiota/pull/22) [`53813a0`](https://github.com/kiotajs/kiota/commit/53813a01357fe5bd77dad82a104cf0b95ff91967) Thanks [@augusito](https://github.com/augusito)! - `testLogger(options?)`: a logger that records what an app logs, as `entries` (with each call's data) and `lines(level?)`, for a test to check; `{ print: 'warn' }` also writes warnings and errors to the console.
+
+### Patch Changes
+
+- Updated dependencies [[`91e24c9`](https://github.com/kiotajs/kiota/commit/91e24c90abcb2760a9361fcd6e5c1c246ee3b96a), [`53813a0`](https://github.com/kiotajs/kiota/commit/53813a01357fe5bd77dad82a104cf0b95ff91967), [`53813a0`](https://github.com/kiotajs/kiota/commit/53813a01357fe5bd77dad82a104cf0b95ff91967), [`53813a0`](https://github.com/kiotajs/kiota/commit/53813a01357fe5bd77dad82a104cf0b95ff91967)]:
+  - @kiotajs/core@0.4.0
+
 ## 0.3.0
 
 ### Patch Changes
