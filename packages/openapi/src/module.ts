@@ -1,4 +1,4 @@
-import type { Module } from '@kiotajs/core';
+import type { InterceptorLike, Module } from '@kiotajs/core';
 import {
   buildOpenApi,
   type OpenApiDocument,
@@ -6,13 +6,22 @@ import {
 } from './document.js';
 
 /** Options for the `openapi` module. */
-export interface OpenApiModuleOptions extends OpenApiOptions {
+export interface OpenApiModuleOptions<
+  Req = unknown,
+  Res = unknown,
+> extends OpenApiOptions {
   /**
    * The path the document is served at, as JSON. Defaults to
    * `/openapi.json`; `false` serves nothing (read it with `onBuild`). The
    * route is `hidden`, so the document doesn't describe itself.
    */
   readonly path?: string | false;
+  /**
+   * Interceptors for the document's route only, such as one that requires
+   * a staff token for an admin API's document. They run inside the app's
+   * own interceptors (and those of groups, which the route is not in).
+   */
+  readonly intercept?: readonly InterceptorLike<Req, Res>[];
   /** Called with the document once it is built, as the app starts. */
   readonly onBuild?: (document: OpenApiDocument) => unknown;
 }
@@ -26,12 +35,15 @@ export interface OpenApiModuleOptions extends OpenApiOptions {
  * otherwise hide the document's own route. Problems, such as a
  * schema that can't be converted, are logged as warnings with `app.log`
  * unless `onWarning` is given. Install it once per document, with
- * `include` and a `path` each, to serve several.
+ * `prefix` (or `include`) and a `path` each, to serve several, and
+ * `intercept` to put a document behind authentication.
  */
-export function openapi(options: OpenApiModuleOptions): Module {
+export function openapi<Req = unknown, Res = unknown>(
+  options: OpenApiModuleOptions<Req, Res>,
+): Module<Req, Res> {
   return (app) => {
     let document: OpenApiDocument | undefined;
-    const { path = '/openapi.json', onBuild, ...build } = options;
+    const { path = '/openapi.json', onBuild, intercept, ...build } = options;
     const own = path === false ? undefined : path;
     app.onStart(async () => {
       document = buildOpenApi(
@@ -51,6 +63,7 @@ export function openapi(options: OpenApiModuleOptions): Module {
       app.get(own, () => document, {
         hidden: true,
         summary: 'This OpenAPI document',
+        ...(intercept === undefined ? {} : { intercept }),
       });
     }
   };

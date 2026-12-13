@@ -266,9 +266,10 @@ before it listens. Use it rather than wiring scopes to a server by hand.
 
 ### Disposing scopes
 
-Always dispose a scope when its work ends, with `container.withScope`, `await scope.dispose()` or `await using`. It
-disposes the scoped instances the scope created, newest first. A scope that is never disposed never closes its
-transactions or connections, and the container keeps it in its list of open scopes until the container itself is
-disposed.
+Always dispose a scope when its work ends: with `container.withScope`, with `await scope.dispose()` in a `finally`,
+or with `await using` where the runtime has it (see
+[Disposing twice, and using after disposal](disposal.md#disposing-twice-and-using-after-disposal)). It disposes the
+scoped instances the scope created, newest first. A scope that is never disposed never closes its transactions or
+connections, and the container keeps it in its list of open scopes until the container itself is disposed.
 
 Using a disposed scope throws `DisposedError`. Disposing the container disposes every scope still open first.

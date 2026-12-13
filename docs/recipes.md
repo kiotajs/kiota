@@ -125,16 +125,20 @@ const checkout: ExpressModule = (app) => {
 };
 
 const app = new Application(new ExpressEngine()).install(checkout);
-await using client = await testClient(app);
-const { log } = app.container.get(Database) as MemoryDb;
+const client = await testClient(app);
+try {
+  const { log } = app.container.get(Database) as MemoryDb;
 
-await client.post('/carts/7/checkout');
-console.log(log);
-// [ 'begin', 'tx: insert 7 closed into carts', 'tx: insert order for 7 into orders', 'commit' ]
+  await client.post('/carts/7/checkout');
+  console.log(log);
+  // [ 'begin', 'tx: insert 7 closed into carts', 'tx: insert order for 7 into orders', 'commit' ]
 
-log.length = 0;
-console.log((await client.post('/carts/empty/checkout')).status); // 500
-console.log(log); // [ 'begin', 'tx: insert empty closed into carts', 'rollback' ]
+  log.length = 0;
+  console.log((await client.post('/carts/empty/checkout')).status); // 500
+  console.log(log); // [ 'begin', 'tx: insert empty closed into carts', 'rollback' ]
+} finally {
+  await client.close();
+}
 ```
 
 Things to know:
@@ -166,11 +170,15 @@ const engine = new ExpressEngine();
 engine.app.use(cors({ origin: ['https://shop.example.com'] }));
 const app = new Application(engine).get('/products', () => [{ id: 1 }]);
 
-await using client = await testClient(app);
-const response = await client.get('/products', {
-  headers: { origin: 'https://shop.example.com' },
-});
-console.log(response.headers.get('access-control-allow-origin')); // https://shop.example.com
+const client = await testClient(app);
+try {
+  const response = await client.get('/products', {
+    headers: { origin: 'https://shop.example.com' },
+  });
+  console.log(response.headers.get('access-control-allow-origin')); // https://shop.example.com
+} finally {
+  await client.close();
+}
 ```
 
 The middleware sets the headers on errors too: an `HttpError`'s Problem Details and the app's 404 are sent through the
@@ -192,10 +200,14 @@ const engine = new ExpressEngine();
 engine.app.use(helmet());
 const app = new Application(engine).get('/', () => 'home');
 
-await using client = await testClient(app);
-const response = await client.get('/');
-console.log(response.headers.get('x-content-type-options')); // nosniff
-console.log(response.headers.has('x-powered-by')); // false
+const client = await testClient(app);
+try {
+  const response = await client.get('/');
+  console.log(response.headers.get('x-content-type-options')); // nosniff
+  console.log(response.headers.has('x-powered-by')); // false
+} finally {
+  await client.close();
+}
 ```
 
 ## Access logs
@@ -229,12 +241,16 @@ const app = new Application(new ExpressEngine(), { log })
     throw new HttpError(503);
   });
 
-await using client = await testClient(app);
-await client.get('/');
-await client.get('/fail');
+const client = await testClient(app);
+try {
+  await client.get('/');
+  await client.get('/fail');
 
-console.log(lines.slice(1).map((line) => line.replace(/\d+ms$/, '…ms')));
-// [ 'GET / 200 …ms', 'warn: GET /fail 503 …ms' ]
+  console.log(lines.slice(1).map((line) => line.replace(/\d+ms$/, '…ms')));
+  // [ 'GET / 200 …ms', 'warn: GET /fail 503 …ms' ]
+} finally {
+  await client.close();
+}
 ```
 
 `status` is `undefined` when the app left an error to the engine, which answers it with a `500` and logs it itself.

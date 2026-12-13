@@ -6,4 +6,5 @@ coverage/
 .env.*
 .DS_Store
 test/.docs/
+test/.docs-node/
 *.tgz

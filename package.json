@@ -17,8 +17,9 @@
     "format:check": "prettier --check .",
     "test": "vitest run",
     "test:watch": "vitest",
+    "test:node": "pnpm run build && node test/docs-node.mjs",
     "check:packages": "pnpm run build && pnpm -r --filter \"./packages/*\" run check:package && tsc -p test/consumer/tsconfig.consumer.json",
-    "check": "pnpm run typecheck && pnpm run lint && pnpm run format:check && pnpm test && pnpm run check:packages",
+    "check": "pnpm run typecheck && pnpm run lint && pnpm run format:check && pnpm test && pnpm run check:packages && node test/docs-node.mjs",
     "changeset": "changeset"
   },
   "devDependencies": {
