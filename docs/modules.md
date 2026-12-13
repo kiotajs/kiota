@@ -8,7 +8,8 @@ once. There is nothing else to it: no decorators, no module metadata.
 
 A plugin is a module with settings, so it is a function that takes the settings and returns a module. A module typed
 `Module` (the default `unknown` request and response) works on any engine; one typed `ExpressModule` can use Express's
-request and response types.
+request and response types, and the `ExpressEngine` itself as `app.engine`, such as to add Express middleware to
+`app.engine.app`.
 
 ```ts
 import { Application, Token, type Module } from '@kiotajs/core';

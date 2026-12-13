@@ -12,8 +12,8 @@ import type {
   RouteInfo,
   RouteInput,
   RouteOptions,
-  RouteParams,
   Routes,
+  RouteHandler,
 } from './types.js';
 
 /** A route as the application keeps it until `start`. */
@@ -189,12 +189,17 @@ export class RouteGroup<Req, Res> implements Routes<Req, Res, string> {
     return this;
   }
 
-  route<Path extends string>(
+  route<
+    Path extends string,
+    const O extends RouteOptions<Req, Res> = RouteOptions<Req, Res>,
+    R = unknown,
+  >(
     method: HttpMethod,
     path: Path,
-    handler: HandlerLike<Req, Res, RouteParams<string, Path>>,
-    options: RouteOptions<Req, Res> = {},
+    handler: RouteHandler<Req, Res, string, Path, O, R>,
+    given?: O,
   ): this {
+    const options: RouteOptions<Req, Res> = given ?? {};
     this.#assertConfiguring('add a route');
     assertTarget(handler, 'handle');
     const own = [...(options.intercept ?? [])];
@@ -211,49 +216,69 @@ export class RouteGroup<Req, Res> implements Routes<Req, Res, string> {
     this.#add({
       method,
       path: full,
-      handler,
+      handler: handler as HandlerLike<Req, Res>,
       info,
       interceptors: [...this.#chain(), own],
     });
     return this;
   }
 
-  get<Path extends string>(
+  get<
+    Path extends string,
+    const O extends RouteOptions<Req, Res> = RouteOptions<Req, Res>,
+    R = unknown,
+  >(
     path: Path,
-    handler: HandlerLike<Req, Res, RouteParams<string, Path>>,
-    options?: RouteOptions<Req, Res>,
+    handler: RouteHandler<Req, Res, string, Path, O, R>,
+    options?: O,
   ): this {
     return this.route('GET', path, handler, options);
   }
 
-  post<Path extends string>(
+  post<
+    Path extends string,
+    const O extends RouteOptions<Req, Res> = RouteOptions<Req, Res>,
+    R = unknown,
+  >(
     path: Path,
-    handler: HandlerLike<Req, Res, RouteParams<string, Path>>,
-    options?: RouteOptions<Req, Res>,
+    handler: RouteHandler<Req, Res, string, Path, O, R>,
+    options?: O,
   ): this {
     return this.route('POST', path, handler, options);
   }
 
-  put<Path extends string>(
+  put<
+    Path extends string,
+    const O extends RouteOptions<Req, Res> = RouteOptions<Req, Res>,
+    R = unknown,
+  >(
     path: Path,
-    handler: HandlerLike<Req, Res, RouteParams<string, Path>>,
-    options?: RouteOptions<Req, Res>,
+    handler: RouteHandler<Req, Res, string, Path, O, R>,
+    options?: O,
   ): this {
     return this.route('PUT', path, handler, options);
   }
 
-  patch<Path extends string>(
+  patch<
+    Path extends string,
+    const O extends RouteOptions<Req, Res> = RouteOptions<Req, Res>,
+    R = unknown,
+  >(
     path: Path,
-    handler: HandlerLike<Req, Res, RouteParams<string, Path>>,
-    options?: RouteOptions<Req, Res>,
+    handler: RouteHandler<Req, Res, string, Path, O, R>,
+    options?: O,
   ): this {
     return this.route('PATCH', path, handler, options);
   }
 
-  delete<Path extends string>(
+  delete<
+    Path extends string,
+    const O extends RouteOptions<Req, Res> = RouteOptions<Req, Res>,
+    R = unknown,
+  >(
     path: Path,
-    handler: HandlerLike<Req, Res, RouteParams<string, Path>>,
-    options?: RouteOptions<Req, Res>,
+    handler: RouteHandler<Req, Res, string, Path, O, R>,
+    options?: O,
   ): this {
     return this.route('DELETE', path, handler, options);
   }

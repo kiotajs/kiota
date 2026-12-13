@@ -1,0 +1,67 @@
+import { afterEach, describe, expect, it, vi } from 'vitest';
+import { Application, HttpError } from '@kiotajs/core';
+import { TestEngine, testLogger } from '../src/index.js';
+
+describe('testLogger', () => {
+  afterEach(() => {
+    vi.restoreAllMocks();
+  });
+
+  it('records each call, with its data', () => {
+    const log = testLogger();
+    const error = new Error('boom');
+    log.info('Listening');
+    log.error('A request failed:', error);
+    expect(log.entries).toEqual([
+      { level: 'info', message: 'Listening', data: [] },
+      { level: 'error', message: 'A request failed:', data: [error] },
+    ]);
+    expect(log.lines()).toEqual([
+      'info: Listening',
+      'error: A request failed:',
+    ]);
+    expect(log.lines('error')).toEqual(['error: A request failed:']);
+    log.clear();
+    expect(log.entries).toEqual([]);
+  });
+
+  it('records what an app logs', async () => {
+    const log = testLogger();
+    const engine = new TestEngine();
+    const app = new Application(engine, { log })
+      .exception(Error, 500)
+      .get('/fail', () => {
+        throw new Error('boom');
+      })
+      .get('/missing', () => {
+        throw new HttpError(404);
+      });
+    try {
+      await app.start({ port: 3000 });
+      await engine.get('/fail');
+      await engine.get('/missing');
+    } finally {
+      await app.stop();
+    }
+    expect(log.lines()).toEqual([
+      'info: Listening on http://127.0.0.1:3000',
+      'error: A request failed:',
+    ]);
+    expect(log.entries[1]?.data).toEqual([new Error('boom')]);
+  });
+
+  it('prints from the given level up, as well as recording', () => {
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => undefined);
+    const info = vi.spyOn(console, 'info').mockImplementation(() => undefined);
+    const log = testLogger({ print: 'warn' });
+    log.info('quiet');
+    log.warn('loud', 1);
+    expect(info).not.toHaveBeenCalled();
+    expect(warn).toHaveBeenCalledWith('loud', 1);
+    expect(log.lines()).toEqual(['info: quiet', 'warn: loud']);
+  });
+
+  it('refuses an unknown print level', () => {
+    expect(() => testLogger({ print: 'loud' as 'warn' })).toThrow(TypeError);
+  });
+});

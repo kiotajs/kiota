@@ -8,6 +8,7 @@ import {
   responded,
   service,
   type Logger,
+  type Module,
   type RequestHandler,
   type Routes,
   Token,
@@ -916,5 +917,38 @@ describe('ExpressRoutes', () => {
     expect(await (await client.get('/admin/shops/s1')).json()).toEqual({
       shop: 's1',
     });
+  });
+});
+
+describe('ExpressModule', () => {
+  it('gives a module the ExpressEngine, to add middleware', async () => {
+    const poweredBy: ExpressModule = (app) => {
+      expectTypeOf(app.engine).toEqualTypeOf<ExpressEngine>();
+      app.engine.app.use((_request, response, next) => {
+        response.set('x-module', 'yes');
+        next();
+      });
+      app.get('/', () => 'ok');
+    };
+    const generic: Module = (app) => {
+      app.get('/generic', () => 'ok');
+    };
+    const app = new Application(new ExpressEngine())
+      .install(poweredBy)
+      .install(generic);
+    expectTypeOf(app.engine).toEqualTypeOf<ExpressEngine>();
+    await using client = await testClient(app);
+    const response = await client.get('/');
+    expect(response.headers.get('x-module')).toBe('yes');
+    expect((await client.get('/generic')).status).toBe(200);
+  });
+
+  it("can't be installed on an app typed for another engine", () => {
+    const module: ExpressModule = () => undefined;
+    const app = new Application<express.Request, express.Response>(
+      new ExpressEngine(),
+    );
+    // @ts-expect-error: the app only knows it has an HttpEngine.
+    app.install(module);
   });
 });

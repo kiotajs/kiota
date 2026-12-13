@@ -1,4 +1,4 @@
-import { Reply } from './http.js';
+import { HttpError, isReply, type Reply } from './http.js';
 import type { Logger } from './log.js';
 import { check, type StandardSchema, type ValidationIssue } from './schema.js';
 import type { ResponseDoc, RouteResponses } from './types.js';
@@ -13,8 +13,12 @@ export type ResponseValidation = 'off' | 'warn' | 'throw';
 /**
  * A response didn't match the schema its route documents for its status,
  * with `validateResponses: 'throw'`. It fails the request as an error the
- * handler threw: answered with a 500 unless an exception handler maps it,
- * and logged.
+ * handler threw, and is logged. Unless a handler for
+ * `ResponseValidationError` answers it, it is answered with a `500` whose
+ * Problem Details say what didn't match (`detail`, and each issue under
+ * `errors`, as a `400` lists them), so a failing test shows why. A
+ * catch-all such as `exception(Error, 500)` leaves it alone, as it does an
+ * `HttpError`. `'throw'` is for tests: a client must not see this.
  */
 export class ResponseValidationError extends Error {
   override readonly name = 'ResponseValidationError';
@@ -36,6 +40,17 @@ export class ResponseValidationError extends Error {
           )
           .join(''),
     );
+  }
+
+  /** The `500` Problem Details that answer this error, naming each issue. */
+  toReply(): Reply {
+    return new HttpError(500, this.message, {
+      title: 'Response does not match its schema',
+      extensions: {
+        route: this.route,
+        errors: this.issues.map(({ message, path }) => ({ message, path })),
+      },
+    }).toReply();
   }
 }
 
@@ -68,7 +83,7 @@ export class ResponseChecker {
     if (schema === undefined) return;
     let issues: readonly ValidationIssue[];
     try {
-      const sent = asSent(value instanceof Reply ? value.body : value);
+      const sent = asSent(isReply(value) ? value.body : value);
       if (sent === skip) return;
       const result = await check(sent, schema);
       if (!('issues' in result)) return;

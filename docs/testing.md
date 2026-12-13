@@ -6,7 +6,7 @@
 npm install --save-dev @kiotajs/testing
 ```
 
-`@kiotajs/testing` has three helpers:
+`@kiotajs/testing` has four helpers:
 
 - **`testClient(app)`** starts an application on a free port on `127.0.0.1` and returns a client for it. The app runs as
   in production, engine, scopes, hooks and disposal included, so a test covers all of it. `client.close()` stops the app
@@ -18,6 +18,8 @@ npm install --save-dev @kiotajs/testing
   are the engine's objects, for code that reads them. `call.dispose()` disposes the scope.
 - **`TestEngine`** is an engine that serves the app in memory, with no server, socket or web framework (see
   [below](#testing-without-a-server)).
+- **`testLogger(options?)`** is a logger that records what the app logs, for a test to check or to show when it fails
+  (see [Checking the log](#checking-the-log)).
 
 The client has `request(path, init?)`, which takes `fetch` options plus `json` (sent as a JSON body), and a shortcut per
 method: `get`, `post`, `put`, `patch` and `delete`. Each returns the `fetch` `Response`, whose `json<T>()` takes the type
@@ -119,6 +121,37 @@ fields, `sent` included, through `call.response` (`TestResponse`), and the reque
 `TestEngineRequest` and `TestEngineResponse`. `stop({ timeout })` rejects the calls still running after the timeout, as
 a server closes their connections. Use `testClient` with the real engine when what the engine does matters: encoding,
 Express middleware, real HTTP.
+
+## Checking the log
+
+The app's logger is quiet when `NODE_ENV` is `test`, so a request that fails with a `500` says nothing. Pass a
+`testLogger()` as the app's `log` to keep what it logs: `log.lines()` returns each message as `level: message` (or only
+those of one level, `log.lines('error')`), and `log.entries` holds the data passed with each, such as the error a
+request failed with. `log.clear()` forgets them. With `{ print: 'warn' }` it also writes warnings and errors to the
+console as they come, which shows why a test got a `500` without changing the test.
+
+```ts
+import { Application } from '@kiotajs/core';
+import { TestEngine, testLogger } from '@kiotajs/testing';
+
+const log = testLogger();
+const engine = new TestEngine();
+const app = new Application(engine, { log })
+  .exception(Error, 500)
+  .get('/fail', () => {
+    throw new Error('The database is down');
+  });
+try {
+  await app.start({ port: 3000 });
+  console.log((await engine.get('/fail')).status); // 500
+} finally {
+  await app.stop();
+}
+
+console.log(log.lines());
+// [ 'info: Listening on http://127.0.0.1:3000', 'error: A request failed:' ]
+console.log((log.entries[1]?.data[0] as Error).message); // The database is down
+```
 
 ## Unit tests
 
