@@ -7,5 +7,5 @@
     "noEmit": true,
     "customConditions": ["@kiotajs/source"]
   },
-  "include": ["fixture.ts"]
+  "include": ["fixture.ts", "messages.ts"]
 }

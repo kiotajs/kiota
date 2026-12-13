@@ -132,8 +132,16 @@ declare module '@kiotajs/core' {
 }
 ```
 
-Then a handler whose body has a field the schema doesn't list, at any depth, fails with an error whose `extra` names
-it, such as `extra: 'items.qty'`. A schema that accepts any key, such as `z.looseObject(...)` or `z.record(...)`, lists
+Then a handler whose body has a field the schema doesn't list, at any depth, fails to compile with an error that names
+the field first, so it stays readable however much TypeScript shortens the types around it:
+
+```text
+... is not assignable to type '{ readonly "kiota: the 200 response has a field its schema doesn't list: items.qty": ...
+```
+
+The details follow in the same type: `status`, `extra` (the same paths), the `expected` and `returned` bodies. To see
+those in full, set [`noErrorTruncation`](https://www.typescriptlang.org/tsconfig/#noErrorTruncation) in your
+`tsconfig.json`; without it TypeScript cuts long types to `...`. A schema that accepts any key, such as `z.looseObject(...)` or `z.record(...)`, lists
 every field. It is a type-only setting: the run-time check is unchanged (use `z.strictObject` there for the same rule).
 
 ### At run time

@@ -106,14 +106,58 @@ type BodyMismatch<Responses, Status, Body> = Body extends Unchecked
             ? never
             : {
                 readonly status: Status;
-                readonly expected: SchemaInput<DocSchema<Responses[Status]>>;
-                readonly returned: JsonOf<Body>;
                 readonly extra: ExtraFields<
                   JsonOf<Body>,
                   SchemaInput<DocSchema<Responses[Status]>>
                 >;
+                /** Whether the fields in `extra` are the only problem. */
+                readonly fits: [JsonOf<Body>] extends [
+                  SchemaInput<DocSchema<Responses[Status]>>,
+                ]
+                  ? true
+                  : false;
+                readonly expected: SchemaInput<DocSchema<Responses[Status]>>;
+                readonly returned: JsonOf<Body>;
               }
       : never;
+
+/**
+ * The property the check's error names for mismatch `M`. A body whose only
+ * problem is fields its schema doesn't list (strict mode) names them in
+ * it, so the error stays readable when TypeScript cuts the types short.
+ */
+type MismatchKey<M> = M extends {
+  readonly status: infer S extends number | string;
+  readonly fits: true;
+  readonly extra: infer E extends string | number;
+}
+  ? [E] extends [never]
+    ? never
+    : `kiota: the ${S} response has ${IsUnion<E> extends true
+        ? 'fields'
+        : 'a field'} its schema doesn't list: ${Join<E>}`
+  : 'kiota: the handler returns a body its responses do not document';
+
+type IsUnion<U, All = U> = U extends unknown
+  ? [All] extends [U]
+    ? false
+    : true
+  : never;
+
+type LastOf<U> = (U extends unknown ? (f: () => U) => void : never) extends (
+  f: infer F,
+) => void
+  ? F extends () => infer L
+    ? L
+    : never
+  : never;
+
+/** The members of `U`, a union of field paths, joined with commas. */
+type Join<U, Done extends string = ''> = [U] extends [never]
+  ? Done
+  : LastOf<U> extends infer L extends string | number
+    ? Join<Exclude<U, L>, Done extends '' ? `${L}` : `${L}, ${Done}`>
+    : Done;
 
 /**
  * Type-only settings for the whole program, set by declaration merging:
@@ -235,9 +279,10 @@ export type CheckReturn<O, R> = unknown extends R
   ? unknown
   : [ReturnMismatch<ResponsesOf<O>, Awaited<R>>] extends [never]
     ? unknown
-    : {
-        readonly 'kiota: the handler returns a body its responses do not document': ReturnMismatch<
-          ResponsesOf<O>,
-          Awaited<R>
-        >;
+    : // One property for each mismatch, named for it (see `MismatchKey`).
+      // Written out rather than aliased, so the error shows the name.
+      {
+        readonly [
+          X in ReturnMismatch<ResponsesOf<O>, Awaited<R>> as MismatchKey<X>
+        ]: X;
       };
