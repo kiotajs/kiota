@@ -23,6 +23,7 @@ import {
   type Module,
   type Reply,
   type RequestView,
+  type Routes,
   type StopOptions,
 } from '@kiotajs/core';
 
@@ -37,6 +38,17 @@ export const ExpressResponse: Token<Response> = new Token<Response>(
 
 /** A module that uses Express's request and response types. */
 export type ExpressModule = Module<Request, Response>;
+
+/**
+ * Routes under `Prefix`, with Express's request and response types: the
+ * type of a function that adds a group's routes from a file of its own,
+ * such as `ExpressRoutes<'/admin'>`.
+ */
+export type ExpressRoutes<Prefix extends string = ''> = Routes<
+  Request,
+  Response,
+  Prefix
+>;
 
 /** Options for `new ExpressEngine(options)`. */
 export interface ExpressEngineOptions {

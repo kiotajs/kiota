@@ -9,6 +9,7 @@ import {
   type RequestHandler,
   type RouteResponses,
   type Routes,
+  type RoutesAt,
 } from '../../src/index.js';
 import type { TestRequest, TestResponse } from '@kiotajs/testing';
 import { FakeEngine } from './fake-engine.js';
@@ -377,6 +378,30 @@ describe('Group prefixes in route helpers', () => {
 
     expect(prefix).toBe('/api/v1');
     expect((await engine.send('GET', '/api/v1/ping')).body).toBe('pong');
+  });
+
+  it('has RoutesAt, with the prefix first', async () => {
+    expectTypeOf<RoutesAt<'/admin'>>().toEqualTypeOf<
+      Routes<unknown, unknown, '/admin'>
+    >();
+    expectTypeOf<
+      RoutesAt<'/shops/:shopId', TestRequest, TestResponse>
+    >().toEqualTypeOf<ShopRoutes>();
+
+    function settings(routes: RoutesAt<`${string}/:shopId`>): void {
+      routes.get('/settings', ({ params }) => params.shopId);
+    }
+    const engine = new FakeEngine();
+    await using app = new Application(engine).group(
+      '/admin/shops/:shopId',
+      (shops) => {
+        settings(shops);
+      },
+    );
+    await app.start();
+    expect((await engine.send('GET', '/admin/shops/c/settings')).body).toBe(
+      'c',
+    );
   });
 
   it('types a reusable helper with a prefix pattern', async () => {

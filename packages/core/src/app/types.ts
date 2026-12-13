@@ -459,6 +459,20 @@ export interface Routes<
 }
 
 /**
+ * `Routes` under a prefix, with the prefix first: the type of a function
+ * that adds a group's routes from a file of its own, such as
+ * `RoutesAt<'/admin'>` or ``RoutesAt<`${string}/:shopId`>``. `Req` and
+ * `Res` default to `unknown`, for helpers that only read the request
+ * through `Call`; `ExpressRoutes` (@kiotajs/express) fills them in for
+ * Express.
+ */
+export type RoutesAt<
+  Prefix extends string,
+  Req = unknown,
+  Res = unknown,
+> = Routes<Req, Res, Prefix>;
+
+/**
  * `Path` under the prefix `Prefix`, joined as routes are: `/shops/:id`
  * and `orders` give `/shops/:id/orders`.
  */

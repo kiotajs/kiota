@@ -57,6 +57,7 @@ export type {
   RouteParams,
   RouteResponses,
   Routes,
+  RoutesAt,
   SchemaOutput,
 } from './types.js';
 export type {
