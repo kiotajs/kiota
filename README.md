@@ -91,13 +91,17 @@ const users: Module = (app) => {
 };
 
 const engine = new TestEngine();
-await using app = new Application(engine).install(users);
-await app.start();
+const app = new Application(engine).install(users);
+try {
+  await app.start();
 
-console.log((await engine.post('/users', { body: { name: 'Ada' } })).status); // 201
-console.log((await engine.post('/users', { body: { name: 'Ada' } })).body);
-// { type: 'about:blank', title: 'Conflict', status: 409, detail: 'Ada exists' }
-console.log((await engine.post('/users', { body: { name: '' } })).status); // 400
+  console.log((await engine.post('/users', { body: { name: 'Ada' } })).status); // 201
+  console.log((await engine.post('/users', { body: { name: 'Ada' } })).body);
+  // { type: 'about:blank', title: 'Conflict', status: 409, detail: 'Ada exists' }
+  console.log((await engine.post('/users', { body: { name: '' } })).status); // 400
+} finally {
+  await app.stop();
+}
 ```
 
 ## Install

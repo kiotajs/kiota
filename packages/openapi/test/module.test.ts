@@ -1,8 +1,8 @@
 import { describe, expect, it } from 'vitest';
 import { z } from 'zod';
-import { Application, type Logger } from '@kiotajs/core';
+import { Application, HttpError, type Logger } from '@kiotajs/core';
 import { TestEngine } from '@kiotajs/testing';
-import { openapi, type OpenApiDocument } from '../src/index.js';
+import { buildOpenApi, openapi, type OpenApiDocument } from '../src/index.js';
 
 const info = { title: 'Shop', version: '1.0.0' };
 
@@ -32,6 +32,84 @@ describe('openapi()', () => {
     expect(document.paths['/items/{id}']).toMatchObject({
       get: { summary: 'An item' },
     });
+  });
+
+  it('describes only the routes under prefix, by whole segments', async () => {
+    const paths: string[][] = [];
+    const engine = new TestEngine();
+    await using app = new Application(engine)
+      .install(
+        openapi({
+          info,
+          prefix: '/admin/',
+          path: false,
+          onBuild: (document) => paths.push(Object.keys(document.paths)),
+        }),
+      )
+      .install(
+        openapi({
+          info,
+          prefix: '/admin',
+          include: (route) => route.method === 'GET',
+          path: false,
+          onBuild: (document) => paths.push(Object.keys(document.paths)),
+        }),
+      )
+      .get('/admin', () => 'home')
+      .post('/admin/orders', () => 'created')
+      .get('/administrators', () => [])
+      .get('/store', () => 'store');
+    await app.start();
+
+    expect(paths).toEqual([['/admin', '/admin/orders'], ['/admin']]);
+  });
+
+  it('matches prefix against expanded paths, in Express syntax', () => {
+    const app = new Application(new TestEngine())
+      .get('/admin{/:id}', () => 'admin')
+      .get('/shops/:shopId/orders', () => [])
+      .get('/shops', () => []);
+    const paths = (prefix: string): string[] =>
+      Object.keys(buildOpenApi(app.routes(), { info, prefix }).paths);
+
+    expect(paths('/admin')).toEqual(['/admin/{id}', '/admin']);
+    expect(paths('admin/')).toEqual(['/admin/{id}', '/admin']);
+    expect(paths('/admin/:id')).toEqual(['/admin/{id}']);
+    expect(paths('/shops/:shopId')).toEqual(['/shops/{shopId}/orders']);
+    expect(paths('/')).toHaveLength(4);
+  });
+
+  it('runs intercept around the document route only', async () => {
+    const seen: string[] = [];
+    const engine = new TestEngine();
+    await using app = new Application(engine)
+      .install(
+        openapi({
+          info,
+          intercept: [
+            (call, next) => {
+              seen.push(call.path);
+              if (call.headers.get('authorization') !== 'Bearer staff') {
+                throw new HttpError(401);
+              }
+              return next.handle(call);
+            },
+          ],
+        }),
+      )
+      .get('/items', () => []);
+    await app.start();
+
+    expect((await engine.get('/openapi.json')).status).toBe(401);
+    const allowed = await engine.get('/openapi.json', {
+      headers: { authorization: 'Bearer staff' },
+    });
+    expect(allowed.status).toBe(200);
+    expect(Object.keys((allowed.body as OpenApiDocument).paths)).toEqual([
+      '/items',
+    ]);
+    expect((await engine.get('/items')).status).toBe(200);
+    expect(seen).toEqual(['/openapi.json', '/openapi.json']);
   });
 
   it('serves several documents, each at its own path', async () => {

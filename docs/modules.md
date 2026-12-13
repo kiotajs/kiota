@@ -41,9 +41,13 @@ const app = new Application(new ExpressEngine())
   .install(requestTiming({ limit: 100 }))
   .install((app) => app.get('/', () => 'ok'));
 
-await using client = await testClient(app);
-await client.get('/');
-console.log(app.container.get(RequestTimerToken).durations.length); // 1
+const client = await testClient(app);
+try {
+  await client.get('/');
+  console.log(app.container.get(RequestTimerToken).durations.length); // 1
+} finally {
+  await client.close();
+}
 ```
 
 Order matters only where it would anyway: interceptors run in the order they were added, and two modules registering the

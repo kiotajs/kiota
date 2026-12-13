@@ -216,9 +216,13 @@ const container = new Container()
   );
 
 async function handle(request: Request): Promise<string> {
-  // `await using` disposes the scope when the function returns or throws.
-  await using scope = container.createScope().value(RequestToken, request);
-  return scope.get(OrderService).listOrders();
+  const scope = container.createScope().value(RequestToken, request);
+  try {
+    return scope.get(OrderService).listOrders();
+  } finally {
+    // Disposes the scope when the function returns or throws.
+    await scope.dispose();
+  }
 }
 
 console.log(await handle({ id: 'req-1', userId: 'ada' })); // [req-1] orders for ada
@@ -261,7 +265,8 @@ before it listens. Use it rather than wiring scopes to a server by hand.
 
 ### Disposing scopes
 
-Always dispose a scope when its work ends, with `await scope.dispose()` or `await using`. It disposes the scoped
+Always dispose a scope when its work ends, with `await scope.dispose()` in a `finally`, or with `await using` where the runtime has it (see
+[Disposing twice, and using after disposal](disposal.md#disposing-twice-and-using-after-disposal)). It disposes the scoped
 instances the scope created, newest first. A scope that is never disposed never closes its transactions or connections,
 and the container keeps it in its list of open scopes until the container itself is disposed.
 

@@ -78,16 +78,20 @@ const app = new Application(engine).get('/fail', () => {
 
 // Error handlers go after the routes, so add them once the app has started.
 // (Before `start`, they would come before the routes and never see their errors.)
-await using client = await testClient(app);
-const errors: ErrorRequestHandler = (
-  error: Error & { status?: number },
-  _req,
-  res,
-  _next,
-) => {
-  res.status(error.status ?? 500).json({ error: error.message });
-};
-engine.app.use(errors);
+const client = await testClient(app);
+try {
+  const errors: ErrorRequestHandler = (
+    error: Error & { status?: number },
+    _req,
+    res,
+    _next,
+  ) => {
+    res.status(error.status ?? 500).json({ error: error.message });
+  };
+  engine.app.use(errors);
 
-console.log(await (await client.get('/fail')).json()); // { error: 'Not found' }
+  console.log(await (await client.get('/fail')).json()); // { error: 'Not found' }
+} finally {
+  await client.close();
+}
 ```

@@ -22,11 +22,14 @@ const app = new Application(new ExpressEngine())
   .get('/users/:id', ({ params }) => ({ id: params.id }))
   .route('PUT', '/users/:id', ({ params }) => ({ updated: params.id }));
 
-await using client = await testClient(app);
-
-console.log(await (await client.get('/users/me')).json()); // { id: 'me' }
-console.log(await (await client.get('/users/7')).json()); // { id: '7' }
-console.log(await (await client.put('/users/7')).json()); // { updated: '7' }
+const client = await testClient(app);
+try {
+  console.log(await (await client.get('/users/me')).json()); // { id: 'me' }
+  console.log(await (await client.get('/users/7')).json()); // { id: '7' }
+  console.log(await (await client.put('/users/7')).json()); // { updated: '7' }
+} finally {
+  await client.close();
+}
 ```
 
 A handler is one of three things:
@@ -107,16 +110,19 @@ const app = new Application(new ExpressEngine())
       });
   });
 
-await using client = await testClient(app);
-
-console.log((await client.get('/')).status); // 200
-console.log((await client.get('/api/me')).status); // 401
-const me = await client.get('/api/me', { headers: { 'x-user': 'ada' } });
-console.log(await me.json()); // { user: 'ada' }
-const clear = await client.delete('/api/cache', {
-  headers: { 'x-user': 'ada' },
-});
-console.log(clear.status); // 403
+const client = await testClient(app);
+try {
+  console.log((await client.get('/')).status); // 200
+  console.log((await client.get('/api/me')).status); // 401
+  const me = await client.get('/api/me', { headers: { 'x-user': 'ada' } });
+  console.log(await me.json()); // { user: 'ada' }
+  const clear = await client.delete('/api/cache', {
+    headers: { 'x-user': 'ada' },
+  });
+  console.log(clear.status); // 403
+} finally {
+  await client.close();
+}
 ```
 
 ## Split routes across files
@@ -160,10 +166,13 @@ const app = new Application(new ExpressEngine())
   })
   .group('/store/:shopId', shopSettings);
 
-await using client = await testClient(app);
-
-console.log(await (await client.get('/admin/shops/s1/orders/o2')).json()); // { shop: 's1', order: 'o2' }
-console.log(await (await client.get('/store/s1/settings')).json()); // { shop: 's1' }
+const client = await testClient(app);
+try {
+  console.log(await (await client.get('/admin/shops/s1/orders/o2')).json()); // { shop: 's1', order: 'o2' }
+  console.log(await (await client.get('/store/s1/settings')).json()); // { shop: 's1' }
+} finally {
+  await client.close();
+}
 ```
 
 ## Describe routes

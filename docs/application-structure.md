@@ -111,16 +111,19 @@ export const users: Module = (app) => {
 const app = new Application(new ExpressEngine(), {
   container: new Container({ onConflict: 'keep-first' }),
 }).install(users);
-await using client = await testClient(app);
-
-console.log((await client.post('/users', { json: { name: 'Ada' } })).status); // 401
-const created = await client.post('/users', {
-  json: { name: 'Ada' },
-  headers: { 'x-user': 'admin' },
-});
-console.log(created.status, created.headers.get('location')); // 201 /users/1
-console.log(await (await client.get('/users/1')).json()); // { id: '1', name: 'Ada' }
-console.log((await client.get('/users/2')).status); // 404
+const client = await testClient(app);
+try {
+  console.log((await client.post('/users', { json: { name: 'Ada' } })).status); // 401
+  const created = await client.post('/users', {
+    json: { name: 'Ada' },
+    headers: { 'x-user': 'admin' },
+  });
+  console.log(created.status, created.headers.get('location')); // 201 /users/1
+  console.log(await (await client.get('/users/1')).json()); // { id: '1', name: 'Ada' }
+  console.log((await client.get('/users/2')).status); // 404
+} finally {
+  await client.close();
+}
 ```
 
 In a real test, the `keep-first` container lets the test register doubles before `install(users)`, such as an in-memory
