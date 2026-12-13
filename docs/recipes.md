@@ -210,11 +210,15 @@ const app = new Application(engine, {
   })
   .get('/products', () => [{ id: 1 }]);
 
-await using client = await testClient(app);
-const response = await client.get('/products', {
-  headers: { origin: 'https://admin.example.com' },
-});
-console.log(response.headers.get('access-control-allow-origin')); // https://admin.example.com
+const client = await testClient(app);
+try {
+  const response = await client.get('/products', {
+    headers: { origin: 'https://admin.example.com' },
+  });
+  console.log(response.headers.get('access-control-allow-origin')); // https://admin.example.com
+} finally {
+  await client.close();
+}
 ```
 
 ## Security headers
