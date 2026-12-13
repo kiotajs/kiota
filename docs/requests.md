@@ -49,20 +49,23 @@ const app = new Application(new ExpressEngine()).get(
   },
 );
 
-await using client = await testClient(app);
+const client = await testClient(app);
+try {
+  const posts = await client.get('/users/7/posts?page=2', {
+    headers: { 'accept-language': 'sw' },
+  });
+  console.log(await posts.json()); // { id: 7, page: 2, lang: 'sw' }
 
-const posts = await client.get('/users/7/posts?page=2', {
-  headers: { 'accept-language': 'sw' },
-});
-console.log(await posts.json()); // { id: 7, page: 2, lang: 'sw' }
+  const invalid = await client.get('/users/abc/posts');
+  console.log(invalid.status, await invalid.json());
+  // 400 { errors: [{ message: 'Invalid input: expected number, received NaN', path: ['id'] }], detail: 'The path parameter "id" is invalid.', ... }
 
-const invalid = await client.get('/users/abc/posts');
-console.log(invalid.status, await invalid.json());
-// 400 { errors: [{ message: 'Invalid input: expected number, received NaN', path: ['id'] }], detail: 'The path parameter "id" is invalid.', ... }
-
-const badPage = await client.get('/users/7/posts?page=0');
-console.log(badPage.status, await badPage.json());
-// 400 { errors: [{ message: 'Too small: expected number to be >=1', path: ['page'] }], detail: 'The query string is invalid.', ... }
+  const badPage = await client.get('/users/7/posts?page=0');
+  console.log(badPage.status, await badPage.json());
+  // 400 { errors: [{ message: 'Too small: expected number to be >=1', path: ['page'] }], detail: 'The query string is invalid.', ... }
+} finally {
+  await client.close();
+}
 ```
 
 Code that only uses these members works on any engine, so a module typed `Module` (with `unknown` request and response)
@@ -100,17 +103,20 @@ const app = new Application(new ExpressEngine()).post(
   },
 );
 
-await using client = await testClient(app);
-
-const created = await client.post('/users', {
-  json: { name: 'Ada', email: 'ada@example.com' },
-});
-console.log(await created.json()); // { id: 7, name: 'Ada', email: 'ada@example.com' }
-const invalid = await client.post('/users', {
-  json: { name: '', email: 'nope' },
-});
-console.log(invalid.status, await invalid.json());
-// 400 { errors: [{ message: '...', path: ['name'] }, { message: 'Invalid email address', path: ['email'] }], title: 'Bad Request', ... }
+const client = await testClient(app);
+try {
+  const created = await client.post('/users', {
+    json: { name: 'Ada', email: 'ada@example.com' },
+  });
+  console.log(await created.json()); // { id: 7, name: 'Ada', email: 'ada@example.com' }
+  const invalid = await client.post('/users', {
+    json: { name: '', email: 'nope' },
+  });
+  console.log(invalid.status, await invalid.json());
+  // 400 { errors: [{ message: '...', path: ['name'] }, { message: 'Invalid email address', path: ['email'] }], title: 'Bad Request', ... }
+} finally {
+  await client.close();
+}
 ```
 
 A function works without any library. Whatever it throws becomes the `400`, except an `HttpError`, which is sent as is:
@@ -134,14 +140,17 @@ const app = new Application(new ExpressEngine()).post(
   },
 );
 
-await using client = await testClient(app);
-
-console.log(
-  await (await client.post('/notes', { json: { text: 'hi' } })).json(),
-); // { saved: 'hi' }
-const invalid = await client.post('/notes', { json: { text: 7 } });
-console.log(invalid.status, await invalid.json());
-// 400 { errors: [{ message: 'Expected a text', path: [] }], title: 'Bad Request', ... }
+const client = await testClient(app);
+try {
+  console.log(
+    await (await client.post('/notes', { json: { text: 'hi' } })).json(),
+  ); // { saved: 'hi' }
+  const invalid = await client.post('/notes', { json: { text: 7 } });
+  console.log(invalid.status, await invalid.json());
+  // 400 { errors: [{ message: 'Expected a text', path: [] }], title: 'Bad Request', ... }
+} finally {
+  await client.close();
+}
 ```
 
 ## Declare the input in the route options
@@ -177,13 +186,16 @@ const app = new Application(new ExpressEngine()).post(
   },
 );
 
-await using client = await testClient(app);
-
-const added = await client.post('/carts/7/items', {
-  json: { name: 'tea', quantity: 2 },
-});
-console.log(added.status, await added.json()); // 201 { cart: 8, name: 'tea', quantity: 2 }
-console.log((await client.post('/carts/x/items', { json: {} })).status); // 400
+const client = await testClient(app);
+try {
+  const added = await client.post('/carts/7/items', {
+    json: { name: 'tea', quantity: 2 },
+  });
+  console.log(added.status, await added.json()); // 201 { cart: 8, name: 'tea', quantity: 2 }
+  console.log((await client.post('/carts/x/items', { json: {} })).status); // 400
+} finally {
+  await client.close();
+}
 ```
 
 The checks run in order: path parameters, then the query, then the body, and the first that fails answers. A handler

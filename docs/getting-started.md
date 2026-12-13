@@ -26,13 +26,14 @@ npm pkg set type=module
 
 ## Add dependencies
 
-kiota comes as three packages, so an application installs only what it uses:
+kiota comes as four packages, so an application installs only what it uses:
 
 | Package            | What it has                                                                      |
 | ------------------ | -------------------------------------------------------------------------------- |
 | `@kiotajs/core`    | The DI container, `Application` and the `HttpEngine` interface. No dependencies. |
 | `@kiotajs/express` | `ExpressEngine`, which serves an application with Express 5 (a peer dependency). |
 | `@kiotajs/testing` | `testClient`, `testCall` and the in-memory `TestEngine`, for tests.              |
+| `@kiotajs/openapi` | An [OpenAPI](openapi.md) document from the routes, when the API needs one.       |
 
 Install the core and the Express engine, then the tools for development:
 
@@ -41,11 +42,11 @@ npm install @kiotajs/core @kiotajs/express express
 npm install --save-dev @kiotajs/testing typescript @types/node @types/express vitest
 ```
 
-The three `@kiotajs` packages share one version and are released together, so keep them on the same version.
+The `@kiotajs` packages share one version and are released together, so keep them on the same version.
 
 ## Configure TypeScript
 
-Add a `tsconfig.json`. kiota needs Node.js module resolution, and `ESNext.Disposable` for `await using`:
+Add a `tsconfig.json`. kiota needs Node.js module resolution, and `ESNext.Disposable` for the types of `Symbol.asyncDispose`:
 
 ```json
 {
@@ -130,15 +131,20 @@ import { testClient } from '@kiotajs/testing';
 import { createApp } from '../src/app.ts';
 
 it('greets by name', async () => {
-  await using client = await testClient(createApp());
-
-  const response = await client.get('/hello/ada');
-  expect(response.status).toBe(200);
-  expect(await response.json()).toEqual({ greeting: 'Hello, ada!' });
+  const client = await testClient(createApp());
+  try {
+    const response = await client.get('/hello/ada');
+    expect(response.status).toBe(200);
+    expect(await response.json()).toEqual({ greeting: 'Hello, ada!' });
+  } finally {
+    await client.close();
+  }
 });
 ```
 
-`await using` stops the application when the test ends. Run the tests with `npx vitest run`.
+`client.close()` stops the application, and `finally` makes sure it runs when an expectation fails. (On Node.js 24 and
+later, `await using client = await testClient(...)` does the same; see [Testing](testing.md#stopping-the-app).) Run the
+tests with `npx vitest run`.
 
 The same test, inline, as it runs in these pages:
 
@@ -152,8 +158,12 @@ const app = new Application(new ExpressEngine()).get(
   ({ params }) => ({ greeting: `Hello, ${params.name}!` }),
 );
 
-await using client = await testClient(app);
-console.log(await (await client.get('/hello/ada')).json()); // { greeting: 'Hello, ada!' }
+const client = await testClient(app);
+try {
+  console.log(await (await client.get('/hello/ada')).json()); // { greeting: 'Hello, ada!' }
+} finally {
+  await client.close();
+}
 ```
 
 ## Next steps

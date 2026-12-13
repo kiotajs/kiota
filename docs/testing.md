@@ -9,13 +9,13 @@ npm install --save-dev @kiotajs/testing
 `@kiotajs/testing` has three helpers:
 
 - **`testClient(app)`** starts an application on a free port on `127.0.0.1` and returns a client for it. The app runs as
-  in production, engine, scopes, hooks and disposal included, so a test covers all of it. `await using` stops the app at
-  the end, or call `client.close()`.
+  in production, engine, scopes, hooks and disposal included, so a test covers all of it. `client.close()` stops the app
+  (see [Stopping the app](#stopping-the-app)).
 - **`testCall(options?)`** makes a `Call` to hand a handler or an interceptor directly, without an app or an engine:
   `options.method`, `path`, `params`, `query` and `headers` are what the call reports of the request (`param` and
   `parseQuery` check `params` and `query` as a request would), `options.body` is what `receive` validates (with the same
   `400` as a request), and `options.container` is where its scope comes from. `options.request` and `options.response`
-  are the engine's objects, for code that reads them. `await using` disposes the scope.
+  are the engine's objects, for code that reads them. `call.dispose()` disposes the scope.
 - **`TestEngine`** is an engine that serves the app in memory, with no server, socket or web framework (see
   [below](#testing-without-a-server)).
 
@@ -23,7 +23,9 @@ The client has `request(path, init?)`, which takes `fetch` options plus `json` (
 method: `get`, `post`, `put`, `patch` and `delete`. Each returns the `fetch` `Response`, whose `json<T>()` takes the type
 you expect the body to have (it is parsed, not checked; `unknown` without one). `options.headers` sets headers for every
 request, as an object, a `Headers` or a list of pairs, such as a token; a request's own headers replace them by name.
-Most examples in these docs use it.
+`client.with({ headers })` returns a client for the same app with more default headers, replacing the first client's
+by name, such as an admin's token beside an anonymous client. The clients share the app, so close one of them, once.
+Most examples in these docs use the client.
 
 ```ts
 import { Application, HttpError } from '@kiotajs/core';
@@ -40,15 +42,25 @@ const app = new Application(new ExpressEngine()).get('/me', ({ headers }) => {
   return { id: '7', name: 'Ada' } satisfies User;
 });
 
-await using client = await testClient(app, {
-  headers: { authorization: 'Bearer ada' },
-});
-
-const me = await (await client.get('/me')).json<User>();
-console.log(me.name); // Ada
-const anonymous = await client.get('/me', { headers: { authorization: '' } });
-console.log(anonymous.status); // 401
+const anonymous = await testClient(app);
+const ada = anonymous.with({ headers: { authorization: 'Bearer ada' } });
+try {
+  const me = await (await ada.get('/me')).json<User>();
+  console.log(me.name); // Ada
+  console.log((await anonymous.get('/me')).status); // 401
+} finally {
+  await anonymous.close();
+}
 ```
+
+### Stopping the app
+
+Stop the app in a `finally`, as above, so that a failed expectation doesn't leave it listening. `client.close()` stops
+it, as `app.stop()` does, and `call.dispose()` disposes a `testCall`'s scope. The client, the call, `Application`,
+`Container` and `Scope` are also `AsyncDisposable`, so `await using client = await testClient(app)` does the same at the
+end of the block. Use it where the runtime has it: Node.js 24 and later, or code compiled with a TypeScript `target`
+below `ESNext` (or by Vitest, which compiles tests), which rewrites it as a `finally`. Node.js 22 can't parse it, so
+these docs use `finally`, and their examples run on Node.js 22 as they are.
 
 ## Testing without a server
 
@@ -84,13 +96,17 @@ const notes: Module = (app) => {
 };
 
 const engine = new TestEngine();
-await using app = new Application(engine).install(notes);
-await app.start();
+const app = new Application(engine).install(notes);
+try {
+  await app.start();
 
-console.log(await engine.post('/notes', { body: { text: 'hi' } }));
-// { sent: true, status: 201, headers: { location: '/notes/1' }, body: { id: 1 } }
-console.log((await engine.get('/notes/1')).body); // { text: 'hi' }
-console.log((await engine.get('/notes/2')).status); // 404
+  console.log(await engine.post('/notes', { body: { text: 'hi' } }));
+  // { sent: true, status: 201, headers: { location: '/notes/1' }, body: { id: 1 } }
+  console.log((await engine.get('/notes/1')).body); // { text: 'hi' }
+  console.log((await engine.get('/notes/2')).status); // 404
+} finally {
+  await app.stop();
+}
 ```
 
 Routes match by method and path as in Express 5: `:name` captures one segment and `*name` the rest of the path, case and
@@ -129,8 +145,9 @@ class UserHandler implements RequestHandler {
 }
 
 const handler = new UserHandler(new Map([['7', 'Ada']]));
-await using call = testCall({ params: { id: '7' } });
+const call = testCall({ params: { id: '7' } });
 console.log(handler.handle(call)); // { id: '7', name: 'Ada' }
+await call.dispose();
 
 const requireUser: Interceptor = {
   intercept: (call, next) => {
@@ -138,8 +155,9 @@ const requireUser: Interceptor = {
     return next.handle(call);
   },
 };
-await using ada = testCall({ headers: { 'x-user': 'ada' } });
+const ada = testCall({ headers: { 'x-user': 'ada' } });
 console.log(requireUser.intercept(ada, { handle: () => 'ok' })); // ok
+await ada.dispose();
 ```
 
 For a handler of a route that [declares its input](requests.md#declare-the-input-in-the-route-options), pass the same

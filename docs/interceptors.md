@@ -34,11 +34,14 @@ const app = new Application(new ExpressEngine())
   })
   .get('/me', () => ({ name: 'kiota' }));
 
-await using client = await testClient(app);
-
-console.log(await (await client.get('/me')).json()); // { data: 'unauthorized' }
-const me = await client.get('/me', { headers: { 'x-api-key': 'secret' } });
-console.log(await me.json()); // { data: { name: 'kiota' } }
+const client = await testClient(app);
+try {
+  console.log(await (await client.get('/me')).json()); // { data: 'unauthorized' }
+  const me = await client.get('/me', { headers: { 'x-api-key': 'secret' } });
+  console.log(await me.json()); // { data: { name: 'kiota' } }
+} finally {
+  await client.close();
+}
 ```
 
 ## Interceptors as services
@@ -84,12 +87,15 @@ app.container
   .class(ApiKeys)
   .factory(RequireApiKey, (r) => new RequireApiKey(r.get(ApiKeys)));
 
-await using client = await testClient(app);
-
-console.log((await client.get('/')).status); // 401
-console.log(
-  (await client.get('/', { headers: { 'x-api-key': 'secret' } })).status,
-); // 200
+const client = await testClient(app);
+try {
+  console.log((await client.get('/')).status); // 401
+  console.log(
+    (await client.get('/', { headers: { 'x-api-key': 'secret' } })).status,
+  ); // 200
+} finally {
+  await client.close();
+}
 ```
 
 ## Pass on what an interceptor found
@@ -133,23 +139,27 @@ class Profile implements RequestHandler {
 }
 
 const engine = new TestEngine();
-await using app = new Application(engine).group('/me', (me) => {
+const app = new Application(engine).group('/me', (me) => {
   me.intercept(service(Authenticate))
     .get('/', service(Profile))
     .get('/greeting', ({ scope }) => `Hello, ${scope.get(CurrentUser).name}!`);
 });
-app.container
-  .class(Authenticate)
-  .factory(Profile, (r) => new Profile(r.get(CurrentUser)), {
-    lifetime: 'scoped',
-  });
-await app.start();
+try {
+  app.container
+    .class(Authenticate)
+    .factory(Profile, (r) => new Profile(r.get(CurrentUser)), {
+      lifetime: 'scoped',
+    });
+  await app.start();
 
-console.log((await engine.get('/me')).status); // 401
-console.log((await engine.get('/me', { headers: { 'x-user': 'ada' } })).body); // { name: 'ada' }
-console.log(
-  (await engine.get('/me/greeting', { headers: { 'x-user': 'ada' } })).body,
-); // Hello, ada!
+  console.log((await engine.get('/me')).status); // 401
+  console.log((await engine.get('/me', { headers: { 'x-user': 'ada' } })).body); // { name: 'ada' }
+  console.log(
+    (await engine.get('/me/greeting', { headers: { 'x-user': 'ada' } })).body,
+  ); // Hello, ada!
+} finally {
+  await app.stop();
+}
 ```
 
 Put the interceptor on the app, or on the group of routes whose handlers need the value, rather than on each route: a

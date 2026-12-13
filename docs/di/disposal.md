@@ -169,7 +169,10 @@ console.log(fine.closed); // true: disposal went on after the failure
 `dispose()` is idempotent: a second call waits for the first and returns. A disposed container or scope throws
 `DisposedError` from `get`, `getOptional`, `getAll`, `has`, any registration, `createScope`, `validate` and `observe`.
 
-`Container` and `Scope` implement `AsyncDisposable`, so `await using` disposes them at the end of a block:
+`Container` and `Scope` implement `AsyncDisposable`, so `await using scope = container.createScope()` disposes them at
+the end of a block. Node.js has `await using` from version 24; Node.js 22 can't parse it, so on 22 dispose in a
+`finally`, as this example does, or compile with a TypeScript `target` below `ESNext`, which rewrites `await using` as
+that `finally`.
 
 ```ts
 import { Container, DisposedError } from '@kiotajs/core';
@@ -178,15 +181,15 @@ class Job {}
 
 const container = new Container().class(Job, { lifetime: 'scoped' });
 
-let leaked;
-{
-  await using scope = container.createScope();
+const scope = container.createScope();
+try {
   scope.get(Job);
-  leaked = scope;
-} // the scope is disposed here
+} finally {
+  await scope.dispose();
+}
 
 try {
-  leaked.get(Job);
+  scope.get(Job);
 } catch (error) {
   console.log(error instanceof DisposedError); // true
 }
