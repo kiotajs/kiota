@@ -1,6 +1,6 @@
 {
   "name": "@kiotajs/testing",
-  "version": "0.4.0",
+  "version": "0.5.0",
   "description": "Test tools for kiota applications and engines",
   "license": "MIT",
   "keywords": [
