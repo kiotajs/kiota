@@ -11,10 +11,35 @@ Schemas are converted with [Standard JSON Schema](https://standardschema.dev), w
 depends on no schema library.
 
 ```sh
-npm install @kiotajs/openapi
+npm install @kiotajs/core @kiotajs/openapi
 ```
 
-See [OpenAPI](https://github.com/kiotajs/kiota/blob/main/docs/openapi.md).
+## Example
+
+```ts
+import { z } from 'zod';
+import { Application } from '@kiotajs/core';
+import { buildOpenApi, openapi } from '@kiotajs/openapi';
+import { TestEngine } from '@kiotajs/testing';
+
+const Product = z
+  .object({ id: z.string(), name: z.string() })
+  .meta({ id: 'Product' });
+
+const app = new Application(new TestEngine())
+  .install(openapi({ info: { title: 'Store API', version: '1.0.0' } }))
+  .get('/products/:id', ({ params }) => ({ id: params.id, name: 'Tea' }), {
+    summary: 'Get a product',
+    responses: { 200: Product, 404: { description: 'No such product' } },
+  });
+
+const document = buildOpenApi(app.routes(), {
+  info: { title: 'Store API', version: '1.0.0' },
+});
+console.log(Object.keys(document.paths)); // [ '/products/{id}' ]: /openapi.json itself is hidden
+```
+
+See [OpenAPI](https://github.com/kiotajs/kiota/blob/main/docs/openapi.md) in the documentation.
 
 ## Status
 

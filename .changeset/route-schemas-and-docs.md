@@ -1,6 +1,10 @@
 ---
 '@kiotajs/core': minor
-'@kiotajs/testing': minor
 ---
 
-Routes can declare their input in their options: `body`, `query` and `params` schemas are checked before the handler runs, and the handler gets them typed, from `receive()` and `parseQuery()` with no argument and as `params`. Routes and groups can also carry documentation (`summary`, `tags`, `responses` and more; `group(prefix, options, define)`), and `app.routes()` lists every route with its full path, input and documentation, for tools such as an OpenAPI generator. Route helpers can now be typed with their group's prefix, `Routes<Req, Res, '/shops/:shopId'>` or a pattern such as `` `${string}/:shopId` ``, and `Routes` has a `prefix` property. `testCall` takes the route's schemas as `input`, so handlers that use them can be unit tested.
+Declare a route's input and documentation in its options:
+
+- `body`, `query` and `params` schemas are checked before the handler runs (after the interceptors), answering `400` with Problem Details when one fails. The handler gets the checked values, typed from the schemas: `receive()` and `parseQuery()` with no argument return the body and the query, and `params` holds what the `params` schema returned.
+- `summary`, `description`, `tags`, `operationId`, `deprecated`, `hidden`, `responses` and `extensions` document a route without changing how it runs. `group(prefix, options, define)` passes tags, responses and more on to its routes.
+- `app.routes()` lists every route with its full path, input schemas and documentation, for tools such as `@kiotajs/openapi`.
+- A helper that adds a group's routes from another file can be typed with the group's prefix, `Routes<Req, Res, '/shops/:shopId'>`, or a pattern such as ``Routes<Req, Res, `${string}/:shopId`>``, and its handlers see the prefix's parameters. `Routes` has a new `prefix` property, so code that implements `Routes` itself needs one.

@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { PathError, toOpenApiPaths } from '../src/index.js';
+import { PathError, toOpenApiPaths } from '../src/paths.js';
 
 const templates = (path: string): string[] =>
   toOpenApiPaths(path).map((variant) => variant.template);
