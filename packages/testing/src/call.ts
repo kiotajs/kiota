@@ -1,18 +1,37 @@
 import {
+  ApplicationError,
   Container,
   readParam,
   readQuery,
   validateBody,
   type Call,
   type Params,
+  type RequestView,
+  type RouteInput,
   type Schema,
 } from '@kiotajs/core';
+
+/** The schema `input` declares under `name`, as the app finds it for `method()`. */
+function declared(
+  input: RouteInput | undefined,
+  name: 'body' | 'query',
+  method: string,
+): Schema<unknown> {
+  const schema = input?.[name];
+  if (schema === undefined) {
+    throw new ApplicationError(
+      `call.${method}() needs a schema: pass one, or declare ${name} in the route's options.`,
+    );
+  }
+  return schema;
+}
 
 /** Options for `testCall`. */
 export interface TestCallOptions<
   Req = unknown,
   Res = unknown,
-  P extends Params = Params,
+  P extends object = Params,
+  I extends RouteInput = RouteInput,
 > {
   /** The request the handler sees, such as `{ params: { id: '7' } } as Request`. Defaults to `{}`. */
   readonly request?: Req;
@@ -26,6 +45,8 @@ export interface TestCallOptions<
    * `call.params`, what `call.param` reads: `{ id: '7' }`. Defaults to none.
    * The call's `params` take its type, so the call fits a handler typed for
    * its route, such as `Call<unknown, unknown, { readonly id: string }>`.
+   * For a route that declares a `params` schema, pass what the schema
+   * returns, such as `{ id: 7 }`.
    */
   readonly params?: P;
   /** `call.query`: `'page=2'`, `{ page: '2' }` or a `URLSearchParams`. Defaults to none. */
@@ -34,6 +55,13 @@ export interface TestCallOptions<
   readonly headers?: ConstructorParameters<typeof Headers>[0];
   /** The body `call.receive` validates, as the engine would have parsed it. */
   readonly body?: unknown;
+  /**
+   * The input schemas of the route under test, as in its options, so that
+   * `receive()` and `parseQuery()` with no argument check `body` and
+   * `query` against them, as a request would. `params` is not checked:
+   * pass the checked values as `params`.
+   */
+  readonly input?: I;
   /**
    * The container the call's scope is made from: register the services, or
    * test doubles, that the code under test resolves from `call.scope`.
@@ -46,9 +74,10 @@ export interface TestCallOptions<
 export interface TestCall<
   Req = unknown,
   Res = unknown,
-  P extends Params = Params,
+  P extends object = Params,
+  I extends RouteInput = RouteInput,
 >
-  extends Call<Req, Res, P>, AsyncDisposable {}
+  extends Call<Req, Res, P, I>, AsyncDisposable {}
 
 /**
  * A call to hand a handler or an interceptor in a unit test, without an app
@@ -63,8 +92,9 @@ export interface TestCall<
 export function testCall<
   Req = unknown,
   Res = unknown,
-  P extends Params = Params,
->(options: TestCallOptions<Req, Res, P> = {}): TestCall<Req, Res, P> {
+  P extends object = Params,
+  const I extends RouteInput = RouteInput,
+>(options: TestCallOptions<Req, Res, P, I> = {}): TestCall<Req, Res, P, I> {
   const container = options.container ?? new Container();
   const scope = container.createScope();
   const view = {
@@ -74,15 +104,25 @@ export function testCall<
     query: new URLSearchParams(options.query),
     headers: new Headers(options.headers),
   };
+  // What `param` and `parseQuery` read, as from a request.
+  const request = view as RequestView;
   return {
     ...view,
     request: options.request ?? ({} as Req),
     response: options.response ?? ({} as Res),
     scope,
-    receive: (schema) => validateBody(options.body, schema),
+    receive: (async (schema?: Schema<unknown>) =>
+      validateBody(
+        options.body,
+        schema ?? declared(options.input, 'body', 'receive'),
+      )) as TestCall<Req, Res, P, I>['receive'],
     param: ((name: string, schema?: Schema<unknown>) =>
-      readParam(view, name, schema)) as TestCall<Req, Res, P>['param'],
-    parseQuery: (schema) => readQuery(view, schema),
+      readParam(request, name, schema)) as TestCall<Req, Res, P, I>['param'],
+    parseQuery: (async (schema?: Schema<unknown>) =>
+      readQuery(
+        request,
+        schema ?? declared(options.input, 'query', 'parseQuery'),
+      )) as TestCall<Req, Res, P, I>['parseQuery'],
     [Symbol.asyncDispose]: async () => {
       await scope.dispose();
       if (options.container === undefined) await container.dispose();

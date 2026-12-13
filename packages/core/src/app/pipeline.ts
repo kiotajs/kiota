@@ -1,5 +1,5 @@
 import type { Container, Scope } from '../di/index.js';
-import { validateBody, type Schema } from './schema.js';
+import { validate, validateBody, type Schema } from './schema.js';
 import type { HttpEngine } from './engine.js';
 import { ApplicationError } from './errors.js';
 import type { ExceptionHandlers } from './exceptions.js';
@@ -15,6 +15,7 @@ import type {
   RequestHandler,
   ResponseHook,
   ResponseInfo,
+  RouteInput,
 } from './types.js';
 
 /**
@@ -48,16 +49,17 @@ export class RequestPipeline<Req, Res> {
     interceptors: readonly InterceptorLike<Req, Res>[],
     request: Req,
     response: Res,
+    input: RouteInput = {},
   ): Promise<void> {
     await using scope = this.#container
       .createScope()
       .value(this.#engine.request, request)
       .value(this.#engine.response, response);
-    const call = this.#call(request, response, scope);
+    const call = this.#call(request, response, scope, input);
     const started = performance.now();
     const thrown: { error?: unknown } = {};
     try {
-      await this.#answer(handler, interceptors, call, thrown);
+      await this.#answer(handler, interceptors, call, thrown, input);
     } catch (error) {
       // Not answered: the engine reports the error its own way.
       await this.#notify(call, { status: undefined, error }, started, error);
@@ -89,6 +91,7 @@ export class RequestPipeline<Req, Res> {
     interceptors: readonly InterceptorLike<Req, Res>[],
     call: Call<Req, Res>,
     thrown: { error?: unknown },
+    input: RouteInput,
   ): Promise<void> {
     const { scope, response } = call;
     const run = async (
@@ -97,6 +100,7 @@ export class RequestPipeline<Req, Res> {
     ): Promise<unknown> => {
       const interceptor = interceptors[index];
       if (interceptor === undefined) {
+        current = await checkInput(current, input);
         if (handler instanceof ServiceRef) {
           return thrownIfError(await scope.get(handler.key).handle(current));
         }
@@ -189,9 +193,16 @@ export class RequestPipeline<Req, Res> {
   }
 
   /** The call for one request; it asks the engine about the request only when read. */
-  #call(request: Req, response: Res, scope: Scope): Call<Req, Res> {
+  #call(
+    request: Req,
+    response: Res,
+    scope: Scope,
+    input: RouteInput,
+  ): Call<Req, Res> {
     const engine = this.#engine;
     let body: Promise<unknown> | undefined;
+    let checkedBody: Promise<unknown> | undefined;
+    let checkedQuery: Promise<unknown> | undefined;
     let view: RequestView | undefined;
     const read = (): RequestView => (view ??= engine.readRequest(request));
     return {
@@ -213,13 +224,21 @@ export class RequestPipeline<Req, Res> {
       get headers() {
         return read().headers;
       },
-      async receive(schema) {
+      receive: (async (schema?: Schema<unknown>) => {
         body ??= Promise.resolve(engine.readBody(request));
-        return validateBody(await body, schema);
-      },
+        if (schema !== undefined) return validateBody(await body, schema);
+        const declared = declaredSchema(input, 'body', 'receive');
+        checkedBody ??= body.then((value) => validateBody(value, declared));
+        return checkedBody;
+      }) as Call<Req, Res>['receive'],
       param: ((name: string, schema?: Schema<unknown>) =>
         readParam(read(), name, schema)) as Call<Req, Res>['param'],
-      parseQuery: (schema) => readQuery(read(), schema),
+      parseQuery: (async (schema?: Schema<unknown>) => {
+        if (schema !== undefined) return readQuery(read(), schema);
+        const declared = declaredSchema(input, 'query', 'parseQuery');
+        checkedQuery ??= readQuery(read(), declared);
+        return checkedQuery;
+      }) as Call<Req, Res>['parseQuery'],
     };
   }
 
@@ -258,6 +277,53 @@ export class RequestPipeline<Req, Res> {
     if (error instanceof HttpError) return error.toReply();
     throw error;
   }
+}
+
+/** The schema `input` declares under `name`, or an error for `method()` without one. */
+function declaredSchema(
+  input: RouteInput,
+  name: 'body' | 'query',
+  method: string,
+): Schema<unknown> {
+  const schema = input[name];
+  if (schema === undefined) {
+    throw new ApplicationError(
+      `call.${method}() needs a schema: pass one, or declare ${name} in the route's options.`,
+    );
+  }
+  return schema;
+}
+
+/**
+ * Check the input the route declares, path parameters first, then the
+ * query, then the body, and return the call the handler gets: `call`, with
+ * the checked parameters as `params` when the route declares them.
+ */
+async function checkInput<Req, Res>(
+  call: Call<Req, Res>,
+  input: RouteInput,
+): Promise<Call<Req, Res>> {
+  let checked = call;
+  if (input.params !== undefined) {
+    const params = await validate(
+      call.params,
+      input.params,
+      'The path parameters are invalid.',
+      [],
+    );
+    // A copy with every member, getters included, so spreading it keeps them.
+    checked = Object.defineProperties(
+      {},
+      {
+        ...Object.getOwnPropertyDescriptors(call),
+        params: { value: params, enumerable: true },
+      },
+    ) as Call<Req, Res>;
+  }
+  // Without a schema, each reads the one the route declares.
+  if (input.query !== undefined) await (call.parseQuery as () => unknown)();
+  if (input.body !== undefined) await (call.receive as () => unknown)();
+  return checked;
 }
 
 /**

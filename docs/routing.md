@@ -68,7 +68,7 @@ while `TestEngine` refuses it at `start`.
 ## Group routes
 
 `app.group(prefix, (group) => ...)` adds routes under `prefix`. Groups nest, and modules can add them too. A group, and
-a single route, can have [interceptors](interceptors.md) of their own:
+a single route, can have [interceptors](interceptors.md) of their own (and [documentation](#describe-routes)):
 
 - `group.intercept(...)` applies to every route of the group, including ones added before it.
 - `options.intercept` on a route lists interceptors for that route only.
@@ -117,6 +117,105 @@ const clear = await client.delete('/api/cache', {
   headers: { 'x-user': 'ada' },
 });
 console.log(clear.status); // 403
+```
+
+## Split routes across files
+
+A function that adds a group's routes can live in a file of its own. Type its argument as `Routes` with the group's
+prefix, and its handlers see the prefix's parameters. A helper typed for one prefix doesn't compile under another, so it
+can't be mounted where its parameters don't exist:
+
+- With the full prefix, such as `Routes<Req, Res, '/admin/shops/:shopId'>`, for a helper mounted in one place. Inside
+  nested groups the full prefix includes the outer ones.
+- With a pattern, such as ``Routes<Req, Res, `${string}/:shopId`>``, for a helper that fits any prefix ending in
+  `:shopId`.
+
+`group.prefix` holds the full prefix at run time too, such as for log messages.
+
+```ts
+import type { Request, Response } from 'express';
+import { Application, type Routes } from '@kiotajs/core';
+import { ExpressEngine } from '@kiotajs/express';
+import { testClient } from '@kiotajs/testing';
+
+type Under<Prefix extends string> = Routes<Request, Response, Prefix>;
+
+// orders.ts: mounted in one place.
+function shopOrders(shops: Under<'/admin/shops/:shopId'>): void {
+  shops.get('/orders/:orderId', ({ params }) => ({
+    shop: params.shopId,
+    order: params.orderId,
+  }));
+}
+
+// settings.ts: fits any prefix that ends in :shopId.
+function shopSettings(shops: Under<`${string}/:shopId`>): void {
+  shops.get('/settings', ({ params }) => ({ shop: params.shopId }));
+}
+
+const app = new Application(new ExpressEngine())
+  .group('/admin', (admin) => {
+    admin.group('/shops/:shopId', (shops) => {
+      shopOrders(shops);
+      shopSettings(shops);
+    });
+  })
+  .group('/store/:shopId', shopSettings);
+
+await using client = await testClient(app);
+
+console.log(await (await client.get('/admin/shops/s1/orders/o2')).json()); // { shop: 's1', order: 'o2' }
+console.log(await (await client.get('/store/s1/settings')).json()); // { shop: 's1' }
+```
+
+## Describe routes
+
+Route options can also carry documentation, which kiota keeps and changes nothing with: `summary`, `description`,
+`tags`, `operationId`, `deprecated`, `hidden` (leave it out of generated documents), `responses` by status (a schema, or
+`{ description, schema?, contentType?, headers? }`) and `extensions`, free-form entries for other tools.
+
+`app.group(prefix, options, define)` passes `tags`, `deprecated`, `hidden`, `responses` and `extensions` on to every
+route in the group: tags are added before the route's own, and the route's own values win.
+
+`app.routes()` lists the routes added so far, with their full paths, [declared input](requests.md#declare-the-input-in-the-route-options)
+and merged documentation, never their handlers. Tools that describe the app, such as an OpenAPI generator, read it. A
+module reads it in an `onStart` hook, when every route has been added.
+
+```ts
+import { z } from 'zod';
+import { Application } from '@kiotajs/core';
+import { ExpressEngine } from '@kiotajs/express';
+
+const Order = z.object({ id: z.string() });
+
+const app = new Application(new ExpressEngine())
+  .get('/health', () => 'ok', { hidden: true })
+  .group(
+    '/admin',
+    { tags: ['admin'], responses: { 401: { description: 'Not signed in' } } },
+    (admin) => {
+      admin.post('/orders', () => ({ id: 'o1' }), {
+        summary: 'Create an order',
+        tags: ['orders'],
+        body: z.object({ cartId: z.string() }),
+        responses: {
+          201: Order,
+          409: { description: 'Cart already completed' },
+        },
+      });
+    },
+  );
+
+for (const route of app.routes()) {
+  console.log(
+    route.method,
+    route.path,
+    route.tags,
+    Object.keys(route.responses ?? {}),
+  );
+}
+// GET /health undefined []
+// POST /admin/orders [ 'admin', 'orders' ] [ '201', '401', '409' ]
 ```
 
 ## Details

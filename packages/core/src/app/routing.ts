@@ -5,8 +5,12 @@ import { ApplicationError } from './errors.js';
 import { HttpError } from './http.js';
 import { ServiceRef } from './service.js';
 import type {
+  GroupOptions,
   HandlerLike,
   InterceptorLike,
+  RouteDoc,
+  RouteInfo,
+  RouteInput,
   RouteOptions,
   RouteParams,
   Routes,
@@ -17,6 +21,8 @@ export interface Route<Req, Res> {
   readonly method: HttpMethod;
   readonly path: string;
   readonly handler: HandlerLike<Req, Res>;
+  /** What `app.routes()` lists for it. */
+  readonly info: RouteInfo;
   /** The interceptor lists that apply, outermost first: the app's, each group's, the route's own. */
   readonly interceptors: readonly (readonly InterceptorLike<Req, Res>[])[];
 }
@@ -50,6 +56,87 @@ function assertTarget(value: unknown, method: 'handle' | 'intercept'): void {
   );
 }
 
+const INPUTS = ['body', 'query', 'params'] as const;
+
+/** Throw unless each input schema in `options` is a Standard Schema or a function. */
+function assertInput(options: RouteInput): void {
+  for (const name of INPUTS) {
+    // Unknown: plain JavaScript can pass anything.
+    const schema: unknown = options[name];
+    if (schema === undefined) continue;
+    if (
+      typeof schema === 'function' ||
+      (typeof schema === 'object' && schema !== null && '~standard' in schema)
+    ) {
+      continue;
+    }
+    throw new ApplicationError(
+      `A route's ${name} schema must be a Standard Schema (such as a Zod schema) or a function.`,
+    );
+  }
+}
+
+/** Throw unless the documentation in `options` has the shapes it should. */
+function assertDoc(options: RouteDoc, of: string): void {
+  // Unknown: plain JavaScript can pass anything.
+  const { tags, responses, extensions }: Record<string, unknown> = {
+    ...options,
+  };
+  if (
+    tags !== undefined &&
+    !(
+      Array.isArray(tags) &&
+      tags.every((tag: unknown) => typeof tag === 'string')
+    )
+  ) {
+    throw new ApplicationError(`${of} tags must be an array of strings.`);
+  }
+  for (const [name, value] of [
+    ['responses', responses],
+    ['extensions', extensions],
+  ] as const) {
+    if (value !== undefined && (typeof value !== 'object' || value === null)) {
+      throw new ApplicationError(`${of} ${name} must be an object.`);
+    }
+  }
+}
+
+/** `group`'s documentation passed on to its routes, then `own` on top. */
+function mergeDoc(group: GroupOptions, own: RouteDoc): RouteDoc {
+  const tags = [...new Set([...(group.tags ?? []), ...(own.tags ?? [])])];
+  const doc: Record<string, unknown> = {
+    ...pick(own, ['summary', 'description', 'operationId']),
+    ...(tags.length > 0 ? { tags: Object.freeze(tags) } : {}),
+    ...pick({ ...group, ...defined(own) }, ['deprecated', 'hidden']),
+  };
+  if (group.responses !== undefined || own.responses !== undefined) {
+    doc.responses = Object.freeze({ ...group.responses, ...own.responses });
+  }
+  if (group.extensions !== undefined || own.extensions !== undefined) {
+    doc.extensions = Object.freeze({ ...group.extensions, ...own.extensions });
+  }
+  return doc;
+}
+
+/** The entries of `value` named in `keys` that are set. */
+function pick<T extends object>(
+  value: T,
+  keys: readonly (keyof T)[],
+): Partial<T> {
+  const picked: Partial<T> = {};
+  for (const key of keys) {
+    if (value[key] !== undefined) picked[key] = value[key];
+  }
+  return picked;
+}
+
+/** `value` without its `undefined` entries, so they don't hide a group's. */
+function defined<T extends object>(value: T): Partial<T> {
+  return Object.fromEntries(
+    Object.entries(value).filter(([, entry]) => entry !== undefined),
+  ) as Partial<T>;
+}
+
 function joinPath(prefix: string, path: string): string {
   const head = prefix.replace(/\/+$/, '');
   if (path === '/' || path === '') return head === '' ? '/' : head;
@@ -58,20 +145,23 @@ function joinPath(prefix: string, path: string): string {
 
 /** The app's routes, or a group's. */
 export class RouteGroup<Req, Res> implements Routes<Req, Res, string> {
+  readonly prefix: string;
   readonly #interceptors: InterceptorLike<Req, Res>[] = [];
-  readonly #prefix: string;
   readonly #outer: readonly (readonly InterceptorLike<Req, Res>[])[];
+  readonly #doc: GroupOptions;
   readonly #add: (route: Route<Req, Res>) => void;
   readonly #assertConfiguring: (action: string) => void;
 
   constructor(
     prefix: string,
     outer: readonly (readonly InterceptorLike<Req, Res>[])[],
+    doc: GroupOptions,
     add: (route: Route<Req, Res>) => void,
     assertConfiguring: (action: string) => void,
   ) {
-    this.#prefix = prefix;
+    this.prefix = prefix;
     this.#outer = outer;
+    this.#doc = doc;
     this.#add = add;
     this.#assertConfiguring = assertConfiguring;
   }
@@ -109,10 +199,20 @@ export class RouteGroup<Req, Res> implements Routes<Req, Res, string> {
     assertTarget(handler, 'handle');
     const own = [...(options.intercept ?? [])];
     for (const interceptor of own) assertTarget(interceptor, 'intercept');
+    assertInput(options);
+    assertDoc(options, "A route's");
+    const full = joinPath(this.prefix, path);
+    const info: RouteInfo = Object.freeze({
+      method,
+      path: full,
+      ...pick(options, INPUTS),
+      ...mergeDoc(this.#doc, options),
+    });
     this.#add({
       method,
-      path: joinPath(this.#prefix, path),
+      path: full,
       handler,
+      info,
       interceptors: [...this.#chain(), own],
     });
     return this;
@@ -158,19 +258,30 @@ export class RouteGroup<Req, Res> implements Routes<Req, Res, string> {
     return this.route('DELETE', path, handler, options);
   }
 
-  group<Path extends string>(
-    prefix: Path,
-    define: (group: Routes<Req, Res, `${string}/${Path}`>) => void,
+  group(
+    prefix: string,
+    optionsOrDefine: GroupOptions | ((group: Routes<Req, Res, string>) => void),
+    maybeDefine?: (group: Routes<Req, Res, string>) => void,
   ): this {
     this.#assertConfiguring('add a group');
+    const [options, define] =
+      typeof optionsOrDefine === 'function'
+        ? [{}, optionsOrDefine]
+        : [optionsOrDefine, maybeDefine];
+    if (typeof define !== 'function') {
+      throw new ApplicationError(
+        'A group needs a function to define its routes.',
+      );
+    }
+    assertDoc(options, "A group's");
     const group = new RouteGroup(
-      joinPath(this.#prefix, prefix),
+      joinPath(this.prefix, prefix),
       this.#chain(),
+      mergeDoc(this.#doc, options),
       this.#add,
       this.#assertConfiguring,
     );
-    // Its routes' parameters are typed from the prefix where it is defined.
-    define(group as unknown as Routes<Req, Res, `${string}/${Path}`>);
+    define(group);
     return this;
   }
 }

@@ -31,16 +31,20 @@ import {
 } from './routing.js';
 import type {
   ApplicationOptions,
+  CallParams,
   ApplicationSetup,
   ExceptionHandler,
+  GroupOptions,
   HandlerLike,
+  InputOf,
   InterceptorLike,
+  JoinPath,
   LifecycleHook,
   Module,
   ReadyHook,
   ResponseHook,
+  RouteInfo,
   RouteOptions,
-  RouteParams,
   Routes,
 } from './types.js';
 
@@ -70,6 +74,7 @@ export class Application<Req = unknown, Res = unknown>
   readonly container: Container;
   readonly engine: HttpEngine<Req, Res>;
   readonly log: Logger;
+  readonly prefix = '';
   readonly #routes: Route<Req, Res>[] = [];
   readonly #root: RouteGroup<Req, Res>;
   readonly #onStart: LifecycleHook[] = [];
@@ -99,6 +104,7 @@ export class Application<Req = unknown, Res = unknown>
     this.#root = new RouteGroup<Req, Res>(
       '',
       [],
+      {},
       (route) => {
         this.#addRoute(route);
       },
@@ -119,62 +125,130 @@ export class Application<Req = unknown, Res = unknown>
     return this;
   }
 
-  route<Path extends string>(
+  route<
+    Path extends string,
+    const O extends RouteOptions<Req, Res> = RouteOptions<Req, Res>,
+  >(
     method: HttpMethod,
     path: Path,
-    handler: HandlerLike<Req, Res, RouteParams<'', Path>>,
-    options?: RouteOptions<Req, Res>,
+    handler: HandlerLike<
+      Req,
+      Res,
+      CallParams<'', Path, InputOf<NoInfer<O>>>,
+      InputOf<NoInfer<O>>
+    >,
+    options?: O,
   ): this {
     this.#root.route(method, path, handler as HandlerLike<Req, Res>, options);
     return this;
   }
 
-  get<Path extends string>(
+  get<
+    Path extends string,
+    const O extends RouteOptions<Req, Res> = RouteOptions<Req, Res>,
+  >(
     path: Path,
-    handler: HandlerLike<Req, Res, RouteParams<'', Path>>,
-    options?: RouteOptions<Req, Res>,
+    handler: HandlerLike<
+      Req,
+      Res,
+      CallParams<'', Path, InputOf<NoInfer<O>>>,
+      InputOf<NoInfer<O>>
+    >,
+    options?: O,
   ): this {
     return this.route('GET', path, handler, options);
   }
 
-  post<Path extends string>(
+  post<
+    Path extends string,
+    const O extends RouteOptions<Req, Res> = RouteOptions<Req, Res>,
+  >(
     path: Path,
-    handler: HandlerLike<Req, Res, RouteParams<'', Path>>,
-    options?: RouteOptions<Req, Res>,
+    handler: HandlerLike<
+      Req,
+      Res,
+      CallParams<'', Path, InputOf<NoInfer<O>>>,
+      InputOf<NoInfer<O>>
+    >,
+    options?: O,
   ): this {
     return this.route('POST', path, handler, options);
   }
 
-  put<Path extends string>(
+  put<
+    Path extends string,
+    const O extends RouteOptions<Req, Res> = RouteOptions<Req, Res>,
+  >(
     path: Path,
-    handler: HandlerLike<Req, Res, RouteParams<'', Path>>,
-    options?: RouteOptions<Req, Res>,
+    handler: HandlerLike<
+      Req,
+      Res,
+      CallParams<'', Path, InputOf<NoInfer<O>>>,
+      InputOf<NoInfer<O>>
+    >,
+    options?: O,
   ): this {
     return this.route('PUT', path, handler, options);
   }
 
-  patch<Path extends string>(
+  patch<
+    Path extends string,
+    const O extends RouteOptions<Req, Res> = RouteOptions<Req, Res>,
+  >(
     path: Path,
-    handler: HandlerLike<Req, Res, RouteParams<'', Path>>,
-    options?: RouteOptions<Req, Res>,
+    handler: HandlerLike<
+      Req,
+      Res,
+      CallParams<'', Path, InputOf<NoInfer<O>>>,
+      InputOf<NoInfer<O>>
+    >,
+    options?: O,
   ): this {
     return this.route('PATCH', path, handler, options);
   }
 
-  delete<Path extends string>(
+  delete<
+    Path extends string,
+    const O extends RouteOptions<Req, Res> = RouteOptions<Req, Res>,
+  >(
     path: Path,
-    handler: HandlerLike<Req, Res, RouteParams<'', Path>>,
-    options?: RouteOptions<Req, Res>,
+    handler: HandlerLike<
+      Req,
+      Res,
+      CallParams<'', Path, InputOf<NoInfer<O>>>,
+      InputOf<NoInfer<O>>
+    >,
+    options?: O,
   ): this {
     return this.route('DELETE', path, handler, options);
   }
 
   group<Path extends string>(
     prefix: Path,
-    define: (group: Routes<Req, Res, `/${Path}`>) => void,
+    define: (group: Routes<Req, Res, JoinPath<'', NoInfer<Path>>>) => void,
+  ): this;
+  group<Path extends string>(
+    prefix: Path,
+    options: GroupOptions,
+    define: (group: Routes<Req, Res, JoinPath<'', NoInfer<Path>>>) => void,
+  ): this;
+  group(
+    prefix: string,
+    // `never`: each overload's callback takes its own prefix's routes.
+    optionsOrDefine: GroupOptions | ((group: never) => void),
+    define?: (group: never) => void,
   ): this {
-    this.#root.group<string>(prefix, define);
+    type Define = (group: Routes<Req, Res, string>) => void;
+    this.#root.group(
+      prefix,
+      optionsOrDefine as GroupOptions | Define,
+      define as Define | undefined,
+    );
     return this;
+  }
+
+  routes(): readonly RouteInfo[] {
+    return Object.freeze(this.#routes.map((route) => route.info));
   }
 
   config<T>(key: ConfigKey<T>): this;
@@ -300,7 +374,13 @@ export class Application<Req = unknown, Res = unknown>
         method: route.method,
         path: route.path,
         handle: (request, response) =>
-          pipeline.handle(route.handler, interceptors, request, response),
+          pipeline.handle(
+            route.handler,
+            interceptors,
+            request,
+            response,
+            route.info,
+          ),
       });
     }
     // Unmatched requests go through the app's own interceptors to a 404.
