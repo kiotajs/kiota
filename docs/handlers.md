@@ -113,12 +113,14 @@ signed-in user.
 **Resolve from `call.scope`.** When only one branch of a handler needs a request-scoped service, or a handler would need
 many that most requests don't use, keep it a singleton and resolve them inside `handle` with `call.scope.get(Key)`. Only
 the requests that reach that line build the service. The price is that the dependency no longer shows in the
-constructor, and nothing checks it until that line runs, so prefer the constructor when every request needs it.
+constructor, and nothing checks it until that line runs (see [what `start` checks](#what-start-checks)), so prefer the
+constructor when every request needs it.
 
 **A function or a plain object.** `app.get('/health', () => 'ok')` needs no class and no registration. A function
 reaches services through `call.scope` and module variables, as in the [quick
-start](application.md#create-and-start-an-application). Move to `service()` once a handler has dependencies worth
-injecting, or a test should swap them (see [Testing](testing.md)). A `transient` handler service also works, but it is
+start](application.md#create-and-start-an-application), but `start` can't see what it resolves. Move to `service()` once
+a handler has dependencies worth injecting, a test should swap them (see [Testing](testing.md)), or it resolves anything
+from `call.scope`. A `transient` handler service also works, but it is
 built on every resolve and gains nothing over `scoped`.
 
 The second and third ways side by side, with a transaction that the scope commits once the response is sent:
@@ -196,3 +198,20 @@ console.log(log.length); // 3: no transaction for a cached report
 await client.get('/orders/report?refresh');
 console.log(log.slice(3)); // [ 'begin', 'insert report', 'commit' ]
 ```
+
+## What `start` checks
+
+`start` turns a forgotten registration into an error at boot only where it can see the key. Everything else fails on the
+first request that reaches it, with a `NotRegisteredError` that the client gets as a `500`.
+
+| What                                                             | Checked by `start`                                  |
+| ---------------------------------------------------------------- | --------------------------------------------------- |
+| A key named with `service()`, for a handler or an interceptor    | Yes: it must be registered.                         |
+| What a singleton's factory resolves, handlers included           | Yes: validation builds every singleton.             |
+| What a `scoped` or `transient` service's factory resolves        | No: it is built on the first request that needs it. |
+| `call.scope.get(Key)` in a function, a `handle` method or a hook | No: it runs only when a request reaches that line.  |
+
+So prefer `service()` handlers, registered as singletons with their dependencies in the constructor: that is the shape
+`start` checks completely. Keep function handlers for routes that resolve nothing, such as a health check. Where a route
+does reach the container at request time, through `call.scope` or a scoped service, a test that calls it with
+[`testClient`](testing.md) is what finds a missing registration.
