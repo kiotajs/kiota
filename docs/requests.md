@@ -187,8 +187,9 @@ console.log((await client.post('/carts/x/items', { json: {} })).status); // 400
 ```
 
 The checks run in order: path parameters, then the query, then the body, and the first that fails answers. A handler
-written for a plain `Call`, such as a `service()` class, still fits a route that declares input; it reads the body by
-passing a schema itself.
+written for a plain `Call`, such as a `service()` class, still fits a route that declares a body or a query; it reads the
+body by passing a schema itself. A `params` schema changes what `params` holds, so such a handler doesn't compile on a
+route that declares one: type its call with the checked values, such as `Call<Req, Res, { id: number }>`.
 
 TypeScript reads the schemas before it types the handler, except when the options hold an inline interceptor whose
 parameters aren't typed: then it types the handler first, without them. Give such an interceptor typed parameters

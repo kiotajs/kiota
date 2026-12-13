@@ -115,6 +115,10 @@ await using ada = testCall({ headers: { 'x-user': 'ada' } });
 console.log(requireUser.intercept(ada, { handle: () => 'ok' })); // ok
 ```
 
+For a handler of a route that [declares its input](requests.md#declare-the-input-in-the-route-options), pass the same
+schemas as `options.input`, so `receive()` and `parseQuery()` with no argument check `body` and `query` as a request
+would, and pass what the `params` schema returns as `params`, such as `{ id: 7 }`.
+
 Code that reads the engine's own `request` needs a fake one in `options.request`, cast to the engine's type, with only
 what the code reads. To replace services in an app test instead, pass a container with `onConflict: 'keep-first'` and
 register the test doubles first (see [Testing with the container](di/testing.md)).

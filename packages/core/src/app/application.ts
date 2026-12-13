@@ -31,6 +31,7 @@ import {
 } from './routing.js';
 import type {
   ApplicationOptions,
+  CallParams,
   ApplicationSetup,
   ExceptionHandler,
   GroupOptions,
@@ -44,7 +45,6 @@ import type {
   ResponseHook,
   RouteInfo,
   RouteOptions,
-  RouteParams,
   Routes,
 } from './types.js';
 
@@ -131,7 +131,12 @@ export class Application<Req = unknown, Res = unknown>
   >(
     method: HttpMethod,
     path: Path,
-    handler: HandlerLike<Req, Res, RouteParams<'', Path>, InputOf<NoInfer<O>>>,
+    handler: HandlerLike<
+      Req,
+      Res,
+      CallParams<'', Path, InputOf<NoInfer<O>>>,
+      InputOf<NoInfer<O>>
+    >,
     options?: O,
   ): this {
     this.#root.route(method, path, handler as HandlerLike<Req, Res>, options);
@@ -143,7 +148,12 @@ export class Application<Req = unknown, Res = unknown>
     const O extends RouteOptions<Req, Res> = RouteOptions<Req, Res>,
   >(
     path: Path,
-    handler: HandlerLike<Req, Res, RouteParams<'', Path>, InputOf<NoInfer<O>>>,
+    handler: HandlerLike<
+      Req,
+      Res,
+      CallParams<'', Path, InputOf<NoInfer<O>>>,
+      InputOf<NoInfer<O>>
+    >,
     options?: O,
   ): this {
     return this.route('GET', path, handler, options);
@@ -154,7 +164,12 @@ export class Application<Req = unknown, Res = unknown>
     const O extends RouteOptions<Req, Res> = RouteOptions<Req, Res>,
   >(
     path: Path,
-    handler: HandlerLike<Req, Res, RouteParams<'', Path>, InputOf<NoInfer<O>>>,
+    handler: HandlerLike<
+      Req,
+      Res,
+      CallParams<'', Path, InputOf<NoInfer<O>>>,
+      InputOf<NoInfer<O>>
+    >,
     options?: O,
   ): this {
     return this.route('POST', path, handler, options);
@@ -165,7 +180,12 @@ export class Application<Req = unknown, Res = unknown>
     const O extends RouteOptions<Req, Res> = RouteOptions<Req, Res>,
   >(
     path: Path,
-    handler: HandlerLike<Req, Res, RouteParams<'', Path>, InputOf<NoInfer<O>>>,
+    handler: HandlerLike<
+      Req,
+      Res,
+      CallParams<'', Path, InputOf<NoInfer<O>>>,
+      InputOf<NoInfer<O>>
+    >,
     options?: O,
   ): this {
     return this.route('PUT', path, handler, options);
@@ -176,7 +196,12 @@ export class Application<Req = unknown, Res = unknown>
     const O extends RouteOptions<Req, Res> = RouteOptions<Req, Res>,
   >(
     path: Path,
-    handler: HandlerLike<Req, Res, RouteParams<'', Path>, InputOf<NoInfer<O>>>,
+    handler: HandlerLike<
+      Req,
+      Res,
+      CallParams<'', Path, InputOf<NoInfer<O>>>,
+      InputOf<NoInfer<O>>
+    >,
     options?: O,
   ): this {
     return this.route('PATCH', path, handler, options);
@@ -187,7 +212,12 @@ export class Application<Req = unknown, Res = unknown>
     const O extends RouteOptions<Req, Res> = RouteOptions<Req, Res>,
   >(
     path: Path,
-    handler: HandlerLike<Req, Res, RouteParams<'', Path>, InputOf<NoInfer<O>>>,
+    handler: HandlerLike<
+      Req,
+      Res,
+      CallParams<'', Path, InputOf<NoInfer<O>>>,
+      InputOf<NoInfer<O>>
+    >,
     options?: O,
   ): this {
     return this.route('DELETE', path, handler, options);
@@ -204,10 +234,16 @@ export class Application<Req = unknown, Res = unknown>
   ): this;
   group(
     prefix: string,
-    optionsOrDefine: GroupOptions | ((group: Routes<Req, Res, string>) => void),
-    define?: (group: Routes<Req, Res, string>) => void,
+    // `never`: each overload's callback takes its own prefix's routes.
+    optionsOrDefine: GroupOptions | ((group: never) => void),
+    define?: (group: never) => void,
   ): this {
-    this.#root.group(prefix, optionsOrDefine, define);
+    type Define = (group: Routes<Req, Res, string>) => void;
+    this.#root.group(
+      prefix,
+      optionsOrDefine as GroupOptions | Define,
+      define as Define | undefined,
+    );
     return this;
   }
 

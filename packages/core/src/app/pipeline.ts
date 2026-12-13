@@ -300,10 +300,14 @@ async function checkInput<Req, Res>(
       'The path parameters are invalid.',
       [],
     );
-    // The call's other members, getters included, read through.
-    checked = Object.create(call, {
-      params: { value: params, enumerable: true },
-    }) as Call<Req, Res>;
+    // A copy with every member, getters included, so spreading it keeps them.
+    checked = Object.defineProperties(
+      {},
+      {
+        ...Object.getOwnPropertyDescriptors(call),
+        params: { value: params, enumerable: true },
+      },
+    ) as Call<Req, Res>;
   }
   // Without a schema, each reads the one the route declares.
   if (input.query !== undefined) await (call.parseQuery as () => unknown)();

@@ -7,6 +7,7 @@ import {
   service,
   type Call,
   type RequestHandler,
+  type RouteResponses,
   type Routes,
 } from '../../src/index.js';
 import type { TestRequest, TestResponse } from '@kiotajs/testing';
@@ -101,6 +102,29 @@ describe('Input schemas in route options', () => {
     });
   });
 
+  it('gives a handler a call that keeps every member when spread', async () => {
+    const engine = new FakeEngine();
+    await using app = new Application(engine).post(
+      '/items/:id',
+      async (call) => {
+        const copy = { ...call, extra: true };
+        const item = await copy.receive(Item);
+        return {
+          id: copy.params.id,
+          name: item.name,
+          scope: 'get' in copy.scope,
+        };
+      },
+      { params: ById },
+    );
+    await app.start();
+
+    expect(
+      (await engine.send('POST', '/items/7', { name: 'tea', quantity: 1 }))
+        .body,
+    ).toEqual({ id: 7, name: 'tea', scope: true });
+  });
+
   it('runs interceptors before the check, so they answer first', async () => {
     const engine = new FakeEngine();
     await using app = new Application(engine).post('/items', () => 'ok', {
@@ -179,12 +203,22 @@ describe('Input schemas in route options', () => {
 
     const item = { name: 'tea', quantity: 1 };
     expect((await engine.send('POST', '/service', item)).body).toEqual(item);
+    // A params schema changes what params holds, so these no longer fit.
+    const other = new Application(new FakeEngine());
+    // @ts-expect-error Plain reads params as strings.
+    other.get('/service/:id', service(Plain), { params: ById });
+    // @ts-expect-error The function reads params as strings.
+    other.get('/function/:id', (call: Call) => call.params, { params: ById });
     expect((await engine.send('POST', '/object', item)).body).toBe('object');
     expect((await engine.send('POST', '/function', item)).body).toBe('POST');
   });
 
   it('refuses an input schema that is neither a Standard Schema nor a function', () => {
     const app = new Application(new FakeEngine());
+
+    expect(() =>
+      app.post('/null', () => 'x', { query: null as unknown as typeof Page }),
+    ).toThrow(ApplicationError);
 
     expect(() =>
       app.post('/', () => 'x', {
@@ -277,6 +311,20 @@ describe('app.routes()', () => {
     expect(atStart).toEqual(['/later']);
   });
 
+  it('refuses documentation of the wrong shape', () => {
+    const app = new Application(new FakeEngine());
+    const define = (): void => undefined;
+
+    expect(() =>
+      app.group('/a', { tags: 'admin' as unknown as string[] }, define),
+    ).toThrow(
+      new ApplicationError("A group's tags must be an array of strings."),
+    );
+    expect(() =>
+      app.get('/b', () => 'b', { responses: 7 as unknown as RouteResponses }),
+    ).toThrow(new ApplicationError("A route's responses must be an object."));
+  });
+
   it('refuses a group without a function to define it', () => {
     const app = new Application(new FakeEngine());
 
@@ -313,6 +361,22 @@ describe('Group prefixes in route helpers', () => {
       'o2',
     ]);
     expect(app.prefix).toBe('');
+  });
+
+  it('joins prefixes as the routes are joined, trailing slashes dropped', async () => {
+    const engine = new FakeEngine();
+    let prefix = '';
+    await using app = new Application(engine).group('/api/', (api) => {
+      api.group('v1', (v1) => {
+        expectTypeOf(v1.prefix).toEqualTypeOf<'/api/v1'>();
+        prefix = v1.prefix;
+        v1.get('/ping', () => 'pong');
+      });
+    });
+    await app.start();
+
+    expect(prefix).toBe('/api/v1');
+    expect((await engine.send('GET', '/api/v1/ping')).body).toBe('pong');
   });
 
   it('types a reusable helper with a prefix pattern', async () => {

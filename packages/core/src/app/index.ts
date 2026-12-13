@@ -30,6 +30,7 @@ export type {
   ApplicationOptions,
   ApplicationSetup,
   Call,
+  CallParams,
   ExceptionHandler,
   GroupOptions,
   HandlerFunction,

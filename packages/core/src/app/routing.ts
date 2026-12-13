@@ -61,17 +61,43 @@ const INPUTS = ['body', 'query', 'params'] as const;
 /** Throw unless each input schema in `options` is a Standard Schema or a function. */
 function assertInput(options: RouteInput): void {
   for (const name of INPUTS) {
-    const schema = options[name];
+    // Unknown: plain JavaScript can pass anything.
+    const schema: unknown = options[name];
     if (schema === undefined) continue;
     if (
       typeof schema === 'function' ||
-      (typeof schema === 'object' && '~standard' in schema)
+      (typeof schema === 'object' && schema !== null && '~standard' in schema)
     ) {
       continue;
     }
     throw new ApplicationError(
       `A route's ${name} schema must be a Standard Schema (such as a Zod schema) or a function.`,
     );
+  }
+}
+
+/** Throw unless the documentation in `options` has the shapes it should. */
+function assertDoc(options: RouteDoc, of: string): void {
+  // Unknown: plain JavaScript can pass anything.
+  const { tags, responses, extensions }: Record<string, unknown> = {
+    ...options,
+  };
+  if (
+    tags !== undefined &&
+    !(
+      Array.isArray(tags) &&
+      tags.every((tag: unknown) => typeof tag === 'string')
+    )
+  ) {
+    throw new ApplicationError(`${of} tags must be an array of strings.`);
+  }
+  for (const [name, value] of [
+    ['responses', responses],
+    ['extensions', extensions],
+  ] as const) {
+    if (value !== undefined && (typeof value !== 'object' || value === null)) {
+      throw new ApplicationError(`${of} ${name} must be an object.`);
+    }
   }
 }
 
@@ -174,6 +200,7 @@ export class RouteGroup<Req, Res> implements Routes<Req, Res, string> {
     const own = [...(options.intercept ?? [])];
     for (const interceptor of own) assertTarget(interceptor, 'intercept');
     assertInput(options);
+    assertDoc(options, "A route's");
     const full = joinPath(this.prefix, path);
     const info: RouteInfo = Object.freeze({
       method,
@@ -246,6 +273,7 @@ export class RouteGroup<Req, Res> implements Routes<Req, Res, string> {
         'A group needs a function to define its routes.',
       );
     }
+    assertDoc(options, "A group's");
     const group = new RouteGroup(
       joinPath(this.prefix, prefix),
       this.#chain(),

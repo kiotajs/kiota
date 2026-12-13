@@ -124,4 +124,38 @@ describe('testCall params', () => {
     await using untyped = testCall();
     expectTypeOf(untyped.params).toEqualTypeOf<Params>();
   });
+
+  it('checks body and query against the input schemas of the route under test', async () => {
+    const input = {
+      body: z.object({ name: z.string() }),
+      query: z.object({ page: z.coerce.number() }),
+    };
+    const handler = async ({
+      receive,
+      parseQuery,
+    }: Call<unknown, unknown, Params, typeof input>): Promise<string> => {
+      const [{ name }, { page }] = await Promise.all([receive(), parseQuery()]);
+      return `${name} ${String(page)}`;
+    };
+
+    await using call = testCall({
+      input,
+      body: { name: 'tea' },
+      query: 'page=2',
+    });
+    expect(await handler(call)).toBe('tea 2');
+    await using invalid = testCall({ input, body: {}, query: 'page=2' });
+    await expect(handler(invalid)).rejects.toThrow(HttpError);
+    await using plain = testCall();
+    // @ts-expect-error No input declared.
+    await expect(plain.receive()).rejects.toThrow(
+      'call.receive() needs a schema',
+    );
+  });
+
+  it('takes the checked values of a params schema as params', async () => {
+    await using call = testCall({ params: { id: 7 } });
+    expectTypeOf(call.params).toEqualTypeOf<{ id: number }>();
+    expect(call.params.id + 1).toBe(8);
+  });
 });

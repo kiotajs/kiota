@@ -29,7 +29,7 @@ import type { ServiceRef } from './service.js';
 export interface Call<
   Req = unknown,
   Res = unknown,
-  P extends Params = Params,
+  P extends object = Params,
   I extends RouteInput = RouteInput,
 > extends Omit<RequestView, 'params'> {
   /**
@@ -39,7 +39,7 @@ export interface Call<
    * `{ id: 7 }`; interceptors, which run before the check, get the
    * strings.
    */
-  readonly params: DeclaredOr<I, 'params', P>;
+  readonly params: P;
   /** The engine's request object. */
   readonly request: Req;
   /** The engine's response object. */
@@ -96,12 +96,19 @@ export type SchemaOutput<S> =
       ? Awaited<R>
       : never;
 
-/** The output of the schema `I` declares under `K`, or `Otherwise`. */
-type DeclaredOr<I, K extends keyof RouteInput, Otherwise> = I extends {
-  readonly [Key in K]: infer S extends Schema<unknown>;
-}
-  ? SchemaOutput<S>
-  : Otherwise;
+/**
+ * What a route's handler gets as `call.params`: the output of the
+ * `params` schema `O` declares, or the parameters of the route's path.
+ */
+export type CallParams<
+  Prefix extends string,
+  Path extends string,
+  O extends RouteInput,
+> = O extends { readonly params: infer S extends Schema<unknown> }
+  ? SchemaOutput<S> extends object
+    ? SchemaOutput<S>
+    : Params
+  : RouteParams<Prefix, Path>;
 
 /** The input schemas `options` declares, without its other options. */
 export type InputOf<O extends RouteInput> = {
@@ -132,7 +139,7 @@ export type ParseQuery<I extends RouteInput = RouteInput> = I extends {
   : <T>(schema: Schema<T>) => Promise<T>;
 
 /** The names `call.param` takes: those of `P`, any string for `Params`. */
-export type ParamName<P extends Params> = keyof P & string;
+export type ParamName<P extends object> = keyof P & string;
 
 /**
  * Handles a request. What `handle` returns is sent as the response (by the
@@ -150,10 +157,8 @@ export type ParamName<P extends Params> = keyof P & string;
 export interface RequestHandler<
   Req = unknown,
   Res = unknown,
-  P extends Params = Params,
-  // A handler written for a plain call also handles one for a route that
-  // declares input: it reads the body by passing a schema itself.
-  in I extends RouteInput = RouteInput,
+  P extends object = Params,
+  I extends RouteInput = RouteInput,
 > {
   handle(call: Call<Req, Res, P, I>): unknown;
 }
@@ -178,7 +183,7 @@ export interface Interceptor<Req = unknown, Res = unknown> {
 export type HandlerFunction<
   Req = unknown,
   Res = unknown,
-  P extends Params = Params,
+  P extends object = Params,
   I extends RouteInput = RouteInput,
 > = (call: Call<Req, Res, P, I>) => unknown;
 
@@ -196,7 +201,7 @@ export type InterceptorFunction<Req = unknown, Res = unknown> = (
 export type HandlerLike<
   Req = unknown,
   Res = unknown,
-  P extends Params = Params,
+  P extends object = Params,
   I extends RouteInput = RouteInput,
 > =
   | HandlerFunction<Req, Res, P, I>
@@ -354,7 +359,7 @@ export interface Routes<
     handler: HandlerLike<
       Req,
       Res,
-      RouteParams<Prefix, Path>,
+      CallParams<Prefix, Path, InputOf<NoInfer<O>>>,
       InputOf<NoInfer<O>>
     >,
     options?: O,
@@ -368,7 +373,7 @@ export interface Routes<
     handler: HandlerLike<
       Req,
       Res,
-      RouteParams<Prefix, Path>,
+      CallParams<Prefix, Path, InputOf<NoInfer<O>>>,
       InputOf<NoInfer<O>>
     >,
     options?: O,
@@ -382,7 +387,7 @@ export interface Routes<
     handler: HandlerLike<
       Req,
       Res,
-      RouteParams<Prefix, Path>,
+      CallParams<Prefix, Path, InputOf<NoInfer<O>>>,
       InputOf<NoInfer<O>>
     >,
     options?: O,
@@ -396,7 +401,7 @@ export interface Routes<
     handler: HandlerLike<
       Req,
       Res,
-      RouteParams<Prefix, Path>,
+      CallParams<Prefix, Path, InputOf<NoInfer<O>>>,
       InputOf<NoInfer<O>>
     >,
     options?: O,
@@ -410,7 +415,7 @@ export interface Routes<
     handler: HandlerLike<
       Req,
       Res,
-      RouteParams<Prefix, Path>,
+      CallParams<Prefix, Path, InputOf<NoInfer<O>>>,
       InputOf<NoInfer<O>>
     >,
     options?: O,
@@ -424,7 +429,7 @@ export interface Routes<
     handler: HandlerLike<
       Req,
       Res,
-      RouteParams<Prefix, Path>,
+      CallParams<Prefix, Path, InputOf<NoInfer<O>>>,
       InputOf<NoInfer<O>>
     >,
     options?: O,
@@ -457,18 +462,23 @@ export interface Routes<
  * `Path` under the prefix `Prefix`, joined as routes are: `/shops/:id`
  * and `orders` give `/shops/:id/orders`.
  */
-export type JoinPath<
-  Prefix extends string,
-  Path extends string,
-> = Prefix extends '' | '/'
-  ? Path extends `/${string}`
-    ? Path
-    : `/${Path}`
-  : Path extends '' | '/'
-    ? Prefix
-    : Path extends `/${string}`
-      ? `${Prefix}${Path}`
-      : `${Prefix}/${Path}`;
+export type JoinPath<Prefix extends string, Path extends string> = Joined<
+  TrimSlashes<Prefix>,
+  Path
+>;
+
+/** `Text` without trailing slashes, as a group's prefix is used. */
+type TrimSlashes<Text extends string> = Text extends `${infer Head}/`
+  ? TrimSlashes<Head>
+  : Text;
+
+type Joined<Head extends string, Path extends string> = Path extends '' | '/'
+  ? Head extends ''
+    ? '/'
+    : Head
+  : Path extends `/${string}`
+    ? `${Head}${Path}`
+    : `${Head}/${Path}`;
 
 /** The parameters of the path `Path` in a group under `Prefix`. */
 export type RouteParams<
