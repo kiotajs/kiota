@@ -570,6 +570,17 @@ export interface ApplicationSetup<Req = unknown, Res = unknown> extends Routes<
     options?: ConfigOptions,
   ): this;
   /**
+   * Name a key that an interceptor gives each request's scope with
+   * `call.scope.value`, such as the signed-in user, as the module that adds
+   * the interceptor knows it. `start` then counts the key as provided by
+   * every request scope: an alias to it isn't reported as pointing at
+   * nothing, and with `ApplicationOptions.validateScoped` the scoped
+   * services that need it are checked with a stand-in for it. The engine's
+   * request and response keys are always counted. Declaring a key twice is
+   * harmless.
+   */
+  declareScopeValue(key: Key): this;
+  /**
    * Run `hook` as the app starts, once the configuration is read and the
    * container validated, before the routes go to the engine: set up the
    * engine from configuration, such as Express middleware whose options
@@ -674,4 +685,14 @@ export interface ApplicationOptions {
    * `test`.
    */
   readonly log?: Logger;
+  /**
+   * Also check the scoped services as the app starts: build each once, in
+   * a throwaway scope disposed right after, with a stand-in for the
+   * engine's request and response and for each `declareScopeValue` key.
+   * A service that uses a stand-in while it is built (reads the request,
+   * say) is skipped, since only a real request can build it. Off by
+   * default, since building a scoped service may have side effects, such
+   * as opening a connection.
+   */
+  readonly validateScoped?: boolean;
 }

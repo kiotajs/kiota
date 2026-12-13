@@ -22,6 +22,7 @@
 | `getAll(key)`                     | `T[]`            | Resolve every multi registration for a key.                                           |
 | `has(key)`                        | `boolean`        | Whether a key is registered, following aliases.                                       |
 | `createScope()`                   | `Scope`          | Start a scope.                                                                        |
+| `withScope(work)`                 | `Promise<T>`     | Start a scope, run `work(scope)`, then dispose the scope, even if `work` throws.      |
 | `validate(options?)`              | `Promise<void>`  | Build every singleton and follow every alias; throw `ValidationError`.                |
 | `observe(observer)`               | `() => void`     | Report creation and disposal; returns a function that stops it.                       |
 | `dispose()`                       | `Promise<void>`  | Dispose open scopes, then singletons. Idempotent.                                     |

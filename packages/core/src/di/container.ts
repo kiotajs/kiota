@@ -162,6 +162,43 @@ export class Container extends BaseResolver {
   }
 
   /**
+   * Start a scope, run `work` with it, then dispose the scope, whether
+   * `work` returned or threw: a unit of work, such as a job or a database
+   * transaction, in one call. Give the scope its values first, with
+   * `scope.value`, then resolve what the work needs. Resolves to what
+   * `work` returned, once the scope is disposed.
+   *
+   * If `work` throws, that error is rethrown after disposal. If disposal
+   * fails too, both are rethrown in an `AggregateError`, `work`'s first
+   * (its `cause` is the disposal error).
+   *
+   * @example
+   * await container.withScope((scope) =>
+   *   scope.value(Database, tx).get(OrderService).create(cart),
+   * );
+   */
+  async withScope<T>(work: (scope: Scope) => T | Promise<T>): Promise<T> {
+    const scope = this.createScope();
+    let result: T;
+    try {
+      result = await work(scope);
+    } catch (error) {
+      try {
+        await scope.dispose();
+      } catch (disposeError) {
+        throw new AggregateError(
+          [error, disposeError],
+          'The work failed, and so did disposing its scope.',
+          { cause: disposeError },
+        );
+      }
+      throw error;
+    }
+    await scope.dispose();
+    return result;
+  }
+
+  /**
    * Dispose every open scope, newest first, then every singleton the
    * container created, newest first, with its `dispose` hook, or else
    * `[Symbol.asyncDispose]` or `[Symbol.dispose]`. Each object is disposed
