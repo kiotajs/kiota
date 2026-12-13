@@ -1,5 +1,12 @@
 # @kiotajs/testing
 
+## 0.6.0
+
+### Patch Changes
+
+- Updated dependencies [[`950884f`](https://github.com/kiotajs/kiota/commit/950884f184fcd9ae8d2870f4aebd7bd4ca40f7a4), [`68f4787`](https://github.com/kiotajs/kiota/commit/68f47872cc1255a7414393a74851288ff6374c23)]:
+  - @kiotajs/core@0.6.0
+
 ## 0.5.0
 
 ### Patch Changes

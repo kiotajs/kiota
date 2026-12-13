@@ -1,5 +1,15 @@
 # @kiotajs/core
 
+## 0.6.0
+
+### Minor Changes
+
+- [#27](https://github.com/kiotajs/kiota/pull/27) [`950884f`](https://github.com/kiotajs/kiota/commit/950884f184fcd9ae8d2870f4aebd7bd4ca40f7a4) Thanks [@augusito](https://github.com/augusito)! - `inject(keys, fn)`: a function handler or interceptor that names the services it takes, so `start` checks them as it checks `service()` keys. Each request resolves them from its scope, in order, and passes them before the call (and `next`): `app.get('/products', inject([ProductService], (products, call) => ...))`. Classes and tokens type their argument; the call is typed from the route and the typed return check still applies. A key that is neither registered nor a scope value (the engine's request and response, or one named with `app.declareScopeValue`) fails `start` with "Routes use services that are not registered". A function handler on a route without options also gets its call typed now when it is made by a call such as `inject(...)`.
+
+### Patch Changes
+
+- [#27](https://github.com/kiotajs/kiota/pull/27) [`68f4787`](https://github.com/kiotajs/kiota/commit/68f47872cc1255a7414393a74851288ff6374c23) Thanks [@augusito](https://github.com/augusito)! - With `strictReturns`, a body whose only problem is fields its schema doesn't list now fails with an error that names them first, such as `kiota: the 200 response has a field its schema doesn't list: product.handle`, so it stays readable when TypeScript truncates the types. Other mismatches keep `kiota: the handler returns a body its responses do not document`. The docs mention `noErrorTruncation` for the full details.
+
 ## 0.5.0
 
 ### Minor Changes
