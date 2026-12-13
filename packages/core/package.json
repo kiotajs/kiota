@@ -1,6 +1,6 @@
 {
   "name": "@kiotajs/core",
-  "version": "0.2.0",
+  "version": "0.2.1",
   "description": "A typed DI container and HTTP application core for Node.js",
   "license": "MIT",
   "keywords": [

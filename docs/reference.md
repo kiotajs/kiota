@@ -13,6 +13,7 @@ engine](engines.md) covers `HttpEngine` and the types around it.
 | `stopTimeout`       | `number`                     | none (wait)                           | Milliseconds `stop` waits for requests in flight before closing their connections.  |
 | `config`            | `ConfigSources`              | `process.env`                         | Where `app.config` reads configuration from: one source, or a list merged in order. |
 | `log`               | `Logger`                     | `console`, quiet when `NODE_ENV=test` | Where the app and engine report; `app.log`, and `Log` in the container.             |
+| `validateScoped`    | `boolean`                    | `false`                               | Also build each scoped service once on start, in a throwaway scope with stand-ins.  |
 | `validateResponses` | `'off' \| 'warn' \| 'throw'` | `'off'`                               | Check each response against the route's `responses` schema for its status.          |
 
 ## `Application<Req, Res>`
@@ -32,6 +33,7 @@ engine](engines.md) covers `HttpEngine` and the types around it.
 | `exception(type, handler)`                     | `this`                   | Answer errors of `type` (and subclasses) with `handler`, or with an error status (`exception(type, 404)`); the most specific wins.                            |
 | `onResponse(hook)`                             | `this`                   | Run `hook(call, { status, error?, duration })` once each request is answered.                                                                                 |
 | `config(key)`, `config(key, schema, options?)` | `this`                   | Read and check configuration on start, and register it, frozen, under a `ConfigKey`, or under `key` with `schema`; `options.section` reads one top-level key. |
+| `declareScopeValue(key)`                       | `this`                   | Name a key an interceptor puts in each request's scope, so that `start` counts it as provided.                                                                |
 | `onStart(hook)`                                | `this`                   | Run `hook` on start, before the engine listens.                                                                                                               |
 | `onReady(hook)`                                | `this`                   | Run `hook(address)` once the engine listens.                                                                                                                  |
 | `onStopping(hook)`                             | `this`                   | Run `hook` as stop begins, before the engine stops (requests are still served).                                                                               |
