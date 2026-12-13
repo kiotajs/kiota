@@ -62,6 +62,9 @@ them with the code they show.
   run over real HTTP, with `engineChecks` and `testClient`
 - `packages/testing/` (`@kiotajs/testing`): `testClient`, `testCall`, the in-memory `TestEngine` and `engineChecks`
   (`conformance.ts`), the behaviours every engine must have
+- `packages/openapi/` (`@kiotajs/openapi`): `buildOpenApi` (`document.ts`), the `openapi` module (`module.ts`), path
+  conversion (`paths.ts`) and JSON Schema conversion and components (`schemas.ts`); its tests check each document with
+  an OpenAPI 3.1 validator
 - `docs/`: the documentation, one page per topic, with the container's pages in `docs/di/`; `test/docs.test.ts`
   type-checks and runs every example in it and in the README
 - `.changeset/`: pending changelog entries, for [Changesets](https://github.com/changesets/changesets)

@@ -9,6 +9,9 @@
     },
     {
       "path": "packages/express/tsconfig.build.json"
+    },
+    {
+      "path": "packages/openapi/tsconfig.build.json"
     }
   ]
 }

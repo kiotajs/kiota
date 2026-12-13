@@ -42,6 +42,7 @@ so the examples stay true to the code.
 - [Requests](requests.md): reading the method, path, parameters, query, headers and body.
 - [Responses](responses.md): what a handler returns, `reply`, responding yourself, and response hooks.
 - [Handling errors](errors.md): `HttpError`, Problem Details and exception handlers.
+- [OpenAPI](openapi.md): an OpenAPI 3.1 document from the routes' schemas, with `@kiotajs/openapi`.
 
 ## Testing
 

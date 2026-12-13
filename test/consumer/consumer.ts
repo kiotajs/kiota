@@ -24,6 +24,7 @@ import {
   TestEngine,
   type TestRequest,
 } from '@kiotajs/testing';
+import { buildOpenApi, openapi, type OpenApiDocument } from '@kiotajs/openapi';
 
 const Name = new Token<string>('name');
 const container = new Container().value(Name, 'kiota');
@@ -65,4 +66,13 @@ export async function helpers(view: RequestView): Promise<string> {
     ok: value !== undefined,
   }));
   return `${addressUrl({ host: '::1', port: 3000 })}/${String(id)}/${name}/${String(body.ok)}?page=${query.page}`;
+}
+
+export function describeApp(app: Application): OpenApiDocument {
+  app.install(openapi({ info: { title: 'App', version: '1.0.0' } }));
+  return buildOpenApi(app.routes(), {
+    info: { title: 'App', version: '1.0.0' },
+    include: (route) => route.path !== '/openapi.json',
+    toJsonSchema: () => ({ type: 'string' }),
+  });
 }

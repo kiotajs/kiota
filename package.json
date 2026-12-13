@@ -28,6 +28,7 @@
     "@eslint/js": "^10.0.1",
     "@kiotajs/core": "workspace:*",
     "@kiotajs/express": "workspace:*",
+    "@kiotajs/openapi": "workspace:*",
     "@kiotajs/testing": "workspace:*",
     "@types/cors": "^2.8.19",
     "@types/express": "^5.0.6",
