@@ -1,5 +1,21 @@
 # @kiotajs/core
 
+## 0.4.0
+
+### Minor Changes
+
+- [#22](https://github.com/kiotajs/kiota/pull/22) [`53813a0`](https://github.com/kiotajs/kiota/commit/53813a01357fe5bd77dad82a104cf0b95ff91967) Thanks [@augusito](https://github.com/augusito)! - With `validateResponses: 'throw'`, a mismatch is now answered with a `500` whose Problem Details name it (`detail`, `route`, and each issue under `errors`), so a failing test shows why, and it is logged. Like an `HttpError`, it goes only to an exception handler for `ResponseValidationError`, not to a catch-all such as `exception(Error, 500)`. It used to go to the engine.
+
+- [#22](https://github.com/kiotajs/kiota/pull/22) [`53813a0`](https://github.com/kiotajs/kiota/commit/53813a01357fe5bd77dad82a104cf0b95ff91967) Thanks [@augusito](https://github.com/augusito)! - A module sees the app's engine with its own type: `Application`, `ApplicationSetup` and `Module` take the engine as a third type parameter, and `ExpressModule`'s `app.engine` is the `ExpressEngine`, so a module can add Express middleware with `app.engine.app.use(...)` instead of being handed the engine.
+
+  This is a type-only breaking change: an `ExpressModule` now installs only on an app typed with the `ExpressEngine`, as `new Application(new ExpressEngine())` is. Code that types the app as `Application<Request, Response>` needs `Application<Request, Response, ExpressEngine>` to install one.
+
+- [#22](https://github.com/kiotajs/kiota/pull/22) [`53813a0`](https://github.com/kiotajs/kiota/commit/53813a01357fe5bd77dad82a104cf0b95ff91967) Thanks [@augusito](https://github.com/augusito)! - Handlers are type-checked against their route's `responses`: a plain value against the `200` schema and `reply(status, body)` against its status's schema, as JSON sends them (a `Date` as its ISO string). A handler that doesn't fit fails to compile; one typed to return `unknown` opts out. `reply` now returns `Reply<Status, Body>`. This is a type-only breaking change for routes whose handlers send what their `responses` don't document.
+
+### Patch Changes
+
+- [#24](https://github.com/kiotajs/kiota/pull/24) [`91e24c9`](https://github.com/kiotajs/kiota/commit/91e24c90abcb2760a9361fcd6e5c1c246ee3b96a) Thanks [@augusito](https://github.com/augusito)! - The compile-time check of handler returns no longer rejects bodies that fit: properties typed `any` or `unknown` stay required, tuples stay tuples, a handler typed to return only `object` is left unchecked, `toJSON(key)` methods are applied, and `undefined` items in an array count as `null`. With a status that may be one of several, as in `reply(found ? 200 : 404, ...)`, each body need only fit one of them. With `validateResponses: 'throw'`, a mismatch in what an exception handler returns is now logged and reported in `onResponse`'s `info.error`.
+
 ## 0.3.0
 
 ### Minor Changes
