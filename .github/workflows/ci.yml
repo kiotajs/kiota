@@ -54,6 +54,9 @@ jobs:
           cache: true
       - run: pnpm install --frozen-lockfile
       - run: pnpm test
+      # Vitest compiles what it runs, which hides syntax this Node.js lacks
+      # (such as `await using` on 22): run the docs examples on it as they are.
+      - run: pnpm run test:node
 
   # The tests on Bun, so the packages keep working there. `--bun` runs Vitest
   # and its workers on Bun instead of Node.

@@ -46,19 +46,23 @@ const mail: Module = (app) => {
 };
 
 const engine = new TestEngine();
-await using app = new Application(engine, {
+const app = new Application(engine, {
   config: { SMTP_URL: 'smtp://mail.test' },
 }).install(mail);
-await app.start();
-console.log((await engine.get('/sender')).body); // noreply@example.com
+try {
+  await app.start();
+  console.log((await engine.get('/sender')).body); // noreply@example.com
 
-const broken = new Application(new TestEngine(), {
-  config: { SMTP_URL: 'not a url' },
-}).install(mail);
-const error = await broken.start().catch((e: unknown) => e);
-console.log(error instanceof ConfigError, (error as Error).message);
-// true The configuration is invalid:
-//   SMTP_URL: Invalid URL (Token(MailSettings))
+  const broken = new Application(new TestEngine(), {
+    config: { SMTP_URL: 'not a url' },
+  }).install(mail);
+  const error = await broken.start().catch((e: unknown) => e);
+  console.log(error instanceof ConfigError, (error as Error).message);
+  // true The configuration is invalid:
+  //   SMTP_URL: Invalid URL (Token(MailSettings))
+} finally {
+  await app.stop();
+}
 ```
 
 The settings are frozen: their plain objects and arrays, all the way down, are copies that can't be changed, so one
@@ -100,15 +104,19 @@ const mail: Module = (app) => {
 // In an app, such as JSON.parse(await readFile('settings.json', 'utf8')).
 const fileSettings = { mail: { host: 'localhost', port: 1025 } };
 
-await using app = new Application(new TestEngine(), {
+const app = new Application(new TestEngine(), {
   config: [
     fileSettings,
     // Environment variables override the file where they are set.
     { mail: { host: process.env.MAIL_HOST, port: process.env.MAIL_PORT } },
   ],
 }).install(mail);
-await app.start();
-console.log(app.container.get(MailSettings)); // { host: 'localhost', port: 1025 }
+try {
+  await app.start();
+  console.log(app.container.get(MailSettings)); // { host: 'localhost', port: 1025 }
+} finally {
+  await app.stop();
+}
 ```
 
 `readConfig(schema, { from, section })` reads the same way, and `mergeConfig(sources)` returns the merged source. A
