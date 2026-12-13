@@ -21,7 +21,9 @@ export interface OpenApiModuleOptions extends OpenApiOptions {
  * A module that describes the app in an OpenAPI 3.1 document and serves it:
  * `app.install(openapi({ info: { title: 'Store API', version: '1.0.0' } }))`.
  * The document is built once, as the app starts, from every route then
- * added (`app.routes()`), so install it anywhere. Problems, such as a
+ * added (`app.routes()`), so routes added after it are described too.
+ * Install it before a catch-all route (such as `/*path`), which would
+ * otherwise hide the document's own route. Problems, such as a
  * schema that can't be converted, are logged as warnings with `app.log`
  * unless `onWarning` is given. Install it once per document, with
  * `include` and a `path` each, to serve several.

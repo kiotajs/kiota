@@ -390,4 +390,184 @@ describe('buildOpenApi', () => {
     ]);
     expect(Object.keys(document.paths)).toEqual(['/c', '/d']);
   });
+
+  it('makes a schema that refers to itself a component', async () => {
+    interface Category {
+      name: string;
+      children: Category[];
+    }
+    const Category: z.ZodType<Category> = z.object({
+      name: z.string(),
+      get children() {
+        return z.array(Category);
+      },
+    });
+    const { document, warnings } = build((app) =>
+      app.get('/categories', () => [], { responses: { 200: Category } }),
+    );
+
+    expect(warnings).toEqual([]);
+    expect(document.paths['/categories']).toMatchObject({
+      get: {
+        responses: {
+          200: {
+            content: {
+              'application/json': {
+                schema: {
+                  $ref: '#/components/schemas/GetCategoriesResponse200',
+                },
+              },
+            },
+          },
+        },
+      },
+    });
+    expect(
+      document.components?.schemas?.GetCategoriesResponse200,
+    ).toMatchObject({
+      properties: {
+        children: {
+          items: { $ref: '#/components/schemas/GetCategoriesResponse200' },
+        },
+      },
+    });
+    expect(JSON.stringify(document)).not.toContain('"$ref":"#"');
+    await assertValid(document);
+  });
+
+  it('points a shared wrapper at the input or output form of what it holds', async () => {
+    const Price = z
+      .object({ amount: z.number(), currency: z.string().default('EUR') })
+      .meta({ id: 'Price' });
+    const Prices = z.array(Price).meta({ id: 'Prices' });
+    const { document } = build((app) =>
+      app
+        .get('/prices', () => [], { responses: { 200: Prices } })
+        .put('/prices', () => [], { body: Prices }),
+    );
+
+    const schemas = document.components?.schemas ?? {};
+    expect(schemas.Prices).toEqual({
+      type: 'array',
+      items: { $ref: '#/components/schemas/Price' },
+    });
+    expect(schemas.PricesInput).toEqual({
+      type: 'array',
+      items: { $ref: '#/components/schemas/PriceInput' },
+    });
+    expect(schemas.Price).toMatchObject({ required: ['amount', 'currency'] });
+    expect(schemas.PriceInput).toMatchObject({ required: ['amount'] });
+    expect(document.paths['/prices']).toMatchObject({
+      put: {
+        requestBody: {
+          content: {
+            'application/json': {
+              schema: { $ref: '#/components/schemas/PricesInput' },
+            },
+          },
+        },
+      },
+    });
+    await assertValid(document);
+  });
+
+  it('makes valid component names of any id, and never reuses a taken one', async () => {
+    const odd = z.object({ a: z.string() }).meta({ id: '100%Off item' });
+    const many = Array.from({ length: 25 }, (_, n) =>
+      z.object({ [`field${String(n)}`]: z.string() }).meta({ id: 'Same' }),
+    );
+    const { document, warnings } = build((app) => {
+      app.get('/odd', () => 'x', { responses: { 200: odd } });
+      for (const [n, schema] of many.entries()) {
+        app.get(`/many/${String(n)}`, () => 'x', {
+          responses: { 200: schema },
+        });
+      }
+    });
+
+    expect(warnings).toEqual([]);
+    const schemas = document.components?.schemas ?? {};
+    expect(schemas['100_Off_item']).toMatchObject({ properties: { a: {} } });
+    expect(
+      Object.keys(schemas).filter((name) => name.startsWith('Same')),
+    ).toHaveLength(25);
+    expect(schemas.Same25).toMatchObject({ properties: { field24: {} } });
+    expect(document.paths['/many/24']).toMatchObject({
+      get: {
+        responses: {
+          200: {
+            content: {
+              'application/json': {
+                schema: { $ref: '#/components/schemas/Same25' },
+              },
+            },
+          },
+        },
+      },
+    });
+    await assertValid(document);
+  });
+
+  it('numbers an operationId from extensions.openapi like the route option', async () => {
+    const { document, warnings } = build((app) =>
+      app
+        .get('/users{/:id}', () => 'x', {
+          extensions: { openapi: { operationId: 'getUsers' } },
+        })
+        .get('/people', () => 'x', {
+          extensions: { openapi: { operationId: 'getUsers' } },
+        }),
+    );
+
+    expect(document.paths['/users/{id}']).toMatchObject({
+      get: { operationId: 'getUsers' },
+    });
+    expect(document.paths['/users']).toMatchObject({
+      get: { operationId: 'getUsers2' },
+    });
+    expect(document.paths['/people']?.get).not.toHaveProperty('operationId');
+    expect(warnings).toEqual([
+      'GET /people: the operationId getUsers is used twice; left out here.',
+    ]);
+    await assertValid(document);
+  });
+
+  it('merges paths from the extra document', async () => {
+    const legacy = { get: { responses: { 200: { description: 'Legacy' } } } };
+    const { document } = build((app) => app.get('/items', () => []), {
+      document: {
+        paths: {
+          '/legacy': legacy,
+          '/items': { post: { responses: { 201: { description: 'Made' } } } },
+        },
+      },
+    });
+
+    expect(document.paths['/legacy']).toEqual(legacy);
+    expect(Object.keys(document.paths['/items'] ?? {})).toEqual([
+      'get',
+      'post',
+    ]);
+    await assertValid(document);
+  });
+
+  it('marks the body required unless the schema accepts none', () => {
+    const Note = z.object({ text: z.string() });
+    const { document } = build((app) =>
+      app
+        .post('/required', () => 'x', { body: Note })
+        .post('/optional', () => 'x', { body: Note.optional() }),
+    );
+
+    expect(document.paths['/required']).toMatchObject({
+      post: { requestBody: { required: true } },
+    });
+    expect(document.paths['/optional']?.post).toMatchObject({
+      requestBody: { content: {} },
+    });
+    expect(
+      (document.paths['/optional']?.post as { requestBody: object })
+        .requestBody,
+    ).not.toHaveProperty('required');
+  });
 });

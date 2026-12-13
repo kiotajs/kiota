@@ -11,8 +11,9 @@ npm install @kiotajs/openapi
 
 ## Serve the document
 
-`openapi(options)` is a module. It builds the document once, as the app starts, from every route added by then, so it
-can be installed anywhere, and serves it as JSON at `/openapi.json` (`options.path`; `false` serves nothing).
+`openapi(options)` is a module. It builds the document once, as the app starts, from every route added by then, so the
+routes added after it are described too, and serves it as JSON at `/openapi.json` (`options.path`; `false` serves
+nothing). Install it before a catch-all route, such as `/*path` for a single-page app, which would hide that route.
 
 ```ts
 import { z } from 'zod';
@@ -70,7 +71,8 @@ For each route, unless it is `hidden`:
   (`/users/{id}` and `/users`); an `operationId` gets a number from the second on.
 - **Parameters**: every path parameter, typed by the `params` schema when the route declares one (a string otherwise),
   and one query parameter for each property of the `query` schema, required when the schema requires it.
-- **The request body**, from the `body` schema, as `application/json`.
+- **The request body**, from the `body` schema, as `application/json`, required unless the schema accepts no body
+  (such as Zod's `.optional()`).
 - **Responses**, from `responses`: a schema, or `{ description, schema, contentType, headers }`. The description
   defaults to the status text, such as `Not Found`. An error status (`4xx`, `5xx`) without a schema is documented as
   Problem Details (`application/problem+json`), as `HttpError` sends it. A route that declares input also gets the
@@ -83,7 +85,8 @@ Schemas are converted with [Standard JSON Schema](https://standardschema.dev) (`
 Zod 4 implements: input schemas as what they accept, response schemas as what they produce. A schema with an id (Zod's
 `.meta({ id: 'Product' })`), and every schema it uses that has one, is put in `components.schemas` once and referenced
 from each route. Two different schemas with the same id are kept apart, the second as `Product2` (or `ProductInput`,
-when the input form differs).
+when the input form differs). An id that isn't a valid component name has its other characters replaced with `_`, and
+a schema that refers to itself without an id becomes a component named after its route, such as `PostCategoriesBody`.
 
 ## Problems
 
@@ -128,8 +131,8 @@ const app = new Application(new ExpressEngine())
   );
 ```
 
-`document` is merged over what is generated: top-level fields such as `security` and `tags`, and `components`, merged
-with the generated schemas.
+`document` is merged over what is generated: top-level fields such as `security` and `tags`; `paths`, path by path and
+operation by operation, such as for routes served outside kiota; and `components`, merged with the generated schemas.
 
 ## Show the document in a browser
 

@@ -157,12 +157,11 @@ export function buildOpenApi(
         continue;
       }
       const operation = builder.build(variant);
-      if (route.operationId !== undefined) {
+      const operationId = builder.operationId;
+      if (operationId !== undefined) {
         // Each expanded path is an operation of its own, with its own id.
         const id =
-          index === 0
-            ? route.operationId
-            : `${route.operationId}${String(index + 1)}`;
+          index === 0 ? operationId : `${operationId}${String(index + 1)}`;
         if (operationIds.has(id)) {
           warn(`${where}: the operationId ${id} is used twice; left out here.`);
         } else {
@@ -191,7 +190,7 @@ export function buildOpenApi(
     info: options.info,
     ...(options.servers === undefined ? {} : { servers: options.servers }),
     ...extra,
-    paths,
+    paths: mergePaths(paths, isObject(extra.paths) ? extra.paths : {}),
     ...(Object.keys(components).length > 0 ? { components } : {}),
   };
 }
@@ -204,6 +203,7 @@ class OperationBuilder {
   readonly #where: string;
   readonly #warn: (message: string) => void;
   #params: Record<string, JsonSchema> | undefined;
+  #operationId: string | undefined;
   #common: Record<string, unknown> | undefined;
 
   constructor(
@@ -218,6 +218,15 @@ class OperationBuilder {
     this.#used = used;
     this.#where = where;
     this.#warn = warn;
+  }
+
+  /**
+   * The route's `operationId`, from its options or from
+   * `extensions.openapi`, for the caller to number for each path.
+   */
+  get operationId(): string | undefined {
+    this.#common ??= this.#commonParts();
+    return this.#operationId ?? this.#route.operationId;
   }
 
   /** The operation for `path`. */
@@ -259,7 +268,7 @@ class OperationBuilder {
       operation.query = this.#queryParams(route.query);
     if (route.body !== undefined) {
       operation.requestBody = {
-        required: true,
+        ...(acceptsNothing(route.body) ? {} : { required: true }),
         content: {
           [JSON_TYPE]: {
             schema: this.#registry.toJson(
@@ -278,6 +287,11 @@ class OperationBuilder {
     }
     const merged = route.extensions?.openapi;
     if (isObject(merged)) Object.assign(operation, merged);
+    // Numbered and checked for each expanded path, like the route's own.
+    if (typeof operation.operationId === 'string') {
+      this.#operationId = operation.operationId;
+    }
+    delete operation.operationId;
     return operation;
   }
 
@@ -412,6 +426,40 @@ class OperationBuilder {
     this.#warn(
       `${this.#where}: the ${part} schema is not an object with properties, so its parameters are not described.`,
     );
+  }
+}
+
+/**
+ * The generated `paths` with `extra`'s merged over them, path by path and
+ * operation by operation.
+ */
+function mergePaths(
+  paths: Record<string, Record<string, unknown>>,
+  extra: Record<string, unknown>,
+): Record<string, Record<string, unknown>> {
+  const merged = { ...paths };
+  for (const [path, item] of Object.entries(extra)) {
+    if (isObject(item)) merged[path] = { ...merged[path], ...item };
+  }
+  return merged;
+}
+
+/**
+ * Whether `schema` accepts a request with no body, as far as can be told
+ * without side effects: a Standard Schema that accepts `undefined` at once.
+ * A function schema, or one that checks asynchronously, counts as not.
+ */
+function acceptsNothing(schema: Schema<unknown>): boolean {
+  if (!('~standard' in schema)) return false;
+  try {
+    const result = schema['~standard'].validate(undefined);
+    if (result instanceof Promise) {
+      result.catch(() => undefined);
+      return false;
+    }
+    return result.issues === undefined;
+  } catch {
+    return false;
   }
 }
 
