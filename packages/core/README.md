@@ -34,9 +34,13 @@ const container = new Container()
   .class(Database)
   .class(RequestContext, { lifetime: 'scoped' });
 
-await using scope = container.createScope();
-console.log(scope.get(RequestContext) === scope.get(RequestContext)); // true: one per scope
-console.log(scope.get(Database) === container.get(Database)); // true: one per container
+const scope = container.createScope();
+try {
+  console.log(scope.get(RequestContext) === scope.get(RequestContext)); // true: one per scope
+  console.log(scope.get(Database) === container.get(Database)); // true: one per container
+} finally {
+  await scope.dispose();
+}
 ```
 
 To serve HTTP, see the example in the [`@kiotajs/express`](https://www.npmjs.com/package/@kiotajs/express) README.

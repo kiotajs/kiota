@@ -21,6 +21,7 @@ pnpm run check
 | `pnpm run format:check`   | Check formatting without writing                                                  |
 | `pnpm test`               | Run every package's tests once with Vitest                                        |
 | `pnpm run test:watch`     | Run tests in watch mode                                                           |
+| `pnpm run test:node`      | Build, then run the docs examples on plain Node.js, without Vitest                |
 | `pnpm run check:packages` | Build, then check each package as it would be published (publint and attw)        |
 | `pnpm run check`          | Everything above, as CI runs it                                                   |
 | `pnpm changeset`          | Describe your change for the changelog (see [`.changeset`](.changeset/README.md)) |
@@ -30,7 +31,9 @@ build. Only `check:packages` and publishing use `dist/`.
 
 Every pull request that changes a published package adds a changeset: see [`.changeset`](.changeset/README.md).
 Examples in `docs/` and the README are type-checked, and run unless marked `no-run`, by `test/docs.test.ts`, so update
-them with the code they show.
+them with the code they show. `test/docs-node.mjs` (`pnpm run test:node`) runs them again on plain Node.js, since
+Vitest compiles what it runs: an example must run on Node.js 22 as it is, so it disposes in a `finally` rather than
+with `await using`.
 
 ## Layout
 
@@ -66,10 +69,11 @@ them with the code they show.
   conversion (`paths.ts`) and JSON Schema conversion and components (`schemas.ts`); its tests check each document with
   an OpenAPI 3.1 validator
 - `docs/`: the documentation, one page per topic, with the container's pages in `docs/di/`; `test/docs.test.ts`
-  type-checks and runs every example in it and in the README
+  type-checks and runs every example in it and in the README, and `test/docs-node.mjs` runs them on plain Node.js
+  (both find them with `test/docs-examples.mjs`)
 - `.changeset/`: pending changelog entries, for [Changesets](https://github.com/changesets/changesets)
 - `.github/workflows/ci.yml` runs on every pull request and push to `main`: typecheck, lint, format and package checks
-  once, and the tests on Node 22.13, 24 and 26, on Bun (`bun --bun run test` locally) and on Deno
+  once, the tests and the docs examples on plain Node (`test:node`) on Node 22.13, 24 and 26, on Bun (`bun --bun run test` locally) and on Deno
   (`deno run -A ./node_modules/vitest/vitest.mjs run`); `release.yml` keeps a "Version packages" pull request open on
   `main` and publishes to npm when it is merged
 - `renovate.json`: dependency updates with [Renovate](https://docs.renovatebot.com), weekly, holding back the versions

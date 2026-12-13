@@ -51,6 +51,47 @@ describe('testClient', () => {
 });
 
 describe('testClient options and responses', () => {
+  it('derives a client with more default headers, sharing the app', async () => {
+    let stops = 0;
+    const app = new Application(new ExpressEngine())
+      .onStop(() => {
+        stops += 1;
+      })
+      .get('/whoami', ({ headers }) => ({
+        authorization: headers.get('authorization'),
+        tenant: headers.get('x-tenant'),
+      }));
+    const anonymous = await testClient(app, { headers: { 'x-tenant': 'one' } });
+    const admin = anonymous.with({
+      headers: { authorization: 'Bearer staff' },
+    });
+    const other = admin.with({ headers: [['X-Tenant', 'two']] });
+
+    expect(admin.url).toBe(anonymous.url);
+    expect(await (await anonymous.get('/whoami')).json()).toEqual({
+      authorization: null,
+      tenant: 'one',
+    });
+    expect(await (await admin.get('/whoami')).json()).toEqual({
+      authorization: 'Bearer staff',
+      tenant: 'one',
+    });
+    expect(await (await other.get('/whoami')).json()).toEqual({
+      authorization: 'Bearer staff',
+      tenant: 'two',
+    });
+    const own = await admin.get('/whoami', {
+      headers: { authorization: 'Bearer own' },
+    });
+    expect(await own.json()).toMatchObject({ authorization: 'Bearer own' });
+
+    await admin.close();
+    expect(stops).toBe(1);
+    await expect(anonymous.get('/whoami')).rejects.toThrow();
+    await anonymous.close();
+    expect(stops).toBe(1);
+  });
+
   it('sends default headers with every request, a request’s own winning', async () => {
     const app = new Application(new ExpressEngine()).get(
       '/whoami',

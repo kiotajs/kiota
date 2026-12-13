@@ -56,11 +56,14 @@ const users: ExpressModule = (app) => {
   app.get('/users/:id', service(UserHandler));
 };
 
-await using client = await testClient(
+const client = await testClient(
   new Application(new ExpressEngine()).install(users),
 );
-
-console.log(await (await client.get('/users/7')).json()); // { id: '7', name: 'Ada' }
+try {
+  console.log(await (await client.get('/users/7')).json()); // { id: '7', name: 'Ada' }
+} finally {
+  await client.close();
+}
 ```
 
 `RequestHandler` and `Call` with the default `unknown` request and response suit a handler meant for any engine, as this
@@ -188,15 +191,19 @@ const orders: ExpressModule = (app) => {
 };
 
 const app = new Application(new ExpressEngine()).install(orders);
-await using client = await testClient(app);
-const { log } = app.container.get(Database);
+const client = await testClient(app);
+try {
+  const { log } = app.container.get(Database);
 
-await client.post('/orders/7');
-console.log(log); // [ 'begin', 'insert order 7', 'commit' ]
-await client.get('/orders/report');
-console.log(log.length); // 3: no transaction for a cached report
-await client.get('/orders/report?refresh');
-console.log(log.slice(3)); // [ 'begin', 'insert report', 'commit' ]
+  await client.post('/orders/7');
+  console.log(log); // [ 'begin', 'insert order 7', 'commit' ]
+  await client.get('/orders/report');
+  console.log(log.length); // 3: no transaction for a cached report
+  await client.get('/orders/report?refresh');
+  console.log(log.slice(3)); // [ 'begin', 'insert report', 'commit' ]
+} finally {
+  await client.close();
+}
 ```
 
 ## What `start` checks

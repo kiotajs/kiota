@@ -39,6 +39,12 @@ export interface OpenApiOptions {
    */
   readonly include?: (route: RouteInfo) => boolean;
   /**
+   * Describe only the routes under this path prefix, such as `/admin`:
+   * `/admin` itself and the paths that start with `/admin/`, but not
+   * `/administrators`. With `include` too, a route must pass both.
+   */
+  readonly prefix?: string;
+  /**
    * Converts schemas that don't implement Standard JSON Schema (function
    * schemas, or libraries without it) to JSON Schema. Zod 4 implements it.
    */
@@ -108,6 +114,13 @@ const VALIDATION_PROBLEM: JsonSchema = {
 const PROBLEM = 'application/problem+json';
 const JSON_TYPE = 'application/json';
 
+/** Whether a route's path is `prefix` or under it, by whole segments. */
+function underPrefix(prefix: string | undefined): (path: string) => boolean {
+  const trimmed = prefix?.replace(/\/+$/, '') ?? '';
+  if (trimmed === '') return () => true;
+  return (path) => path === trimmed || path.startsWith(`${trimmed}/`);
+}
+
 /**
  * An OpenAPI 3.1 document for `routes`, such as `app.routes()`: a path for
  * each route (Express syntax converted, optional parts expanded), its
@@ -127,9 +140,11 @@ export function buildOpenApi(
   const paths: Record<string, Record<string, unknown>> = {};
   const used = { problem: false, validation: false };
   const operationIds = new Set<string>();
+  const under = underPrefix(options.prefix);
 
   for (const route of routes) {
     if (route.hidden === true) continue;
+    if (!under(route.path)) continue;
     if (options.include !== undefined && !options.include(route)) continue;
     const where = `${route.method} ${route.path}`;
     if (!METHODS.has(route.method)) {
