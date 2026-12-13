@@ -1,5 +1,16 @@
 # @kiotajs/express
 
+## 0.6.0
+
+### Minor Changes
+
+- [#27](https://github.com/kiotajs/kiota/pull/27) [`5cb041a`](https://github.com/kiotajs/kiota/commit/5cb041a07e4ccec9d9aeb739702b80e513c8e3f8) Thanks [@augusito](https://github.com/augusito)! - The Express app `ExpressEngine` creates when given none no longer sends `X-Powered-By`. This changes a default: to send it again, pass your own app (`new ExpressEngine({ app: express().use(express.json()) })`), which is used as it is, or call `engine.app.enable('x-powered-by')`.
+
+### Patch Changes
+
+- Updated dependencies [[`950884f`](https://github.com/kiotajs/kiota/commit/950884f184fcd9ae8d2870f4aebd7bd4ca40f7a4), [`68f4787`](https://github.com/kiotajs/kiota/commit/68f47872cc1255a7414393a74851288ff6374c23)]:
+  - @kiotajs/core@0.6.0
+
 ## 0.5.0
 
 ### Patch Changes
