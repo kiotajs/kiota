@@ -156,3 +156,92 @@ describe('Disposing open scopes with the container', () => {
     expect(resource.disposed).toBe(true);
   });
 });
+
+describe('withScope', () => {
+  const RequestId = new Token<string>('RequestId');
+
+  it('runs the work in a new scope and disposes it after', async () => {
+    const order: string[] = [];
+    const container = new Container().factory('r', () => new Resource(order), {
+      lifetime: 'scoped',
+    });
+    let seen: Resource | undefined;
+    const result = await container.withScope(async (scope) => {
+      seen = scope.get<Resource>('r');
+      await Promise.resolve();
+      order.push('work');
+      return 42;
+    });
+    expect(result).toBe(42);
+    expect(order).toEqual(['work', 'resource']);
+    expect(seen?.disposed).toBe(true);
+  });
+
+  it('gives the work scope values', async () => {
+    const container = new Container().factory(
+      'greeting',
+      (r) => `hello ${r.get(RequestId)}`,
+      { lifetime: 'scoped' },
+    );
+    const greeting = await container.withScope((scope) =>
+      scope.value(RequestId, 'ada').get<string>('greeting'),
+    );
+    expect(greeting).toBe('hello ada');
+  });
+
+  it('disposes the scope when the work throws, and rethrows', async () => {
+    const container = new Container().factory('r', () => new Resource(), {
+      lifetime: 'scoped',
+    });
+    let seen: Resource | undefined;
+    const failure = new Error('work failed');
+    await expect(
+      container.withScope((scope) => {
+        seen = scope.get<Resource>('r');
+        throw failure;
+      }),
+    ).rejects.toBe(failure);
+    expect(seen?.disposed).toBe(true);
+  });
+
+  it('rejects with the disposal error when only disposal fails', async () => {
+    const broken = new Error('close failed');
+    const container = new Container().factory('r', () => ({}), {
+      lifetime: 'scoped',
+      dispose: () => {
+        throw broken;
+      },
+    });
+    await expect(container.withScope((scope) => scope.get('r'))).rejects.toBe(
+      broken,
+    );
+  });
+
+  it('rejects with both errors when the work and disposal fail', async () => {
+    const broken = new Error('close failed');
+    const failure = new Error('work failed');
+    const container = new Container().factory('r', () => ({}), {
+      lifetime: 'scoped',
+      dispose: () => {
+        throw broken;
+      },
+    });
+    const error: unknown = await container
+      .withScope((scope) => {
+        scope.get('r');
+        throw failure;
+      })
+      .catch((e: unknown) => e);
+    expect(error).toBeInstanceOf(AggregateError);
+    expect((error as AggregateError).errors).toEqual([failure, broken]);
+    expect((error as AggregateError).cause).toBe(broken);
+  });
+
+  it('refuses to start once the container is disposed', async () => {
+    const container = new Container();
+    await container.dispose();
+    const work = vi.fn();
+    await expect(container.withScope(work)).rejects.toThrow(DisposedError);
+    expect(work).not.toHaveBeenCalled();
+  });
+});
