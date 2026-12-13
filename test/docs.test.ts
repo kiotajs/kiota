@@ -1,68 +1,31 @@
-import {
-  mkdirSync,
-  readdirSync,
-  readFileSync,
-  rmSync,
-  writeFileSync,
-} from 'node:fs';
+import { mkdirSync, rmSync, writeFileSync } from 'node:fs';
 import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import ts from 'typescript';
 import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
+import { docFiles, extractExamples } from './docs-examples.mjs';
 
 /**
  * Keeps the examples in docs/ true to the code: every ```ts block is
  * type-checked, and every one not marked `no-run` is run. A block marked
- * `no-check` is skipped (it needs files that don't exist here).
+ * `no-check` is skipped (it needs files that don't exist here). Vitest
+ * compiles what it runs, so `docs-node.mjs` also runs them on plain Node.js.
  */
 
 const root = resolve(dirname(fileURLToPath(import.meta.url)), '..');
-const docs = [
-  'README.md',
-  'packages/core/README.md',
-  'packages/express/README.md',
-  'packages/openapi/README.md',
-  ...readdirSync(join(root, 'docs'), { recursive: true, encoding: 'utf8' })
-    .map((file) => `docs/${file.replaceAll('\\', '/')}`)
-    .filter((file) => file.endsWith('.md'))
-    .sort(),
-];
 const outDir = join(root, 'test', '.docs');
-
-interface Example {
-  readonly name: string;
-  readonly file: string;
-  readonly run: boolean;
-}
-
-function extract(doc: string): Example[] {
-  const text = readFileSync(join(root, doc), 'utf8');
-  const fence = /^( *)```ts([^\n]*)\n([\s\S]*?)^\1```$/gm;
-  const examples: Example[] = [];
-  for (const match of text.matchAll(fence)) {
-    const [, indent = '', info = '', body = ''] = match;
-    const flags = info.trim().split(/\s+/);
-    if (flags.includes('no-check')) continue;
-    const line = text.slice(0, match.index).split('\n').length;
-    // Examples import the packages by name, as an app would; the workspace
-    // links them, and the tests resolve them to their source.
-    const code = body
-      .split('\n')
-      .map((l) => l.slice(indent.length))
-      .join('\n');
-    const name = `${doc}:${String(line)}`;
-    const file = join(outDir, `${doc.replace(/\W/g, '_')}_${String(line)}.ts`);
-    examples.push({ name, file, run: !flags.includes('no-run') });
-    // `export {}` makes every block a module, so top-level await works and
-    // names don't clash between blocks.
-    writeFileSync(file, `${code}\nexport {};\n`);
-  }
-  return examples;
-}
 
 rmSync(outDir, { recursive: true, force: true });
 mkdirSync(outDir, { recursive: true });
-const examples = docs.flatMap(extract);
+// Examples import the packages by name, as an app would; the workspace
+// links them, and the tests resolve them to their source.
+const examples = docFiles(root)
+  .flatMap((doc) => extractExamples(root, doc))
+  .map((example) => {
+    const file = join(outDir, `${example.id}.ts`);
+    writeFileSync(file, example.code);
+    return { ...example, file };
+  });
 
 describe('Documentation examples', () => {
   beforeAll(() => {

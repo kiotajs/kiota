@@ -38,9 +38,20 @@ export interface TestRequestInit extends RequestInit {
   readonly json?: unknown;
 }
 
+/** Options for `TestClient.with`. */
+export interface TestClientDefaults {
+  /**
+   * Headers the derived client sends with every request, over the ones
+   * this client sends: a header named here replaces this client's, by
+   * name.
+   */
+  readonly headers?: ConstructorParameters<typeof Headers>[0];
+}
+
 /**
  * Sends requests to a started application, through its real engine. Stop
- * the app with `close()`, or with `await using`.
+ * the app with `close()` (in a `finally`), or with `await using` where the
+ * runtime has it.
  */
 export interface TestClient extends AsyncDisposable {
   /** The app's base URL, such as `http://127.0.0.1:53124`. */
@@ -57,6 +68,13 @@ export interface TestClient extends AsyncDisposable {
   patch(path: string, init?: TestRequestInit): Promise<TestClientResponse>;
   /** Send a `DELETE` request, as `request(path, { ...init, method: 'DELETE' })`. */
   delete(path: string, init?: TestRequestInit): Promise<TestClientResponse>;
+  /**
+   * A client for the same app with more default headers, such as an
+   * admin's token beside an anonymous client:
+   * `const admin = client.with({ headers: { authorization: 'Bearer staff' } })`.
+   * It shares the app, so closing either one stops it.
+   */
+  with(defaults: TestClientDefaults): TestClient;
   /** Stop the application. */
   close(): Promise<void>;
 }
@@ -67,8 +85,12 @@ export interface TestClient extends AsyncDisposable {
  * tests cover all of it.
  *
  * @example
- * await using client = await testClient(new Application(new ExpressEngine()).install(users));
- * const response = await client.get('/users/7');
+ * const client = await testClient(new Application(new ExpressEngine()).install(users));
+ * try {
+ *   const response = await client.get('/users/7');
+ * } finally {
+ *   await client.close();
+ * }
  */
 export async function testClient(
   app: Startable,
@@ -77,15 +99,20 @@ export async function testClient(
   const host = options.host ?? '127.0.0.1';
   const { port } = await app.start({ host, port: 0 });
   const url = addressUrl({ host, port });
-  const defaults = new Headers(options.headers);
+  const close = (): Promise<void> => app.stop();
+  return client(url, new Headers(options.headers), close);
+}
+
+function client(
+  url: string,
+  defaults: Headers,
+  close: () => Promise<void>,
+): TestClient {
   const request = (
     path: string,
     { json, ...init }: TestRequestInit = {},
   ): Promise<TestClientResponse> => {
-    const headers = new Headers(defaults);
-    new Headers(init.headers).forEach((value, name) => {
-      headers.set(name, value);
-    });
+    const headers = withHeaders(defaults, init.headers);
     if (json !== undefined) headers.set('content-type', 'application/json');
     // Only the type of `json()` differs: it is the same `fetch` response.
     return fetch(`${url}${path}`, {
@@ -98,7 +125,6 @@ export async function testClient(
     (name: string) =>
     (path: string, init: TestRequestInit = {}): Promise<TestClientResponse> =>
       request(path, { ...init, method: name });
-  const close = (): Promise<void> => app.stop();
   return {
     url,
     request,
@@ -107,7 +133,20 @@ export async function testClient(
     put: method('PUT'),
     patch: method('PATCH'),
     delete: method('DELETE'),
+    with: ({ headers }) => client(url, withHeaders(defaults, headers), close),
     close,
     [Symbol.asyncDispose]: close,
   };
+}
+
+/** `base`, with each of `more` replacing the header of its name. */
+function withHeaders(
+  base: Headers,
+  more: ConstructorParameters<typeof Headers>[0],
+): Headers {
+  const headers = new Headers(base);
+  new Headers(more).forEach((value, name) => {
+    headers.set(name, value);
+  });
+  return headers;
 }

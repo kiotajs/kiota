@@ -22,14 +22,17 @@ const app = new Application(new ExpressEngine()).post('/users', () => {
   });
 });
 
-await using client = await testClient(app);
+const client = await testClient(app);
+try {
+  const invalid = await client.post('/users');
+  console.log(invalid.status, await invalid.json());
+  // 422 { errors: [...], type: 'about:blank', title: 'Unprocessable Entity', status: 422, detail: 'Name is required' }
 
-const invalid = await client.post('/users');
-console.log(invalid.status, await invalid.json());
-// 422 { errors: [...], type: 'about:blank', title: 'Unprocessable Entity', status: 422, detail: 'Name is required' }
-
-console.log(await (await client.get('/nowhere')).json());
-// { type: 'about:blank', title: 'Not Found', status: 404 }
+  console.log(await (await client.get('/nowhere')).json());
+  // { type: 'about:blank', title: 'Not Found', status: 404 }
+} finally {
+  await client.close();
+}
 ```
 
 ```ts
@@ -95,12 +98,15 @@ const app = new Application(new ExpressEngine())
     throw new ConflictError('That name is taken');
   });
 
-await using client = await testClient(app);
-
-console.log(await (await client.get('/users/7')).json());
-// { type: 'about:blank', title: 'Not Found', status: 404, detail: 'No user 7' }
-console.log(await (await client.post('/users')).json());
-// { error: 'That name is taken', path: '/users' }
+const client = await testClient(app);
+try {
+  console.log(await (await client.get('/users/7')).json());
+  // { type: 'about:blank', title: 'Not Found', status: 404, detail: 'No user 7' }
+  console.log(await (await client.post('/users')).json());
+  // { error: 'That name is taken', path: '/users' }
+} finally {
+  await client.close();
+}
 ```
 
 Exception handlers run outside every interceptor, so interceptors see the original error. Registering one for
@@ -121,13 +127,16 @@ const app = new Application(new ExpressEngine())
     throw new HttpError(418);
   });
 
-await using client = await testClient(app);
-
-const missing = await client.get('/nowhere');
-console.log(missing.status, await missing.json()); // 404 { message: 'Nothing here' }
-const teapot = await client.get('/teapot');
-console.log(teapot.status, await teapot.json());
-// 418 { type: 'about:blank', title: "I'm a Teapot", status: 418 }
+const client = await testClient(app);
+try {
+  const missing = await client.get('/nowhere');
+  console.log(missing.status, await missing.json()); // 404 { message: 'Nothing here' }
+  const teapot = await client.get('/teapot');
+  console.log(teapot.status, await teapot.json());
+  // 418 { type: 'about:blank', title: "I'm a Teapot", status: 418 }
+} finally {
+  await client.close();
+}
 ```
 
 [Details](#details) lists what happens when an exception handler throws or returns nothing.

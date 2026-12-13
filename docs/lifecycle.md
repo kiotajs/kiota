@@ -18,8 +18,8 @@ down gracefully, and the hooks a module can run along the way.
    at boot, not on the first request.
 3. **`stop(options?)`** runs the stopping hooks, stops the engine, which stops accepting connections, lets requests in
    flight finish and closes keep-alive connections as their requests end, runs the stop hooks, then disposes the
-   container. It is safe to call more than once, and during `start`, which it waits for. `await using app = ...` calls
-   it too.
+   container. It is safe to call more than once, and during `start`, which it waits for. `app[Symbol.asyncDispose]()` calls
+   it too, so `await using app = ...` stops the app where the runtime has `await using` (Node.js 24 and later).
 
 ## Graceful shutdown
 

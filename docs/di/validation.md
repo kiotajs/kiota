@@ -74,8 +74,12 @@ What it does and doesn't do:
 
   await container.validate({ scopeValues: [RequestToken] }); // passes
 
-  await using scope = container.createScope().value(RequestToken, { id: 'r1' });
-  console.log(scope.get<Request>('request').id); // r1
+  const scope = container.createScope().value(RequestToken, { id: 'r1' });
+  try {
+    console.log(scope.get<Request>('request').id); // r1
+  } finally {
+    await scope.dispose();
+  }
   ```
 
 ### Checking scoped services
