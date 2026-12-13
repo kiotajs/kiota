@@ -46,7 +46,8 @@ engine](engines.md) covers `HttpEngine` and the types around it.
 | `app`  | `Express` | `express().use(express.json())` | The Express app to serve the application on. |
 
 `ExpressEngine` also has `app`, the Express app. `ExpressRequest` and `ExpressResponse` are the tokens for the current
-request and response, and `ExpressModule` is `Module<express.Request, express.Response>`.
+request and response, `ExpressModule` is `Module<express.Request, express.Response>`, and `ExpressRoutes<Prefix>` is
+`Routes<express.Request, express.Response, Prefix>`.
 
 ## `@kiotajs/openapi`
 
@@ -77,6 +78,7 @@ See [OpenAPI](openapi.md).
 | `HandlerFunction`, `InterceptorFunction`                                     | `(call) => unknown` and `(call, next) => unknown`: the two as functions.                                                                                                                                                                                                                                             |
 | `service(key)`                                                               | A handler or interceptor resolved from each request's scope under `key`.                                                                                                                                                                                                                                             |
 | `Module<Req, Res>`                                                           | `(app) => void`, where `app` is an `ApplicationSetup`: registers a feature's services, routes and interceptors.                                                                                                                                                                                                      |
+| `RoutesAt<Prefix, Req?, Res?>`                                               | `Routes<Req, Res, Prefix>`, prefix first: the argument of a function that adds a group's routes from another file.                                                                                                                                                                                                   |
 | `reply(status, body?, headers?)`                                             | A response with a status and headers, on any engine.                                                                                                                                                                                                                                                                 |
 | `responded`                                                                  | Returned by a handler that responds itself later through `call.response`: nothing is sent for it.                                                                                                                                                                                                                    |
 | `HttpError`                                                                  | `new HttpError(status, detail?, { title?, extensions?, cause?, headers? })`, answered as Problem Details.                                                                                                                                                                                                            |

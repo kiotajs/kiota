@@ -121,35 +121,33 @@ console.log(clear.status); // 403
 
 ## Split routes across files
 
-A function that adds a group's routes can live in a file of its own. Type its argument as `Routes` with the group's
-prefix, and its handlers see the prefix's parameters. A helper typed for one prefix doesn't compile under another, so it
-can't be mounted where its parameters don't exist:
+A function that adds a group's routes can live in a file of its own. Type its argument with the group's prefix, and its
+handlers see the prefix's parameters: `RoutesAt<Prefix>` from `@kiotajs/core` for a helper that works on any engine, or
+`ExpressRoutes<Prefix>` from `@kiotajs/express`, which also types `call.request` and `call.response` as Express's. Both
+are `Routes<Req, Res, Prefix>`, the full form. A helper typed for one prefix doesn't compile under another, so it can't
+be mounted where its parameters don't exist:
 
-- With the full prefix, such as `Routes<Req, Res, '/admin/shops/:shopId'>`, for a helper mounted in one place. Inside
+- With the full prefix, such as `ExpressRoutes<'/admin/shops/:shopId'>`, for a helper mounted in one place. Inside
   nested groups the full prefix includes the outer ones.
-- With a pattern, such as ``Routes<Req, Res, `${string}/:shopId`>``, for a helper that fits any prefix ending in
-  `:shopId`.
+- With a pattern, such as ``RoutesAt<`${string}/:shopId`>``, for a helper that fits any prefix ending in `:shopId`.
 
 `group.prefix` holds the full prefix at run time too, such as for log messages.
 
 ```ts
-import type { Request, Response } from 'express';
-import { Application, type Routes } from '@kiotajs/core';
-import { ExpressEngine } from '@kiotajs/express';
+import { Application, type RoutesAt } from '@kiotajs/core';
+import { ExpressEngine, type ExpressRoutes } from '@kiotajs/express';
 import { testClient } from '@kiotajs/testing';
 
-type Under<Prefix extends string> = Routes<Request, Response, Prefix>;
-
 // orders.ts: mounted in one place.
-function shopOrders(shops: Under<'/admin/shops/:shopId'>): void {
+function shopOrders(shops: ExpressRoutes<'/admin/shops/:shopId'>): void {
   shops.get('/orders/:orderId', ({ params }) => ({
     shop: params.shopId,
     order: params.orderId,
   }));
 }
 
-// settings.ts: fits any prefix that ends in :shopId.
-function shopSettings(shops: Under<`${string}/:shopId`>): void {
+// settings.ts: fits any prefix that ends in :shopId, on any engine.
+function shopSettings(shops: RoutesAt<`${string}/:shopId`>): void {
   shops.get('/settings', ({ params }) => ({ shop: params.shopId }));
 }
 

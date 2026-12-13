@@ -19,8 +19,9 @@ or an error handler.
 | ------ | --------- | ------------------------------- | -------------------------------------------- |
 | `app`  | `Express` | `express().use(express.json())` | The Express app to serve the application on. |
 
-`ExpressRequest` and `ExpressResponse` are the tokens for the current request and response, and `ExpressModule` is
-`Module<express.Request, express.Response>`.
+`ExpressRequest` and `ExpressResponse` are the tokens for the current request and response, `ExpressModule` is
+`Module<express.Request, express.Response>`, and `ExpressRoutes<Prefix>` is `Routes<express.Request, express.Response,
+Prefix>`, for a function that adds a group's routes (see [Split routes across files](routing.md#split-routes-across-files)).
 
 ## Responses
 

@@ -1,6 +1,6 @@
 import { Agent, get as httpGet } from 'node:http';
 import express from 'express';
-import { describe, expect, it, vi } from 'vitest';
+import { describe, expect, expectTypeOf, it, vi } from 'vitest';
 import {
   Application,
   HttpError,
@@ -9,12 +9,14 @@ import {
   service,
   type Logger,
   type RequestHandler,
+  type Routes,
   Token,
 } from '@kiotajs/core';
 import {
   ExpressEngine,
   ExpressRequest,
   type ExpressModule,
+  type ExpressRoutes,
 } from '../src/index.js';
 import { testClient } from '@kiotajs/testing';
 
@@ -891,6 +893,28 @@ describe('Handlers that respond later', () => {
     await request.catch(() => undefined);
     await vi.waitFor(() => {
       expect(disposed).toBe(true);
+    });
+  });
+});
+
+describe('ExpressRoutes', () => {
+  it('types a route helper with Express types and a prefix', async () => {
+    expectTypeOf<ExpressRoutes<'/admin'>>().toEqualTypeOf<
+      Routes<express.Request, express.Response, '/admin'>
+    >();
+    function shops(routes: ExpressRoutes<'/admin/shops/:shopId'>): void {
+      routes.get('/', ({ params, request }) => {
+        expectTypeOf(request).toEqualTypeOf<express.Request>();
+        return { shop: params.shopId };
+      });
+    }
+    const app = new Application(new ExpressEngine()).group(
+      '/admin/shops/:shopId',
+      shops,
+    );
+    await using client = await testClient(app);
+    expect(await (await client.get('/admin/shops/s1')).json()).toEqual({
+      shop: 's1',
     });
   });
 });
