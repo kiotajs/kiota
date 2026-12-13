@@ -581,6 +581,15 @@ export interface ApplicationSetup<Req = unknown, Res = unknown> extends Routes<
    */
   declareScopeValue(key: Key): this;
   /**
+   * Run `hook` as the app starts, once the configuration is read and the
+   * container validated, before the routes go to the engine: set up the
+   * engine from configuration, such as Express middleware whose options
+   * (CORS origins, say) come from `app.config`, which must run before the
+   * routes. Hooks run in the order they were added and may be async; if
+   * one fails, the app doesn't start.
+   */
+  onConfigured(hook: LifecycleHook): this;
+  /**
    * Run `hook` as the app starts: after the container is validated, before
    * the engine listens, so no request arrives before it is done. Hooks run
    * in the order they were added; if one fails, the app doesn't start.

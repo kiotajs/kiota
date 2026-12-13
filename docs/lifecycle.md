@@ -8,14 +8,15 @@ down gracefully, and the hooks a module can run along the way.
 ## Stages
 
 1. **Configuring.** `install`, `route`, `group`, `intercept`, `exception`, `onResponse`, `config`,
-   `declareScopeValue`, `onStart`, `onReady`, `onStopping` and `onStop` are allowed only now; afterwards they throw `ApplicationError`.
+   `declareScopeValue`, `onConfigured`, `onStart`, `onReady`, `onStopping` and `onStop` are allowed only now;
+   afterwards they throw `ApplicationError`.
 2. **`start(options?)`** reads the [configuration](configuration.md), validates the container (building every singleton,
    see [validation](di/validation.md#validation-at-startup), and the scoped services too with
    [`validateScoped`](#check-scoped-services-at-start)), checks that every handler and interceptor service is
-   registered, hands the routes to the engine (which refuses a path it can't serve), runs the start hooks, starts the
-   engine, logs the address (`Listening on http://...`) and runs the ready hooks. It resolves to the address the engine
-   listens on. If any step fails, the app stops and `start` rethrows, so a bad config, a bad path or a taken port fails
-   at boot, not on the first request.
+   registered, runs the configured hooks, hands the routes to the engine (which refuses a path it can't serve), runs the
+   start hooks, starts the engine, logs the address (`Listening on http://...`) and runs the ready hooks. It resolves to
+   the address the engine listens on. If any step fails, the app stops and `start` rethrows, so a bad config, a bad path
+   or a taken port fails at boot, not on the first request.
 3. **`stop(options?)`** runs the stopping hooks, stops the engine, which stops accepting connections, lets requests in
    flight finish and closes keep-alive connections as their requests end, runs the stop hooks, then disposes the
    container. It is safe to call more than once, and during `start`, which it waits for. `app[Symbol.asyncDispose]()` calls
@@ -98,7 +99,11 @@ turn it on when those are cheap and free of side effects, or only in tests. See
 
 A module can run code as the app starts and stops:
 
-- `app.onStart(hook)` runs after the container is validated and before the engine listens, so no request arrives until
+- `app.onConfigured(hook)` runs once the [configuration](configuration.md) is read and the container validated, before
+  the routes go to the engine: set the engine up from configuration, such as Express middleware that must come before
+  the routes ([CORS origins](recipes.md#origins-from-configuration), say). Hooks run in the order they were added and
+  may be async. If one throws, the app doesn't start.
+- `app.onStart(hook)` runs after the routes go to the engine and before the engine listens, so no request arrives until
   it is done: warm a cache, run migrations, start a background job. Hooks run in the order they were added and may be
   async. If one throws, the app doesn't start.
 - `app.onStop(hook)` runs when the app stops, after the engine has stopped (no request is running) and before the

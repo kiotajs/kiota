@@ -1,5 +1,12 @@
 import { describe, expect, it } from 'vitest';
-import { Application, ApplicationError, type Logger } from '../../src/index.js';
+import {
+  Application,
+  ApplicationError,
+  ConfigKey,
+  type EngineRoute,
+  type Logger,
+} from '../../src/index.js';
+import type { TestRequest, TestResponse } from '@kiotajs/testing';
 import { FakeEngine } from './fake-engine.js';
 
 function quietLog(): Logger {
@@ -8,6 +15,61 @@ function quietLog(): Logger {
 }
 
 describe('Lifecycle hooks', () => {
+  it('runs configured hooks after config and validation, before the routes go to the engine', async () => {
+    const Origins = new ConfigKey('Origins', {
+      '~standard': {
+        version: 1,
+        vendor: 'test',
+        validate: (value: unknown) => ({
+          value: (value as { ORIGINS: string }).ORIGINS.split(','),
+        }),
+      },
+    });
+    const events: string[] = [];
+    const engine = new (class extends FakeEngine {
+      override route(route: EngineRoute<TestRequest, TestResponse>): void {
+        events.push(`route ${route.path}`);
+        super.route(route);
+      }
+    })();
+    const app = new Application(engine, {
+      config: { ORIGINS: 'a.example,b.example' },
+    })
+      .config(Origins)
+      .onConfigured(async () => {
+        await Promise.resolve();
+        events.push(`configured: ${app.container.get(Origins).join(' ')}`);
+      })
+      .onConfigured(() => events.push('configured 2'))
+      .onStart(() => events.push('start'))
+      .get('/', () => 'home');
+    app.container.factory('db', () => events.push('db built'));
+
+    await app.start();
+    await app.stop();
+    expect(events).toEqual([
+      'db built',
+      'configured: a.example b.example',
+      'configured 2',
+      'route /',
+      'start',
+    ]);
+    expect(() => app.onConfigured(() => undefined)).toThrow(
+      'Cannot add a configured hook: the application is stopped.',
+    );
+  });
+
+  it('does not start when a configured hook fails', async () => {
+    const engine = new FakeEngine();
+    const app = new Application(engine)
+      .onConfigured(() => {
+        throw new Error('bad origins');
+      })
+      .onStart(() => engine.events.push('start'));
+    await expect(app.start()).rejects.toThrow('bad origins');
+    expect(engine.events).toEqual([]);
+  });
+
   it('runs start hooks before listening and stop hooks before disposal', async () => {
     const engine = new FakeEngine();
     const app = new Application(engine);

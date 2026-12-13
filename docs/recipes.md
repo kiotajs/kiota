@@ -186,6 +186,51 @@ try {
 The middleware sets the headers on errors too: an `HttpError`'s Problem Details and the app's 404 are sent through the
 same Express response.
 
+### Origins from configuration
+
+The allowed origins usually differ per environment, so they belong in [configuration](configuration.md). The
+configuration is only read as the app starts, while the middleware must be added before the routes, so add it in an
+`onConfigured` hook: it runs once the configuration is read and the container validated, before the routes go to the
+engine. A module that is given the `ExpressEngine` can do the same, keeping the setting and its middleware together:
+
+```ts
+import cors from 'cors';
+import { z } from 'zod';
+import { Application, ConfigKey } from '@kiotajs/core';
+import { ExpressEngine } from '@kiotajs/express';
+import { testClient } from '@kiotajs/testing';
+
+const CorsSettings = new ConfigKey(
+  'CorsSettings',
+  z.object({
+    CORS_ORIGINS: z.string().transform((list) => list.split(',')),
+  }),
+);
+
+const engine = new ExpressEngine();
+const app = new Application(engine, {
+  config: {
+    CORS_ORIGINS: 'https://shop.example.com,https://admin.example.com',
+  },
+})
+  .config(CorsSettings)
+  .onConfigured(() => {
+    const { CORS_ORIGINS } = app.container.get(CorsSettings);
+    engine.app.use(cors({ origin: CORS_ORIGINS }));
+  })
+  .get('/products', () => [{ id: 1 }]);
+
+const client = await testClient(app);
+try {
+  const response = await client.get('/products', {
+    headers: { origin: 'https://admin.example.com' },
+  });
+  console.log(response.headers.get('access-control-allow-origin')); // https://admin.example.com
+} finally {
+  await client.close();
+}
+```
+
 ## Security headers
 
 The same goes for security headers. [`helmet`](https://www.npmjs.com/package/helmet) sets a sensible set of them and
