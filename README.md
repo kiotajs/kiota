@@ -99,11 +99,12 @@ console.log((await engine.post('/users', { body: { name: '' } })).status); // 40
 
 ## Install
 
-| Package                                | What it has                                                                      |
-| -------------------------------------- | -------------------------------------------------------------------------------- |
-| [`@kiotajs/core`](packages/core)       | The DI container, `Application` and the `HttpEngine` interface. No dependencies. |
-| [`@kiotajs/express`](packages/express) | `ExpressEngine`, which serves an application with Express 5.                     |
-| [`@kiotajs/testing`](packages/testing) | `testClient`, `testCall`, the in-memory `TestEngine`, and `engineChecks`.        |
+| Package                                | What it has                                                                       |
+| -------------------------------------- | --------------------------------------------------------------------------------- |
+| [`@kiotajs/core`](packages/core)       | The DI container, `Application` and the `HttpEngine` interface. No dependencies.  |
+| [`@kiotajs/express`](packages/express) | `ExpressEngine`, which serves an application with Express 5.                      |
+| [`@kiotajs/testing`](packages/testing) | `testClient`, `testCall`, the in-memory `TestEngine`, and `engineChecks`.         |
+| [`@kiotajs/openapi`](packages/openapi) | An OpenAPI 3.1 document built from the routes' schemas, and a module to serve it. |
 
 ```sh
 npm install @kiotajs/core @kiotajs/express express

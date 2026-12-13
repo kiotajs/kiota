@@ -25,8 +25,8 @@ publish a security advisory and credit you, unless you'd rather not be named.
 
 ## Scope
 
-In scope: `@kiotajs/core`, `@kiotajs/express` and `@kiotajs/testing` as
-published to npm, and this repository's release workflow.
+In scope: `@kiotajs/core`, `@kiotajs/express`, `@kiotajs/testing` and
+`@kiotajs/openapi` as published to npm, and this repository's release workflow.
 
 Not in scope: vulnerabilities in Express, Node.js or other dependencies
 themselves (report those to their maintainers), and issues that need a

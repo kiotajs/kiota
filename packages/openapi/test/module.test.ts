@@ -1,0 +1,99 @@
+import { describe, expect, it } from 'vitest';
+import { z } from 'zod';
+import { Application, type Logger } from '@kiotajs/core';
+import { TestEngine } from '@kiotajs/testing';
+import { openapi, type OpenApiDocument } from '../src/index.js';
+
+const info = { title: 'Shop', version: '1.0.0' };
+
+function quietLog(warnings: string[]): Logger {
+  const nothing = (): void => undefined;
+  return {
+    debug: nothing,
+    info: nothing,
+    error: nothing,
+    warn: (message: string) => warnings.push(message),
+  };
+}
+
+describe('openapi()', () => {
+  it('serves the document, built from every route as the app starts', async () => {
+    const engine = new TestEngine();
+    await using app = new Application(engine)
+      .install(openapi({ info }))
+      .get('/items/:id', () => 'item', { summary: 'An item' });
+    await app.start();
+
+    const response = await engine.get('/openapi.json');
+    expect(response.status).toBe(200);
+    const document = response.body as OpenApiDocument;
+    expect(document.info).toEqual(info);
+    expect(Object.keys(document.paths)).toEqual(['/items/{id}']);
+    expect(document.paths['/items/{id}']).toMatchObject({
+      get: { summary: 'An item' },
+    });
+  });
+
+  it('serves several documents, each at its own path', async () => {
+    const engine = new TestEngine();
+    await using app = new Application(engine)
+      .install(
+        openapi({
+          info: { ...info, title: 'Admin' },
+          path: '/admin/openapi.json',
+          include: (route) => route.path.startsWith('/admin'),
+        }),
+      )
+      .install(
+        openapi({
+          info: { ...info, title: 'Store' },
+          path: '/store/openapi.json',
+          include: (route) => route.path.startsWith('/store'),
+        }),
+      )
+      .get('/admin/orders', () => [])
+      .get('/store/products', () => []);
+    await app.start();
+
+    const admin = (await engine.get('/admin/openapi.json'))
+      .body as OpenApiDocument;
+    const store = (await engine.get('/store/openapi.json'))
+      .body as OpenApiDocument;
+    expect(Object.keys(admin.paths)).toEqual(['/admin/orders']);
+    expect(Object.keys(store.paths)).toEqual(['/store/products']);
+  });
+
+  it('serves nothing with path false, and hands the document to onBuild', async () => {
+    const engine = new TestEngine();
+    let built: OpenApiDocument | undefined;
+    await using app = new Application(engine)
+      .install(
+        openapi({
+          info,
+          path: false,
+          onBuild: (document) => {
+            built = document;
+          },
+        }),
+      )
+      .get('/a', () => 'a');
+    await app.start();
+
+    expect((await engine.get('/openapi.json')).status).toBe(404);
+    expect(Object.keys(built?.paths ?? {})).toEqual(['/a']);
+  });
+
+  it('logs warnings with the app log', async () => {
+    const warnings: string[] = [];
+    await using app = new Application(new TestEngine(), {
+      log: quietLog(warnings),
+    })
+      .install(openapi({ info }))
+      .post('/dates', () => 'x', { body: z.object({ at: z.date() }) });
+    await app.start();
+
+    expect(warnings).toEqual([
+      'OpenAPI: POST /dates body: the schema could not be converted to JSON Schema (Date cannot be represented in JSON Schema), so it is documented as any value.',
+    ]);
+  });
+});
