@@ -6,6 +6,7 @@ import type { ExceptionHandlers } from './exceptions.js';
 import { HttpError, Reply, responded } from './http.js';
 import type { Logger } from './log.js';
 import { readParam, readQuery, type RequestView } from './request.js';
+import type { ResponseChecker } from './responses.js';
 import { ServiceRef } from './service.js';
 import type {
   Call,
@@ -15,6 +16,7 @@ import type {
   RequestHandler,
   ResponseHook,
   ResponseInfo,
+  RouteInfo,
   RouteInput,
 } from './types.js';
 
@@ -29,6 +31,7 @@ export class RequestPipeline<Req, Res> {
   readonly #exceptions: ExceptionHandlers<Req, Res>;
   readonly #onResponse: readonly ResponseHook<Req, Res>[];
   readonly #log: Logger;
+  readonly #responses: ResponseChecker;
 
   constructor(
     engine: HttpEngine<Req, Res>,
@@ -36,7 +39,9 @@ export class RequestPipeline<Req, Res> {
     exceptions: ExceptionHandlers<Req, Res>,
     onResponse: readonly ResponseHook<Req, Res>[],
     log: Logger,
+    responses: ResponseChecker,
   ) {
+    this.#responses = responses;
     this.#engine = engine;
     this.#container = container;
     this.#exceptions = exceptions;
@@ -49,7 +54,7 @@ export class RequestPipeline<Req, Res> {
     interceptors: readonly InterceptorLike<Req, Res>[],
     request: Req,
     response: Res,
-    input: RouteInput = {},
+    input: RouteInput | RouteInfo = {},
   ): Promise<void> {
     await using scope = this.#container
       .createScope()
@@ -91,7 +96,7 @@ export class RequestPipeline<Req, Res> {
     interceptors: readonly InterceptorLike<Req, Res>[],
     call: Call<Req, Res>,
     thrown: { error?: unknown },
-    input: RouteInput,
+    input: RouteInput | RouteInfo,
   ): Promise<void> {
     const { scope, response } = call;
     const run = async (
@@ -139,11 +144,12 @@ export class RequestPipeline<Req, Res> {
     let value: unknown;
     try {
       value = await run(0, call);
+      await this.#checkResponse(value, call, input);
     } catch (error) {
       thrown.error = error;
       // Too late to answer: the engine cuts the response.
       if (this.#engine.headersSent(response)) throw error;
-      value = await this.#recover(error, call);
+      value = await this.#recover(error, call, input);
     }
     // The handler responds itself, later.
     if (value === responded) return;
@@ -190,6 +196,28 @@ export class RequestPipeline<Req, Res> {
     const all = [...unanswered, ...errors];
     if (all.length === 1) throw all[0];
     throw new AggregateError(all, 'A response hook failed.');
+  }
+
+  /**
+   * With response validation on, check what is about to be sent against
+   * the route's `responses` schema for its status.
+   */
+  async #checkResponse(
+    value: unknown,
+    call: Call<Req, Res>,
+    input: RouteInput | RouteInfo,
+  ): Promise<void> {
+    if (!this.#responses.enabled || !('method' in input)) return;
+    if (value === undefined || value === responded) return;
+    const status =
+      (value instanceof Reply ? value.status : undefined) ??
+      this.#engine.statusCode(call.response);
+    await this.#responses.check(
+      value,
+      status,
+      input.responses,
+      `${input.method} ${input.path}`,
+    );
   }
 
   /** The call for one request; it asks the engine about the request only when read. */
@@ -253,6 +281,7 @@ export class RequestPipeline<Req, Res> {
   async #recover(
     error: unknown,
     call: Call<Req, Res>,
+    input: RouteInput | RouteInfo,
     used = new Set<ExceptionHandler<never, Req, Res>>(),
   ): Promise<unknown> {
     const handler = this.#exceptions.find(error);
@@ -261,16 +290,19 @@ export class RequestPipeline<Req, Res> {
       let value: unknown;
       try {
         value = thrownIfError(await handler(error as never, call));
-      } catch (thrown) {
-        return this.#recover(thrown, call, used);
-      }
-      if (value === responded) return value;
-      if (value !== undefined) {
-        if (error instanceof HttpError && !(value instanceof Reply)) {
-          return new Reply(error.status, value);
+        if (
+          value !== undefined &&
+          value !== responded &&
+          error instanceof HttpError &&
+          !(value instanceof Reply)
+        ) {
+          value = new Reply(error.status, value);
         }
-        return value;
+        await this.#checkResponse(value, call, input);
+      } catch (thrown) {
+        return this.#recover(thrown, call, input, used);
       }
+      if (value !== undefined) return value;
       // It responded itself through `call.response`.
       if (this.#engine.headersSent(call.response)) return undefined;
     }

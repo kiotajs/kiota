@@ -60,6 +60,63 @@ try {
 How an engine turns a value into a body is up to the engine: see [the Express engine](express.md) for Express's
 rules.
 
+## Check responses against their schemas
+
+A route's `responses` ([Describe routes](routing.md#describe-routes)) document what it sends, for tools such as
+[OpenAPI](openapi.md). Nothing checks them by default, so they can drift from the code. Turn on `validateResponses` and
+the app checks each response against the schema documented for the status it is sent with:
+
+- `'throw'` fails the request with `ResponseValidationError`, as if the handler had thrown it: a `500` unless an
+  [exception handler](errors.md#exception-handlers) maps it, and the error in the log and in `onResponse`'s
+  `info.error`. Use it in tests: `validateResponses: process.env.NODE_ENV === 'test' ? 'throw' : 'off'`.
+- `'warn'` logs the mismatch to [`app.log`](logging.md) and sends the body anyway.
+- `'off'`, the default, checks nothing.
+
+```ts
+import { z } from 'zod';
+import { Application, ResponseValidationError, reply } from '@kiotajs/core';
+import { TestEngine } from '@kiotajs/testing';
+
+const Order = z.object({ id: z.string(), placedAt: z.iso.datetime() });
+
+const engine = new TestEngine();
+const app = new Application(engine, { validateResponses: 'throw' })
+  // A Date is checked as the string JSON makes of it, so this passes.
+  .get('/orders/o1', () => ({ id: 'o1', placedAt: new Date() }), {
+    responses: { 200: Order },
+  })
+  .post('/orders', () => reply(201, { id: 42 }), {
+    responses: { 201: Order },
+  });
+await app.start();
+try {
+  console.log((await engine.get('/orders/o1')).status); // 200
+  await engine.post('/orders').catch((error: unknown) => {
+    if (!(error instanceof ResponseValidationError)) throw error;
+    console.log(error.message);
+    // POST /orders sent 201, which doesn't match its schema:
+    //   - id: Invalid input: expected string, received number
+    //   - placedAt: Invalid input: expected string, received undefined
+  });
+} finally {
+  await app.stop();
+}
+```
+
+What is checked:
+
+- **The body as the client gets it.** A value goes through `JSON.stringify` first, so a `Date` is checked as its ISO
+  string, which `z.iso.datetime()` accepts, and `toJSON` methods apply. The body is sent as returned: the check never
+  changes it.
+- **What handlers and exception handlers return**, whether a plain value (with the status set on the response, `200`
+  by default) or a `reply(status, body)`. The Problem Details kiota makes from an `HttpError`, and the `404` for
+  unmatched requests, aren't checked.
+- **Only a status the route documents with a schema**, its own or its groups'. Other statuses, the `default` entry,
+  empty bodies, binary bodies (a `Buffer` or `Uint8Array`) and streams are left alone. A string is checked as it is.
+
+The check runs the schema on every response, so it costs time on each request: keep `'throw'` and `'warn'` for tests and
+staging unless the cost is fine.
+
 ## Response hooks
 
 An interceptor sees what the handler returned or threw, but not the response that was sent: [exception

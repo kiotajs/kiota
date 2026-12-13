@@ -14,6 +14,10 @@ export { Log } from './log.js';
 export type { Logger } from './log.js';
 export { ServiceRef, service } from './service.js';
 export { validateBody } from './schema.js';
+export {
+  ResponseValidationError,
+  type ResponseValidation,
+} from './responses.js';
 export { readParam, readQuery } from './request.js';
 export { addressUrl } from './engine.js';
 export type {

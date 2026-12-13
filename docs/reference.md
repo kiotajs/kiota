@@ -7,13 +7,14 @@ engine](engines.md) covers `HttpEngine` and the types around it.
 
 ## `new Application(engine, options?)`
 
-| Option           | Type            | Default                               | Description                                                                         |
-| ---------------- | --------------- | ------------------------------------- | ----------------------------------------------------------------------------------- |
-| `container`      | `Container`     | a new container                       | The container to use. The application disposes it on stop.                          |
-| `stopTimeout`    | `number`        | none (wait)                           | Milliseconds `stop` waits for requests in flight before closing their connections.  |
-| `config`         | `ConfigSources` | `process.env`                         | Where `app.config` reads configuration from: one source, or a list merged in order. |
-| `log`            | `Logger`        | `console`, quiet when `NODE_ENV=test` | Where the app and engine report; `app.log`, and `Log` in the container.             |
-| `validateScoped` | `boolean`       | `false`                               | Also build each scoped service once on start, in a throwaway scope with stand-ins.  |
+| Option              | Type                         | Default                               | Description                                                                         |
+| ------------------- | ---------------------------- | ------------------------------------- | ----------------------------------------------------------------------------------- |
+| `container`         | `Container`                  | a new container                       | The container to use. The application disposes it on stop.                          |
+| `stopTimeout`       | `number`                     | none (wait)                           | Milliseconds `stop` waits for requests in flight before closing their connections.  |
+| `config`            | `ConfigSources`              | `process.env`                         | Where `app.config` reads configuration from: one source, or a list merged in order. |
+| `log`               | `Logger`                     | `console`, quiet when `NODE_ENV=test` | Where the app and engine report; `app.log`, and `Log` in the container.             |
+| `validateScoped`    | `boolean`                    | `false`                               | Also build each scoped service once on start, in a throwaway scope with stand-ins.  |
+| `validateResponses` | `'off' \| 'warn' \| 'throw'` | `'off'`                               | Check each response against the route's `responses` schema for its status.          |
 
 ## `Application<Req, Res>`
 
@@ -85,6 +86,7 @@ See [OpenAPI](openapi.md).
 | `reply(status, body?, headers?)`                                             | A response with a status and headers, on any engine.                                                                                                                                                                                                                                                                 |
 | `responded`                                                                  | Returned by a handler that responds itself later through `call.response`: nothing is sent for it.                                                                                                                                                                                                                    |
 | `HttpError`                                                                  | `new HttpError(status, detail?, { title?, extensions?, cause?, headers? })`, answered as Problem Details.                                                                                                                                                                                                            |
+| `ResponseValidationError`                                                    | With `validateResponses: 'throw'`, a response that doesn't match its schema: `route`, `status` and `issues`.                                                                                                                                                                                                         |
 | `Schema<T>`, `ValidationIssue`                                               | A Standard Schema, or `(value: unknown) => T`, for `call.receive`, `call.param`, `call.parseQuery` and config; `{ message, path }`, one problem it found.                                                                                                                                                            |
 | `ExceptionHandler<E, Req, Res>`                                              | `(error, call) => unknown`: turns an error into a response.                                                                                                                                                                                                                                                          |
 | `Logger`, `Log`                                                              | `{ debug, info, warn, error }`, each `(message, ...data) => void`; the container key the app's logger is under.                                                                                                                                                                                                      |
