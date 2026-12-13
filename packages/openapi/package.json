@@ -1,6 +1,6 @@
 {
   "name": "@kiotajs/openapi",
-  "version": "0.2.0",
+  "version": "0.2.1",
   "description": "OpenAPI 3.1 documents for kiota applications, from their routes' schemas",
   "license": "MIT",
   "keywords": [

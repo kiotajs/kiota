@@ -1,5 +1,14 @@
 # @kiotajs/core
 
+## 0.2.1
+
+### Patch Changes
+
+- [#14](https://github.com/kiotajs/kiota/pull/14) [`b34d98d`](https://github.com/kiotajs/kiota/commit/b34d98db8cd4b8a298e579f7bf006759d8e9fb7f) Thanks [@augusito](https://github.com/augusito)! - Every example in the docs now runs on Node.js 22. They disposed with `await using`, which Node.js 22 can't parse (it
+  arrived in Node.js 24), so the unit-of-work recipe and the others crashed there; they now dispose in a `finally`. CI
+  runs the examples on plain Node.js 22.13, 24 and 26, without Vitest's compilation. The docs also gain a section on
+  dates in API schemas (`z.iso.datetime()` in schemas, `Date` in services) and list `@kiotajs/openapi` in Getting started.
+
 ## 0.2.0
 
 ### Minor Changes
