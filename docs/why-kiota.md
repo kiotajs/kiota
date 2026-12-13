@@ -19,6 +19,8 @@ It gives them a structure without taking over:
   deploy, not the first request.
 - **Handlers you can test alone.** A handler is a function or a class of the call, so a unit test builds it with fakes
   and hands it a `testCall`. A whole feature runs in memory on `TestEngine`, without a port.
+- **One schema for checks and documentation.** The schemas a route declares check its requests, type its handler and
+  describe it in an [OpenAPI](openapi.md) document, so the three can't drift apart.
 - **Your choice of tools.** Bring the validation library you like through Standard Schema, keep Express and its
   middleware, and move to another server later by changing the engine, not the application.
 - **A small surface.** The core has no dependencies, and its whole API fits in two pages: the [Application
@@ -30,7 +32,6 @@ kiota is young and deliberately small. It has no built-in:
 
 - authentication, sessions, CORS, compression or static files: use the engine's middleware, such as Express's;
 - WebSockets or server-sent events;
-- OpenAPI generation;
 - templating or HTML rendering;
 - support for edge runtimes: it is built for Node.js 22.13 or later. Its tests also pass on Bun and Deno, through their
   Node.js compatibility, but they aren't supported runtimes yet.

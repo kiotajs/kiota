@@ -21,6 +21,7 @@ const docs = [
   'README.md',
   'packages/core/README.md',
   'packages/express/README.md',
+  'packages/openapi/README.md',
   ...readdirSync(join(root, 'docs'), { recursive: true, encoding: 'utf8' })
     .map((file) => `docs/${file.replaceAll('\\', '/')}`)
     .filter((file) => file.endsWith('.md'))

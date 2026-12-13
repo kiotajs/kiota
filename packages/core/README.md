@@ -50,7 +50,9 @@ To serve HTTP, see the example in the [`@kiotajs/express`](https://www.npmjs.com
   - handlers and interceptors as plain functions, or as classes resolved from the container;
   - modules that bundle services, routes and settings into a feature;
   - request bodies, path parameters and query strings checked with any [Standard Schema](https://standardschema.dev)
-    library or a plain function;
+    library or a plain function, declared in a route's options or passed in the handler;
+  - documentation in route options (`summary`, `tags`, `responses`...), listed with input schemas by `app.routes()`
+    for tools such as [`@kiotajs/openapi`](https://www.npmjs.com/package/@kiotajs/openapi);
   - errors as Problem Details, with `HttpError` and `app.exception`;
   - typed, validated configuration from the environment or settings files, with `app.config` and `readConfig`;
   - a logger, lifecycle hooks, and a graceful `stop`.

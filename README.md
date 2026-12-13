@@ -14,9 +14,12 @@ TypeScript, with the following features:
 - **[Handlers as services](docs/handlers.md).** A handler is a function, or a class resolved from the container for
   each request, with its dependencies in its constructor.
 - **[Interceptors](docs/interceptors.md)** around every route, a group of routes, or one route.
-- **[Typed input](docs/requests.md).** Path parameters are typed from the route's path, and `call.receive(schema)`,
-  `call.param(name, schema)` and `call.parseQuery(schema)` check the body, parameters and query string with any
-  [Standard Schema](https://standardschema.dev) library, such as Zod, Valibot or ArkType, or a plain function.
+- **[Typed input](docs/requests.md).** Path parameters are typed from the route's path. The body, parameters and query
+  string are checked with any [Standard Schema](https://standardschema.dev) library, such as Zod, Valibot or ArkType,
+  or a plain function: declared in the route's options, or passed to `call.receive(schema)`, `call.param(name, schema)`
+  and `call.parseQuery(schema)`.
+- **[OpenAPI](docs/openapi.md)** 3.1 documents built from the same schemas and the routes' documentation, with
+  `@kiotajs/openapi`, so they can't drift from the code.
 - **[Errors as Problem Details](docs/errors.md).** Throw an `HttpError`, or map your own error classes to responses
   once with `app.exception`.
 - **[Typed configuration](docs/configuration.md)** from the environment or settings files, checked with the same
@@ -118,8 +121,8 @@ The packages are ESM only and need Node.js 22.13 or later. They share one versio
 - [Creating a project](docs/getting-started.md) takes you from an empty folder to a running, tested application.
 - [Overview](docs/overview.md) explains the few ideas kiota is built from, and the path of a request.
 - [Why kiota?](docs/why-kiota.md) says when kiota fits, and when another framework fits better.
-- [The documentation](docs/README.md) covers routing, requests and responses, errors, configuration, the lifecycle,
-  testing, the container and writing an engine. Every example in it is type-checked and run by the test suite.
+- [The documentation](docs/README.md) covers routing, requests and responses, errors, OpenAPI, configuration, the
+  lifecycle, testing, the container and writing an engine. Every example in it is type-checked and run by the test suite.
 
 ## Status
 

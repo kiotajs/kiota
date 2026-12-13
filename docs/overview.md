@@ -47,7 +47,8 @@ metadata (see [Modules and plugins](modules.md)).
    `HttpError` in place of the handler.
 2. The application opens a scope for the request, holding the engine's request and response.
 3. The interceptors run, outermost first: the application's, then each enclosing group's, then the route's own.
-4. The handler runs. If it is a service, it is resolved from the request's scope.
+4. The input the route declares (its `params`, `query` and `body` schemas) is checked, answering `400` if it is
+   invalid. Then the handler runs. If it is a service, it is resolved from the request's scope.
 5. What the handler returns travels back out through the interceptors, which can change it.
 6. If anything threw, the matching exception handler answers it, or an `HttpError` becomes Problem Details. Any other
    error goes to the engine, which answers it its own way: Express sends Problem Details, with the error's `4xx` status
