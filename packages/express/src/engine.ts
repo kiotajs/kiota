@@ -36,8 +36,12 @@ export const ExpressResponse: Token<Response> = new Token<Response>(
   'express.Response',
 );
 
-/** A module that uses Express's request and response types. */
-export type ExpressModule = Module<Request, Response>;
+/**
+ * A module that uses Express's request and response types, and the
+ * `ExpressEngine` itself as `app.engine`, such as to add middleware to
+ * `app.engine.app`.
+ */
+export type ExpressModule = Module<Request, Response, ExpressEngine>;
 
 /**
  * Routes under `Prefix`, with Express's request and response types: the

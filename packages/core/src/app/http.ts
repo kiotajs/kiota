@@ -5,27 +5,39 @@ import { STATUS_CODES } from 'node:http';
  * handler (or an interceptor) with `reply(...)`; engines receive every
  * response as a `Reply`.
  */
-export class Reply {
+export class Reply<
+  Status extends number | undefined = number | undefined,
+  Body = unknown,
+> {
+  // Makes the class nominal for the types: a plain `{ status, body }`
+  // returned by a handler is a body to send, not a `Reply`.
+  declare private readonly kiotaReply: true;
+
   constructor(
     /** The status, or `undefined` to keep the one already set (200 by default). */
-    readonly status: number | undefined,
+    readonly status: Status,
     /** What to send; `undefined` sends an empty body. */
-    readonly body: unknown,
+    readonly body: Body,
     /** Headers to set, by name, such as `{ location: '/users/7' }`. */
     readonly headers: Readonly<Record<string, string>> = {},
   ) {}
+}
+
+/** Whether `value` is a `Reply`, without narrowing its type parameters to `any`. */
+export function isReply(value: unknown): value is Reply {
+  return value instanceof Reply;
 }
 
 /**
  * A response with a status, for any engine: `reply(201, user)`,
  * `reply(204)`, `reply(303, undefined, { location: '/users/7' })`.
  */
-export function reply(
-  status: number,
-  body?: unknown,
+export function reply<Status extends number, Body = undefined>(
+  status: Status,
+  body?: Body,
   headers?: Readonly<Record<string, string>>,
-): Reply {
-  return new Reply(status, body, headers);
+): Reply<Status, Body> {
+  return new Reply(status, body as Body, headers);
 }
 
 /**

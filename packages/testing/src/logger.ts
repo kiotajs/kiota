@@ -1,0 +1,76 @@
+import type { Logger } from '@kiotajs/core';
+
+/** A logger method's name, from least to most severe. */
+export type LogLevel = 'debug' | 'info' | 'warn' | 'error';
+
+/** One call to a `TestLogger`. */
+export interface LogEntry {
+  readonly level: LogLevel;
+  readonly message: string;
+  /** What was passed after the message, such as the error that failed a request. */
+  readonly data: readonly unknown[];
+}
+
+/** Options for `testLogger`. */
+export interface TestLoggerOptions {
+  /**
+   * Also write entries at this level and above to `console` as they come,
+   * such as `'warn'` to see a failing request's error while a test runs.
+   * Defaults to `false`: record only.
+   */
+  readonly print?: LogLevel | false;
+}
+
+/** A `Logger` that records what it is given, for a test to read. */
+export interface TestLogger extends Logger {
+  /** Every call so far, in order. */
+  readonly entries: readonly LogEntry[];
+  /** The messages so far, as `level: message`, or only those of `level`. */
+  lines(level?: LogLevel): string[];
+  /** Forget what was recorded. */
+  clear(): void;
+}
+
+const levels: readonly LogLevel[] = ['debug', 'info', 'warn', 'error'];
+
+/**
+ * A logger that records each call, to pass as `ApplicationOptions.log` and
+ * check what the app logged: `lines()` gives `level: message` strings and
+ * `entries` the data too, such as the error a request failed with.
+ *
+ * @example
+ * const log = testLogger();
+ * const app = new Application(new TestEngine(), { log });
+ * // ...
+ * expect(log.lines('error')).toEqual([]);
+ */
+export function testLogger(options: TestLoggerOptions = {}): TestLogger {
+  const entries: LogEntry[] = [];
+  const print = options.print ?? false;
+  if (print !== false && !levels.includes(print)) {
+    throw new TypeError(
+      `testLogger: print must be one of ${levels.join(', ')} or false, not ${print}.`,
+    );
+  }
+  const from = print === false ? levels.length : levels.indexOf(print);
+  const record =
+    (level: LogLevel) =>
+    (message: string, ...data: unknown[]): void => {
+      entries.push({ level, message, data });
+      if (levels.indexOf(level) >= from) console[level](message, ...data);
+    };
+  return {
+    entries,
+    debug: record('debug'),
+    info: record('info'),
+    warn: record('warn'),
+    error: record('error'),
+    lines: (level) =>
+      entries
+        .filter((entry) => level === undefined || entry.level === level)
+        .map((entry) => `${entry.level}: ${entry.message}`),
+    clear: () => {
+      entries.length = 0;
+    },
+  };
+}

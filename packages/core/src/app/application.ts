@@ -32,12 +32,10 @@ import {
 } from './routing.js';
 import type {
   ApplicationOptions,
-  CallParams,
   ApplicationSetup,
   ExceptionHandler,
   GroupOptions,
   HandlerLike,
-  InputOf,
   InterceptorLike,
   JoinPath,
   LifecycleHook,
@@ -47,6 +45,7 @@ import type {
   RouteInfo,
   RouteOptions,
   Routes,
+  RouteHandler,
 } from './types.js';
 
 type State = 'configuring' | 'starting' | 'started' | 'stopped';
@@ -67,13 +66,17 @@ type State = 'configuring' | 'starting' | 'started' | 'stopped';
  *   .install(users);
  * await app.start({ port: 3000 });
  */
-export class Application<Req = unknown, Res = unknown>
-  implements ApplicationSetup<Req, Res>, AsyncDisposable
+export class Application<
+  Req = unknown,
+  Res = unknown,
+  Engine extends HttpEngine<Req, Res> = HttpEngine<Req, Res>,
+>
+  implements ApplicationSetup<Req, Res, Engine>, AsyncDisposable
 {
   // The setup members are documented on `ApplicationSetup` and `Routes`,
   // which editors show for these members too.
   readonly container: Container;
-  readonly engine: HttpEngine<Req, Res>;
+  readonly engine: Engine;
   readonly log: Logger;
   readonly prefix = '';
   readonly #routes: Route<Req, Res>[] = [];
@@ -99,7 +102,10 @@ export class Application<Req = unknown, Res = unknown>
   #starting: Promise<unknown> | undefined;
   #stopping: Promise<void> | undefined;
 
-  constructor(engine: HttpEngine<Req, Res>, options: ApplicationOptions = {}) {
+  constructor(
+    engine: Engine & HttpEngine<Req, Res>,
+    options: ApplicationOptions = {},
+  ) {
     this.engine = engine;
     this.container = options.container ?? new Container();
     this.#stopTimeout = options.stopTimeout;
@@ -123,7 +129,7 @@ export class Application<Req = unknown, Res = unknown>
     );
   }
 
-  install(module: Module<Req, Res>): this {
+  install(module: Module<Req, Res, Engine>): this {
     this.#assertConfiguring('install a module');
     module(this);
     return this;
@@ -137,15 +143,11 @@ export class Application<Req = unknown, Res = unknown>
   route<
     Path extends string,
     const O extends RouteOptions<Req, Res> = RouteOptions<Req, Res>,
+    R = unknown,
   >(
     method: HttpMethod,
     path: Path,
-    handler: HandlerLike<
-      Req,
-      Res,
-      CallParams<'', Path, InputOf<NoInfer<O>>>,
-      InputOf<NoInfer<O>>
-    >,
+    handler: RouteHandler<Req, Res, '', Path, O, R>,
     options?: O,
   ): this {
     this.#root.route(method, path, handler as HandlerLike<Req, Res>, options);
@@ -155,14 +157,10 @@ export class Application<Req = unknown, Res = unknown>
   get<
     Path extends string,
     const O extends RouteOptions<Req, Res> = RouteOptions<Req, Res>,
+    R = unknown,
   >(
     path: Path,
-    handler: HandlerLike<
-      Req,
-      Res,
-      CallParams<'', Path, InputOf<NoInfer<O>>>,
-      InputOf<NoInfer<O>>
-    >,
+    handler: RouteHandler<Req, Res, '', Path, O, R>,
     options?: O,
   ): this {
     return this.route('GET', path, handler, options);
@@ -171,14 +169,10 @@ export class Application<Req = unknown, Res = unknown>
   post<
     Path extends string,
     const O extends RouteOptions<Req, Res> = RouteOptions<Req, Res>,
+    R = unknown,
   >(
     path: Path,
-    handler: HandlerLike<
-      Req,
-      Res,
-      CallParams<'', Path, InputOf<NoInfer<O>>>,
-      InputOf<NoInfer<O>>
-    >,
+    handler: RouteHandler<Req, Res, '', Path, O, R>,
     options?: O,
   ): this {
     return this.route('POST', path, handler, options);
@@ -187,14 +181,10 @@ export class Application<Req = unknown, Res = unknown>
   put<
     Path extends string,
     const O extends RouteOptions<Req, Res> = RouteOptions<Req, Res>,
+    R = unknown,
   >(
     path: Path,
-    handler: HandlerLike<
-      Req,
-      Res,
-      CallParams<'', Path, InputOf<NoInfer<O>>>,
-      InputOf<NoInfer<O>>
-    >,
+    handler: RouteHandler<Req, Res, '', Path, O, R>,
     options?: O,
   ): this {
     return this.route('PUT', path, handler, options);
@@ -203,14 +193,10 @@ export class Application<Req = unknown, Res = unknown>
   patch<
     Path extends string,
     const O extends RouteOptions<Req, Res> = RouteOptions<Req, Res>,
+    R = unknown,
   >(
     path: Path,
-    handler: HandlerLike<
-      Req,
-      Res,
-      CallParams<'', Path, InputOf<NoInfer<O>>>,
-      InputOf<NoInfer<O>>
-    >,
+    handler: RouteHandler<Req, Res, '', Path, O, R>,
     options?: O,
   ): this {
     return this.route('PATCH', path, handler, options);
@@ -219,14 +205,10 @@ export class Application<Req = unknown, Res = unknown>
   delete<
     Path extends string,
     const O extends RouteOptions<Req, Res> = RouteOptions<Req, Res>,
+    R = unknown,
   >(
     path: Path,
-    handler: HandlerLike<
-      Req,
-      Res,
-      CallParams<'', Path, InputOf<NoInfer<O>>>,
-      InputOf<NoInfer<O>>
-    >,
+    handler: RouteHandler<Req, Res, '', Path, O, R>,
     options?: O,
   ): this {
     return this.route('DELETE', path, handler, options);

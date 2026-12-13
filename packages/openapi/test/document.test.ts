@@ -245,7 +245,7 @@ describe('buildOpenApi', () => {
 
   it('documents numbers in params and schemas as JSON Schema says', async () => {
     const { document } = build((app) =>
-      app.get('/orders/:id', () => 'order', {
+      app.get('/orders/:id', (): unknown => 'order', {
         params: z.object({ id: z.coerce.number().int() }),
         responses: { 200: Order },
       }),
@@ -314,8 +314,8 @@ describe('buildOpenApi', () => {
     const OtherItem = z.object({ sku: z.string() }).meta({ id: 'Item' });
     const { document } = build((app) =>
       app
-        .get('/a', () => 'a', { responses: { 200: Item } })
-        .get('/b', () => 'b', { responses: { 200: OtherItem } }),
+        .get('/a', (): unknown => 'a', { responses: { 200: Item } })
+        .get('/b', (): unknown => 'b', { responses: { 200: OtherItem } }),
     );
 
     const schemas = (
@@ -477,9 +477,9 @@ describe('buildOpenApi', () => {
       z.object({ [`field${String(n)}`]: z.string() }).meta({ id: 'Same' }),
     );
     const { document, warnings } = build((app) => {
-      app.get('/odd', () => 'x', { responses: { 200: odd } });
+      app.get('/odd', (): unknown => 'x', { responses: { 200: odd } });
       for (const [n, schema] of many.entries()) {
-        app.get(`/many/${String(n)}`, () => 'x', {
+        app.get(`/many/${String(n)}`, (): unknown => 'x', {
           responses: { 200: schema },
         });
       }

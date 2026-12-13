@@ -191,13 +191,14 @@ same Express response.
 The allowed origins usually differ per environment, so they belong in [configuration](configuration.md). The
 configuration is only read as the app starts, while the middleware must be added before the routes, so add it in an
 `onConfigured` hook: it runs once the configuration is read and the container validated, before the routes go to the
-engine. A module that is given the `ExpressEngine` can do the same, keeping the setting and its middleware together:
+engine. An `ExpressModule` can do it, keeping the setting and its middleware together: its `app.engine` is the
+`ExpressEngine`, so it reaches the Express app as `app.engine.app`.
 
 ```ts
 import cors from 'cors';
 import { z } from 'zod';
 import { Application, ConfigKey } from '@kiotajs/core';
-import { ExpressEngine } from '@kiotajs/express';
+import { ExpressEngine, type ExpressModule } from '@kiotajs/express';
 import { testClient } from '@kiotajs/testing';
 
 const CorsSettings = new ConfigKey(
@@ -207,17 +208,19 @@ const CorsSettings = new ConfigKey(
   }),
 );
 
-const engine = new ExpressEngine();
-const app = new Application(engine, {
+const corsFromConfig: ExpressModule = (app) => {
+  app.config(CorsSettings).onConfigured(() => {
+    const { CORS_ORIGINS } = app.container.get(CorsSettings);
+    app.engine.app.use(cors({ origin: CORS_ORIGINS }));
+  });
+};
+
+const app = new Application(new ExpressEngine(), {
   config: {
     CORS_ORIGINS: 'https://shop.example.com,https://admin.example.com',
   },
 })
-  .config(CorsSettings)
-  .onConfigured(() => {
-    const { CORS_ORIGINS } = app.container.get(CorsSettings);
-    engine.app.use(cors({ origin: CORS_ORIGINS }));
-  })
+  .install(corsFromConfig)
   .get('/products', () => [{ id: 1 }]);
 
 const client = await testClient(app);
@@ -230,6 +233,9 @@ try {
   await client.close();
 }
 ```
+
+An `ExpressModule` installs only on an app whose engine is known to be an `ExpressEngine`, as with
+`new Application(new ExpressEngine())`; a `Module` works on any.
 
 ## Security headers
 

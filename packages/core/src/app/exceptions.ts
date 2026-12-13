@@ -1,6 +1,7 @@
 import type { AbstractConstructor } from '../di/index.js';
 import { ApplicationError } from './errors.js';
 import { HttpError } from './http.js';
+import { ResponseValidationError } from './responses.js';
 import type { ExceptionHandler } from './types.js';
 
 /** The app's exception handlers, by error class. */
@@ -25,11 +26,17 @@ export class ExceptionHandlers<Req, Res> {
    * `HttpError` already says how to answer, so only a handler for
    * `HttpError` or one of its subclasses gets it, never one for a base
    * class such as `Error`: a catch-all for `Error` leaves 400s and 404s as
-   * they are.
+   * they are. The same goes for a `ResponseValidationError`, whose own
+   * answer names what didn't match.
    */
   find(error: unknown): ExceptionHandler<never, Req, Res> | undefined {
     if (typeof error !== 'object' || error === null) return undefined;
-    const last = error instanceof HttpError ? HttpError.prototype : null;
+    const last =
+      error instanceof HttpError
+        ? HttpError.prototype
+        : error instanceof ResponseValidationError
+          ? ResponseValidationError.prototype
+          : null;
     for (
       let prototype: unknown = Object.getPrototypeOf(error);
       prototype !== null && typeof prototype === 'object';

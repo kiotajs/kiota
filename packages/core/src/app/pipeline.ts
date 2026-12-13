@@ -3,10 +3,10 @@ import { validate, validateBody, type Schema } from './schema.js';
 import type { HttpEngine } from './engine.js';
 import { ApplicationError } from './errors.js';
 import type { ExceptionHandlers } from './exceptions.js';
-import { HttpError, Reply, responded } from './http.js';
+import { HttpError, Reply, isReply, responded } from './http.js';
 import type { Logger } from './log.js';
 import { readParam, readQuery, type RequestView } from './request.js';
-import type { ResponseChecker } from './responses.js';
+import { ResponseValidationError, type ResponseChecker } from './responses.js';
 import { ServiceRef } from './service.js';
 import type {
   Call,
@@ -166,7 +166,7 @@ export class RequestPipeline<Req, Res> {
     }
     await this.#engine.respond(
       response,
-      value instanceof Reply ? value : new Reply(undefined, value),
+      isReply(value) ? value : new Reply(undefined, value),
     );
   }
 
@@ -214,7 +214,7 @@ export class RequestPipeline<Req, Res> {
     // Answered through `call.response` already: the value is never sent.
     if (this.#engine.headersSent(call.response)) return;
     const status =
-      (value instanceof Reply ? value.status : undefined) ??
+      (isReply(value) ? value.status : undefined) ??
       this.#engine.statusCode(call.response);
     await this.#responses.check(
       value,
@@ -298,7 +298,7 @@ export class RequestPipeline<Req, Res> {
           value !== undefined &&
           value !== responded &&
           error instanceof HttpError &&
-          !(value instanceof Reply)
+          !isReply(value)
         ) {
           value = new Reply(error.status, value);
         }
@@ -310,7 +310,12 @@ export class RequestPipeline<Req, Res> {
       // It responded itself through `call.response`.
       if (this.#engine.headersSent(call.response)) return undefined;
     }
-    if (error instanceof HttpError) return error.toReply();
+    if (
+      error instanceof HttpError ||
+      error instanceof ResponseValidationError
+    ) {
+      return error.toReply();
+    }
     throw error;
   }
 }

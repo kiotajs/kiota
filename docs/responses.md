@@ -63,23 +63,84 @@ rules.
 ## Check responses against their schemas
 
 A route's `responses` ([Describe routes](routing.md#describe-routes)) document what it sends, for tools such as
-[OpenAPI](openapi.md). Nothing checks them by default, so they can drift from the code. Turn on `validateResponses` and
-the app checks each response against the schema documented for the status it is sent with:
+[OpenAPI](openapi.md). kiota checks handlers against them in two ways, so they don't drift from the code: at compile
+time, from the handler's return type, and, with `validateResponses`, at run time, from the body it sends.
+
+### At compile time
+
+A function handler or a handler object whose route documents a status with a schema has its return type checked
+against it, as JSON sends it: a plain value against the `200` schema, and `reply(status, body)` against its status's
+schema (`reply` keeps the status in its type). A `Date`, or anything with `toJSON`, counts as what `toJSON` returns, so
+a `Date` fits `z.iso.datetime()`; `undefined` properties count as left out. A handler that doesn't fit fails to
+compile, with an error that names the status, what the schema expects and what the handler returns:
+
+```ts
+import { z } from 'zod';
+import { Application, HttpError, reply } from '@kiotajs/core';
+import { TestEngine } from '@kiotajs/testing';
+
+const Order = z.object({ id: z.string(), placedAt: z.iso.datetime() });
+
+interface OrderRow {
+  id: string;
+  placedAt: Date;
+}
+const orders = new Map<string, OrderRow>([
+  ['o1', { id: 'o1', placedAt: new Date() }],
+]);
+
+const app = new Application(new TestEngine())
+  .get(
+    '/orders/:id',
+    ({ params }) => {
+      const order = orders.get(params.id);
+      if (order === undefined) throw new HttpError(404);
+      return order; // fits Order: placedAt is sent as an ISO string
+    },
+    { responses: { 200: Order, 404: { description: 'No such order' } } },
+  )
+  .post('/orders', () => reply(201, { id: 'o2', placedAt: new Date() }), {
+    responses: { 201: Order },
+  });
+
+// Each of these fails to compile:
+// app.get('/bad', () => ({ id: 1 }), { responses: { 200: Order } });
+// app.post('/bad', () => reply(201, 'o2'), { responses: { 201: Order } });
+console.log(app.routes().length); // 2
+```
+
+Left unchecked, since the types can't tell: a handler typed to return `unknown` (write `(): unknown => ...` to opt
+out), a `service(...)` handler, a status that is only a `number` (`reply(status, body)` with a variable), statuses the
+route doesn't document with a schema, its groups' `responses`, binary bodies, streams, `undefined`, `responded` and
+`HttpError`s. The run-time check covers them.
+
+### At run time
+
+Turn on `validateResponses` and the app checks each response against the schema documented for the status it is sent
+with:
 
 - `'throw'` fails the request with `ResponseValidationError`, as if the handler had thrown it: interceptors see it
-  thrown from `next.handle` (so a transaction interceptor rolls back), it is a `500` unless an
-  [exception handler](errors.md#exception-handlers) maps it, and it is in the log and in `onResponse`'s `info.error`.
-  A body the check can't handle (one `JSON.stringify` throws on, such as a `BigInt`) fails the request too. Use it in tests: `validateResponses: process.env.NODE_ENV === 'test' ? 'throw' : 'off'`.
+  thrown from `next.handle` (so a transaction interceptor rolls back), it is in the log and in `onResponse`'s
+  `info.error`, and it is answered with a `500` whose Problem Details say what didn't match: the message as `detail`,
+  the route, and each issue under `errors` (as a `400` lists them), so a failing test shows why. Like an `HttpError`, it
+  goes only to an [exception handler](errors.md#exception-handlers) for `ResponseValidationError` itself, never to a
+  catch-all such as `exception(Error, 500)`. A body the check can't handle (one `JSON.stringify` throws on, such as a
+  `BigInt`) fails the request too. Use it in tests, since the `500` tells the client about your schemas:
+  `validateResponses: process.env.NODE_ENV === 'test' ? 'throw' : 'off'`.
 - `'warn'` logs the mismatch to [`app.log`](logging.md) and sends the body anyway. It never fails a request: a body the
   check can't handle is logged too.
 - `'off'`, the default, checks nothing.
 
 ```ts
 import { z } from 'zod';
-import { Application, ResponseValidationError, reply } from '@kiotajs/core';
+import { Application, reply } from '@kiotajs/core';
 import { TestEngine } from '@kiotajs/testing';
 
 const Order = z.object({ id: z.string(), placedAt: z.iso.datetime() });
+
+// Typed `unknown`, as data from outside the code is, so only the run-time
+// check sees what it holds.
+const fromCache = (): unknown => ({ id: 42 });
 
 const engine = new TestEngine();
 const app = new Application(engine, { validateResponses: 'throw' })
@@ -87,19 +148,17 @@ const app = new Application(engine, { validateResponses: 'throw' })
   .get('/orders/o1', () => ({ id: 'o1', placedAt: new Date() }), {
     responses: { 200: Order },
   })
-  .post('/orders', () => reply(201, { id: 42 }), {
+  .post('/orders', () => reply(201, fromCache()), {
     responses: { 201: Order },
   });
 await app.start();
 try {
   console.log((await engine.get('/orders/o1')).status); // 200
-  await engine.post('/orders').catch((error: unknown) => {
-    if (!(error instanceof ResponseValidationError)) throw error;
-    console.log(error.message);
-    // POST /orders sent 201, which doesn't match its schema:
-    //   - id: Invalid input: expected string, received number
-    //   - placedAt: Invalid input: expected string, received undefined
-  });
+  const { status, body } = await engine.post('/orders');
+  console.log(status, (body as { detail: string }).detail);
+  // 500 POST /orders sent 201, which doesn't match its schema:
+  //   - id: Invalid input: expected string, received number
+  //   - placedAt: Invalid input: expected string, received undefined
 } finally {
   await app.stop();
 }

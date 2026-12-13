@@ -55,6 +55,7 @@ export type {
   ResponseHook,
   ResponseInfo,
   RouteDoc,
+  RouteHandler,
   RouteInfo,
   RouteInput,
   RouteOptions,
@@ -73,3 +74,4 @@ export type {
   ListenOptions,
   StopOptions,
 } from './engine.js';
+export type { CheckReturn, JsonOf } from './returns.js';

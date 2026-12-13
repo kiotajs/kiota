@@ -56,14 +56,14 @@ with `await using`.
     - `exceptions.ts`: `exception()` handlers; `errors.ts`: `ApplicationError`
     - `paths.ts`: route paths as Express matches them, for the duplicate and hidden-route checks and `TestEngine`
     - `http.ts` (`Reply`, `HttpError`), `schema.ts` (`Schema` and the checks for bodies, params and config),
-      `request.ts` (`RequestView`, `call.param`, `call.parseQuery`), `params.ts` (path parameter types), `config.ts`
+      `request.ts` (`RequestView`, `call.param`, `call.parseQuery`), `returns.ts` (`CheckReturn`, `JsonOf`: handler returns checked against `responses` at compile time), `params.ts` (path parameter types), `config.ts`
       (`app.config`, `readConfig`), `log.ts` (`Logger`, `Log`), `engine.ts` (the `HttpEngine` interface)
   - `test/di/` has one file per container feature, with shared fixtures; `test/app/` has one file per `Application`
     feature, run on `TestEngine` (`fake-engine.ts` records what the app does with it); `declarations.test.ts` keeps
     internal modules out of the published types and `entry-points.test.ts` keeps the core free of dependencies
 - `packages/express/` (`@kiotajs/express`): `ExpressEngine` and the `ExpressRequest`/`ExpressResponse` tokens; its tests
   run over real HTTP, with `engineChecks` and `testClient`
-- `packages/testing/` (`@kiotajs/testing`): `testClient`, `testCall`, the in-memory `TestEngine` and `engineChecks`
+- `packages/testing/` (`@kiotajs/testing`): `testClient`, `testCall`, `testLogger`, the in-memory `TestEngine` and `engineChecks`
   (`conformance.ts`), the behaviours every engine must have
 - `packages/openapi/` (`@kiotajs/openapi`): `buildOpenApi` (`document.ts`), the `openapi` module (`module.ts`), path
   conversion (`paths.ts`) and JSON Schema conversion and components (`schemas.ts`); its tests check each document with

@@ -13,6 +13,7 @@ import type {
   ConfigSources,
 } from './config.js';
 import type { EngineAddress, HttpEngine, HttpMethod } from './engine.js';
+import type { CheckReturn } from './returns.js';
 import type { Logger } from './log.js';
 import type { Params, PathParams } from './params.js';
 import type { RequestView } from './request.js';
@@ -160,8 +161,9 @@ export interface RequestHandler<
   Res = unknown,
   P extends object = Params,
   I extends RouteInput = RouteInput,
+  R = unknown,
 > {
-  handle(call: Call<Req, Res, P, I>): unknown;
+  handle(call: Call<Req, Res, P, I>): R;
 }
 
 /**
@@ -186,7 +188,8 @@ export type HandlerFunction<
   Res = unknown,
   P extends object = Params,
   I extends RouteInput = RouteInput,
-> = (call: Call<Req, Res, P, I>) => unknown;
+  R = unknown,
+> = (call: Call<Req, Res, P, I>) => R;
 
 /** An interceptor as a function: `Interceptor.intercept` on its own. */
 export type InterceptorFunction<Req = unknown, Res = unknown> = (
@@ -204,10 +207,33 @@ export type HandlerLike<
   Res = unknown,
   P extends object = Params,
   I extends RouteInput = RouteInput,
+  R = unknown,
 > =
-  | HandlerFunction<Req, Res, P, I>
-  | RequestHandler<Req, Res, P, I>
+  | HandlerFunction<Req, Res, P, I, R>
+  | RequestHandler<Req, Res, P, I, R>
   | ServiceRef<RequestHandler<Req, Res, P, I>>;
+
+/**
+ * What a route method (`get`, `post`...) takes as its handler: a
+ * `HandlerLike` typed from the route's prefix, path and options, whose
+ * return `R` must fit the schemas the options' `responses` document (see
+ * `CheckReturn`).
+ */
+export type RouteHandler<
+  Req,
+  Res,
+  Prefix extends string,
+  Path extends string,
+  O extends RouteInput,
+  R,
+> = HandlerLike<
+  Req,
+  Res,
+  CallParams<Prefix, Path, InputOf<NoInfer<O>>>,
+  InputOf<NoInfer<O>>,
+  R
+> &
+  CheckReturn<NoInfer<O>, NoInfer<R>>;
 
 /**
  * What `intercept` takes: a function, which is called; an `Interceptor`
@@ -355,85 +381,61 @@ export interface Routes<
   route<
     Path extends string,
     const O extends RouteOptions<Req, Res> = RouteOptions<Req, Res>,
+    R = unknown,
   >(
     method: HttpMethod,
     path: Path,
-    handler: HandlerLike<
-      Req,
-      Res,
-      CallParams<Prefix, Path, InputOf<NoInfer<O>>>,
-      InputOf<NoInfer<O>>
-    >,
+    handler: RouteHandler<Req, Res, Prefix, Path, O, R>,
     options?: O,
   ): this;
   /** Add a `GET` route, as `route('GET', ...)`. */
   get<
     Path extends string,
     const O extends RouteOptions<Req, Res> = RouteOptions<Req, Res>,
+    R = unknown,
   >(
     path: Path,
-    handler: HandlerLike<
-      Req,
-      Res,
-      CallParams<Prefix, Path, InputOf<NoInfer<O>>>,
-      InputOf<NoInfer<O>>
-    >,
+    handler: RouteHandler<Req, Res, Prefix, Path, O, R>,
     options?: O,
   ): this;
   /** Add a `POST` route, as `route('POST', ...)`. */
   post<
     Path extends string,
     const O extends RouteOptions<Req, Res> = RouteOptions<Req, Res>,
+    R = unknown,
   >(
     path: Path,
-    handler: HandlerLike<
-      Req,
-      Res,
-      CallParams<Prefix, Path, InputOf<NoInfer<O>>>,
-      InputOf<NoInfer<O>>
-    >,
+    handler: RouteHandler<Req, Res, Prefix, Path, O, R>,
     options?: O,
   ): this;
   /** Add a `PUT` route, as `route('PUT', ...)`. */
   put<
     Path extends string,
     const O extends RouteOptions<Req, Res> = RouteOptions<Req, Res>,
+    R = unknown,
   >(
     path: Path,
-    handler: HandlerLike<
-      Req,
-      Res,
-      CallParams<Prefix, Path, InputOf<NoInfer<O>>>,
-      InputOf<NoInfer<O>>
-    >,
+    handler: RouteHandler<Req, Res, Prefix, Path, O, R>,
     options?: O,
   ): this;
   /** Add a `PATCH` route, as `route('PATCH', ...)`. */
   patch<
     Path extends string,
     const O extends RouteOptions<Req, Res> = RouteOptions<Req, Res>,
+    R = unknown,
   >(
     path: Path,
-    handler: HandlerLike<
-      Req,
-      Res,
-      CallParams<Prefix, Path, InputOf<NoInfer<O>>>,
-      InputOf<NoInfer<O>>
-    >,
+    handler: RouteHandler<Req, Res, Prefix, Path, O, R>,
     options?: O,
   ): this;
   /** Add a `DELETE` route, as `route('DELETE', ...)`. */
   delete<
     Path extends string,
     const O extends RouteOptions<Req, Res> = RouteOptions<Req, Res>,
+    R = unknown,
   >(
     path: Path,
-    handler: HandlerLike<
-      Req,
-      Res,
-      CallParams<Prefix, Path, InputOf<NoInfer<O>>>,
-      InputOf<NoInfer<O>>
-    >,
+    handler: RouteHandler<Req, Res, Prefix, Path, O, R>,
     options?: O,
   ): this;
   /**
@@ -548,10 +550,11 @@ export type ExceptionHandler<E = unknown, Req = unknown, Res = unknown> = (
  * What a module sees of the application: everything used to set it up,
  * nothing to start or stop it.
  */
-export interface ApplicationSetup<Req = unknown, Res = unknown> extends Routes<
-  Req,
-  Res
-> {
+export interface ApplicationSetup<
+  Req = unknown,
+  Res = unknown,
+  Engine extends HttpEngine<Req, Res> = HttpEngine<Req, Res>,
+> extends Routes<Req, Res> {
   /**
    * The routes added so far, in order, with their full paths, input
    * schemas and documentation (merged with their groups'), for tools that
@@ -561,12 +564,16 @@ export interface ApplicationSetup<Req = unknown, Res = unknown> extends Routes<
   routes(): readonly RouteInfo[];
   /** Register the app's services here. */
   readonly container: Container;
-  /** The engine that serves the app. */
-  readonly engine: HttpEngine<Req, Res>;
+  /**
+   * The engine that serves the app, typed as the app's engine: in an
+   * `ExpressModule`, the `ExpressEngine`, so a module can add Express
+   * middleware to `app.engine.app`.
+   */
+  readonly engine: Engine;
   /** Where the app reports; services get it from the container as `Log`. */
   readonly log: Logger;
   /** Run a module now, to add its services, routes and interceptors. */
-  install(module: Module<Req, Res>): this;
+  install(module: Module<Req, Res, Engine>): this;
   /**
    * Register configuration under `key`, read from the app's config source
    * (`ApplicationOptions.config`, by default `process.env`) and checked
@@ -671,11 +678,14 @@ export interface ApplicationSetup<Req = unknown, Res = unknown> extends Routes<
  * takes them and returns a module.
  *
  * Write a `Module` (with `unknown` request and response) to use it on any
- * engine, or one for an engine's types, such as `ExpressModule`, to use them.
+ * engine, or one for an engine's types, such as `ExpressModule`, to use them
+ * and the engine itself (`app.engine`).
  */
-export type Module<Req = unknown, Res = unknown> = (
-  app: ApplicationSetup<Req, Res>,
-) => void;
+export type Module<
+  Req = unknown,
+  Res = unknown,
+  Engine extends HttpEngine<Req, Res> = HttpEngine<Req, Res>,
+> = (app: ApplicationSetup<Req, Res, Engine>) => void;
 
 /** Options for `new Application(engine, options)`. */
 export interface ApplicationOptions {
