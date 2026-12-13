@@ -1,5 +1,11 @@
 # @kiotajs/core
 
+## 0.5.0
+
+### Minor Changes
+
+- [#25](https://github.com/kiotajs/kiota/pull/25) [`1876ad6`](https://github.com/kiotajs/kiota/commit/1876ad66f6af4e6fc22b1cddb276096c4975fa7a) Thanks [@augusito](https://github.com/augusito)! - `strictReturns`: a type-only switch, turned on once with `declare module '@kiotajs/core' { interface Register { strictReturns: true } }`, that makes the compile-time check of handler returns also fail a body with a field its schema doesn't list, at any depth. The error's `extra` names the field, such as `'items.qty'`. `Register` and `ExtraFields<Json, Input>` are exported.
+
 ## 0.4.0
 
 ### Minor Changes
