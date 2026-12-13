@@ -54,7 +54,8 @@ What it does and doesn't do:
 - Each broken service is reported once, under the first registration that needs it.
 - Aliases are followed, not built through: an alias passes as long as its chain ends at a registration. `'db'` above
   passes, since `Database` is registered; `Database` itself is what fails.
-- Scoped and transient services aren't built: that would need a scope, or make throwaway instances. Resolve one
+- Scoped and transient services aren't built by default: that needs a scope, and makes throwaway instances. Pass
+  `scoped: true` to build each scoped service too (see below). Transient services are never built; resolve one
   yourself to check it, for example in a test.
 - The singletons it builds stay cached, as if you had resolved them, and are disposed with the container.
 - It throws `DisposedError` if the container is, or becomes, disposed while it runs.
@@ -76,6 +77,49 @@ What it does and doesn't do:
   await using scope = container.createScope().value(RequestToken, { id: 'r1' });
   console.log(scope.get<Request>('request').id); // r1
   ```
+
+### Checking scoped services
+
+With `scoped: true`, `validate` also builds each scoped service once, after the singletons, in a throwaway scope that
+it disposes right after. Each key in `scopeValues` gets a stand-in there, since no real request exists yet. A service
+whose factory only stores the stand-in, or passes it on, is checked like any other; one that uses it while it is built,
+by reading a property, can only be built by a real scope, so it is skipped rather than reported. A key a scoped service
+needs that is neither registered nor in `scopeValues` is reported as missing:
+
+```ts
+import { Container, Token, ValidationError } from '@kiotajs/core';
+
+interface Request {
+  readonly userId: string;
+}
+const RequestToken = new Token<Request>('Request');
+
+class Orders {
+  constructor(
+    private readonly request: Request,
+    readonly db: unknown,
+  ) {}
+}
+
+const container = new Container()
+  .factory(Orders, (r) => new Orders(r.get(RequestToken), r.get('db')), {
+    lifetime: 'scoped',
+  })
+  // Reads the request as it is built: skipped.
+  .factory('userId', (r) => r.get(RequestToken).userId, { lifetime: 'scoped' });
+
+try {
+  await container.validate({ scoped: true, scopeValues: [RequestToken] });
+} catch (error) {
+  if (!(error instanceof ValidationError)) throw error;
+  console.log(error.message.split('\n')[1]);
+  // - Orders: No service is registered for "db" (while resolving Orders).
+}
+```
+
+Building a scoped service runs its factory, and disposing the throwaway scope runs its dispose hook, so turn this on
+when those are cheap and free of side effects, as constructors that only store their dependencies are. A dispose hook
+that fails is reported too.
 
 ## Observing creation and disposal
 

@@ -280,6 +280,55 @@ describe('Application', () => {
     expect(engine.events).toEqual([]);
   });
 
+  it('checks scoped services on start with validateScoped, with stand-ins for declared scope values', async () => {
+    const CurrentUser = new Token<{ name: string }>('CurrentUser');
+    const engine = new FakeEngine();
+    const built: string[] = [];
+    const app = new Application(engine, { validateScoped: true })
+      .declareScopeValue(CurrentUser)
+      .declareScopeValue(CurrentUser);
+    app.container
+      .factory(
+        'profile',
+        (r) => {
+          built.push('profile');
+          return { user: r.get(CurrentUser), request: r.get(engine.request) };
+        },
+        { lifetime: 'scoped' },
+      )
+      .factory('greeting', (r) => `Hi ${r.get(CurrentUser).name}`, {
+        lifetime: 'scoped',
+      })
+      .factory('repo', (r) => r.get('db'), { lifetime: 'scoped' });
+
+    const error: unknown = await app.start().catch((e: unknown) => e);
+    expect(error).toBeInstanceOf(ValidationError);
+    expect((error as ValidationError).failures.map((f) => f.key)).toEqual([
+      'repo',
+    ]);
+    expect(built).toEqual(['profile']);
+    expect(engine.events).toEqual([]);
+  });
+
+  it('leaves scoped services unbuilt on start by default', async () => {
+    const engine = new FakeEngine();
+    await using app = new Application(engine);
+    app.container.factory('repo', (r) => r.get('db'), { lifetime: 'scoped' });
+    await app.start();
+    expect(engine.listening).toBe(true);
+  });
+
+  it('counts declared scope values for aliases and refuses them once started', async () => {
+    const CurrentUser = new Token<{ name: string }>('CurrentUser');
+    const engine = new FakeEngine();
+    await using app = new Application(engine).declareScopeValue(CurrentUser);
+    app.container.alias('user', CurrentUser);
+    await app.start();
+    expect(() => app.declareScopeValue('other')).toThrow(
+      'Cannot declare a scope value: the application is started.',
+    );
+  });
+
   it('stops the engine before disposing the container', async () => {
     const engine = new FakeEngine();
     const app = new Application(engine);

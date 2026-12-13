@@ -133,11 +133,17 @@ class Profile implements RequestHandler {
 }
 
 const engine = new TestEngine();
-await using app = new Application(engine).group('/me', (me) => {
-  me.intercept(service(Authenticate))
-    .get('/', service(Profile))
-    .get('/greeting', ({ scope }) => `Hello, ${scope.get(CurrentUser).name}!`);
-});
+await using app = new Application(engine)
+  // Tells `start` that each request's scope will have it.
+  .declareScopeValue(CurrentUser)
+  .group('/me', (me) => {
+    me.intercept(service(Authenticate))
+      .get('/', service(Profile))
+      .get(
+        '/greeting',
+        ({ scope }) => `Hello, ${scope.get(CurrentUser).name}!`,
+      );
+  });
 app.container
   .class(Authenticate)
   .factory(Profile, (r) => new Profile(r.get(CurrentUser)), {
@@ -154,7 +160,9 @@ console.log(
 
 Put the interceptor on the app, or on the group of routes whose handlers need the value, rather than on each route: a
 handler that asks for the user on a route without the interceptor fails on every request with `NotRegisteredError`,
-which `start` can't see coming, since the value only exists while a request runs. The handler must be `scoped` (or
+which `start` can't see coming, since the value only exists while a request runs. `app.declareScopeValue(key)` names
+the key, so that `start` with [`validateScoped`](lifecycle.md#check-scoped-services-at-start) can check the scoped
+services that need it. The handler must be `scoped` (or
 resolve the value from `call.scope`), since a singleton is built once, outside any request. Forget it, and `start` fails
 with a `NotRegisteredError` that says to make the handler scoped.
 
