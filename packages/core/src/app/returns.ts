@@ -99,14 +99,92 @@ type BodyMismatch<Responses, Status, Body> = Body extends Unchecked
         ? never
         : unknown extends SchemaInput<DocSchema<Responses[Status]>>
           ? never
-          : [JsonOf<Body>] extends [SchemaInput<DocSchema<Responses[Status]>>]
+          : Fits<
+                JsonOf<Body>,
+                SchemaInput<DocSchema<Responses[Status]>>
+              > extends true
             ? never
             : {
                 readonly status: Status;
                 readonly expected: SchemaInput<DocSchema<Responses[Status]>>;
                 readonly returned: JsonOf<Body>;
+                readonly extra: ExtraFields<
+                  JsonOf<Body>,
+                  SchemaInput<DocSchema<Responses[Status]>>
+                >;
               }
       : never;
+
+/**
+ * Type-only settings for the whole program, set by declaration merging:
+ *
+ * ```ts
+ * declare module '@kiotajs/core' {
+ *   interface Register {
+ *     strictReturns: true;
+ *   }
+ * }
+ * ```
+ *
+ * `strictReturns: true` makes the compile-time check of handler returns
+ * also fail a body with a field its schema doesn't list, as a strict
+ * schema (`z.strictObject`) would at run time.
+ */
+// eslint-disable-next-line @typescript-eslint/no-empty-object-type -- filled by declaration merging
+export interface Register {}
+
+type Strict = Register extends { readonly strictReturns: true } ? true : false;
+
+/** `true` when `Json` fits `Input`, and has no extra field in strict mode. */
+type Fits<Json, Input> = [Json] extends [Input]
+  ? Strict extends true
+    ? [ExtraFields<Json, Input>] extends [never]
+      ? true
+      : false
+    : true
+  : false;
+
+/**
+ * The paths of fields `Json` has that `Input` doesn't list, such as
+ * `'note'` or `'items.sku'`, or `never`. A schema that accepts any key
+ * (a record, `z.looseObject`, `unknown`) lists every field.
+ */
+export type ExtraFields<Json, Input> = unknown extends Input
+  ? never
+  : unknown extends Json
+    ? never
+    : Json extends readonly unknown[]
+      ? Input extends readonly unknown[]
+        ? ExtraFields<Json[number], Input[number]>
+        : never
+      : Json extends object
+        ? Input extends readonly unknown[]
+          ? never
+          : {
+              [K in keyof Json & (string | number)]: [
+                Exclude<Json[K], undefined>,
+              ] extends [never]
+                ? never
+                : K extends KeysOf<Input>
+                  ? NestedExtra<K, Json[K], FieldOf<Input, K>>
+                  : `${K}`;
+            }[keyof Json & (string | number)]
+        : never;
+
+type NestedExtra<K extends string | number, Json, Input> =
+  ExtraFields<Json, Input> extends infer P extends string | number
+    ? `${K}.${P}`
+    : never;
+
+/** Every key a member of `Input` lists. */
+type KeysOf<Input> = Input extends object ? keyof Input : never;
+
+/** What the members of `Input` that list `K` accept for it. */
+type FieldOf<Input, K> = Input extends object
+  ? K extends keyof Input
+    ? Input[K]
+    : never
+  : never;
 
 /** A body sent as it is, which the run-time check skips too. */
 type Unchecked =

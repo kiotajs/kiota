@@ -118,6 +118,24 @@ out) or only `object`, properties typed `any` or `unknown`, a `service(...)` han
 route doesn't document with a schema, its groups' `responses`, binary bodies, streams, `undefined`, `responded` and
 `HttpError`s. The run-time check covers them.
 
+#### Strict returns
+
+The check above lets a body carry fields its schema doesn't list, as TypeScript lets an object have more properties
+than its type names, and as `z.object` strips them at run time. To have those fail to compile too, turn on
+`strictReturns` once for the whole program, in any file the compiler sees:
+
+```ts no-check
+declare module '@kiotajs/core' {
+  interface Register {
+    strictReturns: true;
+  }
+}
+```
+
+Then a handler whose body has a field the schema doesn't list, at any depth, fails with an error whose `extra` names
+it, such as `extra: 'items.qty'`. A schema that accepts any key, such as `z.looseObject(...)` or `z.record(...)`, lists
+every field. It is a type-only setting: the run-time check is unchanged (use `z.strictObject` there for the same rule).
+
 ### At run time
 
 Turn on `validateResponses` and the app checks each response against the schema documented for the status it is sent
