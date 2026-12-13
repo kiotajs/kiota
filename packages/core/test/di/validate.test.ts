@@ -202,3 +202,102 @@ describe('Validate', () => {
     ).toEqual(['mailer']);
   });
 });
+
+describe('Validate scoped services', () => {
+  const Request = new Token<{ readonly id: string }>('Request');
+
+  const failuresOf = async (
+    container: Container,
+    scopeValues: Token<unknown>[] = [Request],
+  ): Promise<string[]> => {
+    const error = await container.validate({ scoped: true, scopeValues }).then(
+      () => undefined,
+      (e: unknown) => e,
+    );
+    if (error === undefined) return [];
+    if (!(error instanceof ValidationError)) throw error as Error;
+    return error.failures.map(({ error: e }) => (e as Error).message);
+  };
+
+  it('is off by default', async () => {
+    const factory = vi.fn(() => {
+      throw new Error('broken');
+    });
+    const container = new Container().factory('ctx', factory, {
+      lifetime: 'scoped',
+    });
+    await container.validate();
+    expect(factory).not.toHaveBeenCalled();
+  });
+
+  it('builds each scoped service once in a scope it then disposes', async () => {
+    const disposed: string[] = [];
+    const factory = vi.fn((r: { get: Container['get'] }) => ({
+      request: r.get(Request),
+    }));
+    const container = new Container()
+      .factory('ctx', factory, {
+        lifetime: 'scoped',
+        dispose: () => {
+          disposed.push('ctx');
+        },
+      })
+      .factory('uses ctx', (r) => r.get('ctx'), { lifetime: 'scoped' })
+      .factory('job', () => ({}), { lifetime: 'transient' });
+    expect(await failuresOf(container)).toEqual([]);
+    expect(factory).toHaveBeenCalledOnce();
+    expect(disposed).toEqual(['ctx']);
+  });
+
+  it('reports a scoped service with a missing dependency or a failing factory', async () => {
+    const container = new Container()
+      .factory('repo', (r) => r.get('nothing'), { lifetime: 'scoped' })
+      .factory('async', () => Promise.reject(new Error('cannot connect')), {
+        lifetime: 'scoped',
+      })
+      .factory('fine', (r) => r.get(Request), { lifetime: 'scoped' });
+    const failures = await failuresOf(container);
+    expect(failures).toHaveLength(2);
+    expect(failures[0]).toMatch(/No service is registered for "nothing"/);
+    expect(failures[1]).toMatch(/cannot connect/);
+  });
+
+  it('reports a scope value it was not told about', async () => {
+    const container = new Container().factory('ctx', (r) => r.get(Request), {
+      lifetime: 'scoped',
+    });
+    expect(await failuresOf(container, [])).toEqual([
+      expect.stringMatching(/No service is registered for Token\(Request\)/),
+    ]);
+  });
+
+  it('skips a service that uses a stand-in while it is built', async () => {
+    const container = new Container()
+      .factory('id', (r) => r.get(Request).id, { lifetime: 'scoped' })
+      .factory(
+        'wrapped',
+        (r) => {
+          try {
+            return r.get(Request).id;
+          } catch (error) {
+            throw new Error('could not read', { cause: error });
+          }
+        },
+        { lifetime: 'scoped' },
+      )
+      .factory('awaits', (r) => Promise.resolve(r.get(Request)), {
+        lifetime: 'scoped',
+      });
+    expect(await failuresOf(container)).toEqual([]);
+  });
+
+  it('reports a failing dispose hook of the throwaway scope', async () => {
+    const container = new Container().factory('ctx', () => ({}), {
+      lifetime: 'scoped',
+      dispose: () => {
+        throw new Error('close failed');
+      },
+    });
+    expect(await failuresOf(container)).toEqual(['close failed']);
+  });
+});

@@ -150,8 +150,10 @@ Things to know:
 - A singleton that depends on `Database` keeps the container's database even inside a unit of work. If a service must
   join the transaction, make it `scoped`; if it must not (an audit log that should survive a rollback), a singleton is
   the way to say so.
-- `start` builds singletons but not scoped services (see [validation](di/validation.md#validation-at-startup)), so a
-  broken `CartService` factory shows up on the first checkout. Test the route.
+- `start` builds singletons but not scoped services (see [validation](di/validation.md#validation-at-startup)), so by
+  default a broken `CartService` factory shows up on the first checkout. Turn on
+  [`validateScoped`](lifecycle.md#check-scoped-services-at-start) to have `start` build each scoped service once, or
+  test the route.
 - The other way is to keep the services singletons and pass the transaction to each method (`create(tx, cart)`). It
   needs no scope, but every method that writes takes the transaction as a parameter.
 
