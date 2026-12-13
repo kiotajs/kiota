@@ -106,14 +106,17 @@ export class RequestPipeline<Req, Res> {
       const interceptor = interceptors[index];
       if (interceptor === undefined) {
         current = await checkInput(current, input);
-        if (handler instanceof ServiceRef) {
-          return thrownIfError(await scope.get(handler.key).handle(current));
-        }
-        return thrownIfError(
-          typeof handler === 'function'
-            ? await handler(current)
-            : await handler.handle(current),
+        const value = thrownIfError(
+          handler instanceof ServiceRef
+            ? await scope.get(handler.key).handle(current)
+            : typeof handler === 'function'
+              ? await handler(current)
+              : await handler.handle(current),
         );
+        // Inside the chain, so interceptors see a mismatch as the handler's
+        // error (a transaction interceptor rolls back).
+        await this.#checkResponse(value, current, input);
+        return value;
       }
       let called = false;
       const next: RequestHandler<Req, Res> = {
@@ -144,7 +147,6 @@ export class RequestPipeline<Req, Res> {
     let value: unknown;
     try {
       value = await run(0, call);
-      await this.#checkResponse(value, call, input);
     } catch (error) {
       thrown.error = error;
       // Too late to answer: the engine cuts the response.
@@ -209,6 +211,8 @@ export class RequestPipeline<Req, Res> {
   ): Promise<void> {
     if (!this.#responses.enabled || !('method' in input)) return;
     if (value === undefined || value === responded) return;
+    // Answered through `call.response` already: the value is never sent.
+    if (this.#engine.headersSent(call.response)) return;
     const status =
       (value instanceof Reply ? value.status : undefined) ??
       this.#engine.statusCode(call.response);

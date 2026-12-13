@@ -8,6 +8,7 @@ import {
   reply,
   type Logger,
   type ResponseInfo,
+  type StandardSchema,
 } from '../../src/index.js';
 import { FakeEngine } from './fake-engine.js';
 
@@ -193,5 +194,79 @@ describe('Response validation', () => {
     expect(log.warnings).toEqual([
       expect.stringMatching(/^GET \/ sent 200, which doesn't match its schema/),
     ]);
+  });
+
+  it('lets interceptors see a mismatch as the handler’s error', async () => {
+    const engine = new FakeEngine();
+    const seen: unknown[] = [];
+    await using app = new Application(engine, { validateResponses: 'throw' })
+      .intercept(async (call, next) => {
+        try {
+          return await next.handle(call);
+        } catch (error) {
+          seen.push(error);
+          return reply(502, 'rolled back');
+        }
+      })
+      .get('/', () => ({ id: 1 }), { responses: { 200: Order } });
+    await app.start();
+    expect(await engine.send('GET', '/')).toMatchObject({
+      status: 502,
+      body: 'rolled back',
+    });
+    expect(seen).toEqual([expect.any(ResponseValidationError)]);
+  });
+
+  it('skips a value returned after the handler responded itself', async () => {
+    const engine = new FakeEngine();
+    await using app = new Application(engine, {
+      validateResponses: 'throw',
+    }).get(
+      '/',
+      ({ response }) => {
+        response.sent = true;
+        response.body = 'sent';
+        return { id: 1 };
+      },
+      { responses: { 200: Order } },
+    );
+    await app.start();
+    expect((await engine.send('GET', '/')).body).toBe('sent');
+  });
+
+  it('logs, rather than fails, a body that can’t be checked, with warn', async () => {
+    const throwing: StandardSchema = {
+      '~standard': {
+        version: 1,
+        vendor: 'test',
+        validate: () => {
+          throw new Error('schema broke');
+        },
+      },
+    };
+    const engine = new FakeEngine();
+    const log = recordingLog();
+    await using app = new Application(engine, {
+      validateResponses: 'warn',
+      log,
+    })
+      .get('/big', () => ({ id: 1n }), { responses: { 200: Order } })
+      .get('/schema', () => ({ id: 'o1' }), { responses: { 200: throwing } });
+    await app.start();
+    expect((await engine.send('GET', '/big')).body).toEqual({ id: 1n });
+    expect((await engine.send('GET', '/schema')).body).toEqual({ id: 'o1' });
+    expect(log.warnings).toEqual([
+      'GET /big sent 200; its body could not be checked:',
+      'GET /schema sent 200; its body could not be checked:',
+    ]);
+  });
+
+  it('fails the request when a body can’t be checked, with throw', async () => {
+    const engine = new FakeEngine();
+    await using app = new Application(engine, {
+      validateResponses: 'throw',
+    }).get('/big', () => ({ id: 1n }), { responses: { 200: Order } });
+    await app.start();
+    await expect(engine.send('GET', '/big')).rejects.toThrow(TypeError);
   });
 });

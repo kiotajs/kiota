@@ -71,7 +71,8 @@ export async function validateContainer(
  * Builds every scoped service once in a throwaway scope, where each key in
  * `scopeValues` is a stand-in that throws when used. A service whose build
  * fails because it used a stand-in is skipped: only a real scope can tell.
- * The scope is disposed afterwards, and a disposal failure is reported too.
+ * A key in `scopeValues` that can't take a scope value is reported. The
+ * scope is disposed afterwards, and a disposal failure is reported too.
  */
 async function checkScoped(
   resolution: Resolution,
@@ -81,31 +82,42 @@ async function checkScoped(
   const { registry, root } = resolution;
   root.assertOpen();
   const store: InstanceStore = resolution.openScope();
-  for (const key of scopeValues) {
-    registry.registerScopeValue(key, standIn(key), store);
-  }
-  for (const [key, registration] of registry.entries()) {
-    if (registration.kind === 'alias') continue;
-    const providers =
-      registration.kind === 'multi' ? registration.providers : [registration];
-    for (const provider of providers) {
-      if (provider.kind !== 'factory' || provider.lifetime !== 'scoped') {
-        continue;
-      }
-      root.assertOpen();
+  const reportReal = (key: Key, error: unknown): void => {
+    for (const real of realErrors(error)) report(key, real);
+  };
+  try {
+    for (const key of scopeValues) {
       try {
-        const instance = resolution.provide(provider, key, store, []);
-        if (isPromiseLike(instance)) await instance;
+        registry.registerScopeValue(key, standIn(key), store);
       } catch (error) {
-        root.assertOpen();
-        if (!usedStandIn(error)) report(key, error);
+        // Such as a multi key, which no scope can give a value either.
+        report(key, error);
       }
     }
-  }
-  try {
-    await store.dispose();
-  } catch (error) {
-    if (!usedStandIn(error)) report('the throwaway scope', error);
+    for (const [key, registration] of registry.entries()) {
+      if (registration.kind === 'alias') continue;
+      const providers =
+        registration.kind === 'multi' ? registration.providers : [registration];
+      for (const provider of providers) {
+        if (provider.kind !== 'factory' || provider.lifetime !== 'scoped') {
+          continue;
+        }
+        root.assertOpen();
+        try {
+          const instance = resolution.provide(provider, key, store, []);
+          if (isPromiseLike(instance)) await instance;
+        } catch (error) {
+          root.assertOpen();
+          reportReal(key, error);
+        }
+      }
+    }
+  } finally {
+    try {
+      await store.dispose();
+    } catch (error) {
+      reportReal('the throwaway scope', error);
+    }
   }
 }
 
@@ -140,18 +152,22 @@ function standIn(key: Key): unknown {
   });
 }
 
-/** Whether `error`, or any error it holds, came from a stand-in. */
-function usedStandIn(error: unknown, seen = new Set<unknown>()): boolean {
-  if (error instanceof StandInError) return true;
-  if (!(error instanceof Error) || seen.has(error)) return false;
+/**
+ * The failures in `error` that didn't come from a stand-in: none for a
+ * `StandInError` or an error caused by one, each such member of an
+ * `AggregateError` (several disposals failing together), else `error`.
+ */
+function realErrors(error: unknown, seen = new Set<unknown>()): unknown[] {
+  if (error instanceof StandInError) return [];
+  if (!(error instanceof Error) || seen.has(error)) return [error];
   seen.add(error);
-  if (
-    error instanceof AggregateError &&
-    (error.errors as unknown[]).some((e) => usedStandIn(e, seen))
-  ) {
-    return true;
+  if (error instanceof AggregateError && error.errors.length > 0) {
+    return (error.errors as unknown[]).flatMap((e) => realErrors(e, seen));
   }
-  return usedStandIn(error.cause, seen);
+  if (error.cause !== undefined && realErrors(error.cause, seen).length === 0) {
+    return [];
+  }
+  return [error];
 }
 
 /**
