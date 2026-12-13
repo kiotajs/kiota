@@ -20,8 +20,35 @@ npm install --save-dev @kiotajs/testing
   [below](#testing-without-a-server)).
 
 The client has `request(path, init?)`, which takes `fetch` options plus `json` (sent as a JSON body), and a shortcut per
-method: `get`, `post`, `put`, `patch` and `delete`. Each returns the `fetch` `Response`. Most examples in these docs use
-it.
+method: `get`, `post`, `put`, `patch` and `delete`. Each returns the `fetch` `Response`, whose `json<T>()` takes the type
+you expect the body to have (it is parsed, not checked; `unknown` without one). `options.headers` sets headers for every
+request, as an object, a `Headers` or a list of pairs, such as a token; a request's own headers replace them by name.
+Most examples in these docs use it.
+
+```ts
+import { Application, HttpError } from '@kiotajs/core';
+import { ExpressEngine } from '@kiotajs/express';
+import { testClient } from '@kiotajs/testing';
+
+interface User {
+  id: string;
+  name: string;
+}
+
+const app = new Application(new ExpressEngine()).get('/me', ({ headers }) => {
+  if (headers.get('authorization') !== 'Bearer ada') throw new HttpError(401);
+  return { id: '7', name: 'Ada' } satisfies User;
+});
+
+await using client = await testClient(app, {
+  headers: { authorization: 'Bearer ada' },
+});
+
+const me = await (await client.get('/me')).json<User>();
+console.log(me.name); // Ada
+const anonymous = await client.get('/me', { headers: { authorization: '' } });
+console.log(anonymous.status); // 401
+```
 
 ## Testing without a server
 

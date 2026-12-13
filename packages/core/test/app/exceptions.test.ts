@@ -393,3 +393,26 @@ describe('Errors thrown by exception handlers', () => {
     }
   });
 });
+
+describe('HttpError headers', () => {
+  it('are sent with the Problem Details response', async () => {
+    const engine = new FakeEngine();
+    await using app = new Application(engine).get('/me', () => {
+      throw new HttpError(401, undefined, {
+        headers: {
+          'www-authenticate': 'Bearer realm="api"',
+          'Content-Type': 'text/plain',
+        },
+      });
+    });
+    await app.start();
+
+    const response = await engine.send('GET', '/me');
+    expect(response.status).toBe(401);
+    expect(response.headers).toEqual({
+      'www-authenticate': 'Bearer realm="api"',
+      'content-type': 'application/problem+json',
+    });
+    expect(new HttpError(429).headers).toEqual({});
+  });
+});

@@ -4,6 +4,7 @@ import type { HttpEngine } from './engine.js';
 import { ApplicationError } from './errors.js';
 import type { ExceptionHandlers } from './exceptions.js';
 import { HttpError, Reply, responded } from './http.js';
+import type { Logger } from './log.js';
 import { readParam, readQuery, type RequestView } from './request.js';
 import { ServiceRef } from './service.js';
 import type {
@@ -26,17 +27,20 @@ export class RequestPipeline<Req, Res> {
   readonly #container: Container;
   readonly #exceptions: ExceptionHandlers<Req, Res>;
   readonly #onResponse: readonly ResponseHook<Req, Res>[];
+  readonly #log: Logger;
 
   constructor(
     engine: HttpEngine<Req, Res>,
     container: Container,
     exceptions: ExceptionHandlers<Req, Res>,
     onResponse: readonly ResponseHook<Req, Res>[],
+    log: Logger,
   ) {
     this.#engine = engine;
     this.#container = container;
     this.#exceptions = exceptions;
     this.#onResponse = onResponse;
+    this.#log = log;
   }
 
   async handle(
@@ -62,11 +66,18 @@ export class RequestPipeline<Req, Res> {
     // A handler that responds itself may still be sending: wait, so hooks
     // see the final status and the scope outlives the response.
     await this.#engine.finished(response);
-    await this.#notify(
-      call,
-      { status: this.#engine.statusCode(response), ...thrown },
-      started,
-    );
+    const status = this.#engine.statusCode(response);
+    // An error answered with a server error status, such as by
+    // `exception(Error, 500)`, is still a fault to look into. One thrown as
+    // an `HttpError` was meant as the answer.
+    if (
+      'error' in thrown &&
+      !(thrown.error instanceof HttpError) &&
+      status >= 500
+    ) {
+      this.#log.error('A request failed:', thrown.error);
+    }
+    await this.#notify(call, { status, ...thrown }, started);
   }
 
   /**

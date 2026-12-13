@@ -292,6 +292,7 @@ export class Application<Req = unknown, Res = unknown>
       this.container,
       this.#exceptions,
       this.#onResponse,
+      this.log,
     );
     for (const route of this.#routes) {
       const interceptors = route.interceptors.flat();

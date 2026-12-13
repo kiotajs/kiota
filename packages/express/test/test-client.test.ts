@@ -1,4 +1,4 @@
-import { describe, expect, it } from 'vitest';
+import { describe, expect, expectTypeOf, it } from 'vitest';
 import { Application, reply } from '@kiotajs/core';
 import { ExpressEngine, type ExpressModule } from '../src/index.js';
 import { testClient } from '@kiotajs/testing';
@@ -47,5 +47,48 @@ describe('testClient', () => {
     await client.close();
     expect(stopped).toBe(true);
     await expect(client.get('/')).rejects.toThrow();
+  });
+});
+
+describe('testClient options and responses', () => {
+  it('sends default headers with every request, a request’s own winning', async () => {
+    const app = new Application(new ExpressEngine()).get(
+      '/whoami',
+      ({ headers }) => ({
+        authorization: headers.get('authorization'),
+        tenant: headers.get('x-tenant'),
+        type: headers.get('content-type'),
+      }),
+    );
+    await using client = await testClient(app, {
+      headers: new Headers({ authorization: 'Bearer a', 'x-tenant': 'one' }),
+    });
+
+    expect(await (await client.get('/whoami')).json()).toEqual({
+      authorization: 'Bearer a',
+      tenant: 'one',
+      type: null,
+    });
+    const own = await client.get('/whoami', {
+      headers: [['Authorization', 'Bearer b']],
+    });
+    expect(await own.json()).toMatchObject({
+      authorization: 'Bearer b',
+      tenant: 'one',
+    });
+  });
+
+  it('types json() with the expected body', async () => {
+    await using client = await testClient(
+      new Application(new ExpressEngine()).install(users),
+    );
+    await client.post('/users', { json: { id: '1', name: 'Ada' } });
+
+    const user = await (await client.get('/users/1')).json<{ name: string }>();
+    expectTypeOf(user).toEqualTypeOf<{ name: string }>();
+    expect(user.name).toBe('Ada');
+    expectTypeOf(
+      await (await client.get('/users/1')).json(),
+    ).toEqualTypeOf<unknown>();
   });
 });

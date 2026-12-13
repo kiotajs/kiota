@@ -656,6 +656,38 @@ describe('ExpressEngine', () => {
     expect(await response.text()).toBe('ok');
   });
 
+  it('logs a server error an exception handler answered, once', async () => {
+    const errors: unknown[] = [];
+    const error = new Error('db down');
+    await using app = new Application(new ExpressEngine(), {
+      log: recordErrors(errors),
+    })
+      .exception(Error, 500)
+      .get('/', () => {
+        throw error;
+      });
+    const response = await (await serve(app))('/');
+
+    expect(response.status).toBe(500);
+    expect(await response.json()).not.toHaveProperty('detail');
+    expect(errors).toEqual([error]);
+  });
+
+  it('sends the headers of an HttpError', async () => {
+    await using app = new Application(new ExpressEngine()).get('/', () => {
+      throw new HttpError(429, 'Slow down', {
+        headers: { 'retry-after': '120' },
+      });
+    });
+    const response = await (await serve(app))('/');
+
+    expect(response.status).toBe(429);
+    expect(response.headers.get('retry-after')).toBe('120');
+    expect(response.headers.get('content-type')).toMatch(
+      /^application\/problem\+json/,
+    );
+  });
+
   it('disposes request scopes after responding, and the container on stop', async () => {
     const events: string[] = [];
     const app = new Application(new ExpressEngine());
