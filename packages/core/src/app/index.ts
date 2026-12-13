@@ -74,4 +74,4 @@ export type {
   ListenOptions,
   StopOptions,
 } from './engine.js';
-export type { CheckReturn, JsonOf } from './returns.js';
+export type { CheckReturn, ExtraFields, JsonOf, Register } from './returns.js';
