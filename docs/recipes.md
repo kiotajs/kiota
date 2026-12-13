@@ -1,0 +1,248 @@
+# Recipes
+
+> **Packages:** `@kiotajs/core`, `@kiotajs/express`
+
+Short answers to common needs, built from what kiota already has: one database transaction across several services,
+CORS and security headers, access logs, and a readiness check.
+
+## One transaction across several services
+
+A use case such as checkout often runs several services, say `CartService` and `OrderService`, that must all write
+through one database transaction, and roll back together if any of them fails. Most database libraries hand you the
+transaction in a callback (`db.transaction(async (tx) => ...)`). Rather than building the services by hand inside it,
+start a [scope](di/resolution.md#scopes) for the transaction, where the transaction is a [scope
+value](di/resolution.md#scope-values) under the database's key. Every service resolved from that scope then gets the
+transaction where it asked for the database.
+
+Two things make it work:
+
+- **The services that should join the transaction are `scoped`**, not singletons. A singleton belongs to the container
+  and never sees a scope value, so it would keep writing through the database outside the transaction. Outside a unit of
+  work, a scoped service resolved from the request's scope gets the container's database, as before, at the cost of one
+  construction per request.
+- **The scope is a new one, from the container.** A request's scope can't start a scope of its own, so a small
+  `UnitOfWork` service holds the container and starts one per transaction. It is disposed before the transaction ends,
+  so scoped services close first, then the transaction commits, or rolls back if the work threw.
+
+```ts
+import {
+  Application,
+  Container,
+  Token,
+  service,
+  type Call,
+  type RequestHandler,
+  type Scope,
+} from '@kiotajs/core';
+import { ExpressEngine, type ExpressModule } from '@kiotajs/express';
+import { testClient } from '@kiotajs/testing';
+
+// What the services need from the database, and what both the database and a
+// transaction provide (as a Drizzle or Kysely transaction does).
+interface Db {
+  insert(table: string, row: string): void;
+  transaction<T>(work: (tx: Db) => Promise<T>): Promise<T>;
+}
+const Database = new Token<Db>('Database');
+
+// A stand-in database that logs what happens, so the example can show it.
+class MemoryDb implements Db {
+  constructor(
+    readonly log: string[] = [],
+    private readonly name = 'db',
+  ) {}
+  insert(table: string, row: string): void {
+    this.log.push(`${this.name}: insert ${row} into ${table}`);
+  }
+  async transaction<T>(work: (tx: Db) => Promise<T>): Promise<T> {
+    this.log.push('begin');
+    try {
+      const result = await work(new MemoryDb(this.log, 'tx'));
+      this.log.push('commit');
+      return result;
+    } catch (error) {
+      this.log.push('rollback');
+      throw error;
+    }
+  }
+}
+
+class CartService {
+  constructor(private readonly db: Db) {}
+  close(cart: string): void {
+    this.db.insert('carts', `${cart} closed`);
+  }
+}
+
+class OrderService {
+  constructor(private readonly db: Db) {}
+  create(cart: string): string {
+    if (cart === 'empty') throw new Error('Nothing to order');
+    this.db.insert('orders', `order for ${cart}`);
+    return `order for ${cart}`;
+  }
+}
+
+/** Runs `work` in one transaction, with services resolved from a scope that holds it. */
+class UnitOfWork {
+  constructor(
+    private readonly container: Container,
+    private readonly db: Db,
+  ) {}
+
+  run<T>(work: (scope: Scope) => T | Promise<T>): Promise<T> {
+    return this.db.transaction(async (tx) => {
+      await using scope = this.container.createScope().value(Database, tx);
+      return await work(scope);
+    });
+  }
+}
+
+class CheckoutHandler implements RequestHandler {
+  constructor(private readonly unitOfWork: UnitOfWork) {}
+
+  handle({ param }: Call): Promise<unknown> {
+    const cart = param('cart');
+    return this.unitOfWork.run((scope) => {
+      scope.get(CartService).close(cart);
+      return { order: scope.get(OrderService).create(cart) };
+    });
+  }
+}
+
+const checkout: ExpressModule = (app) => {
+  app.container
+    .value(Database, new MemoryDb())
+    .factory(CartService, (r) => new CartService(r.get(Database)), {
+      lifetime: 'scoped',
+    })
+    .factory(OrderService, (r) => new OrderService(r.get(Database)), {
+      lifetime: 'scoped',
+    })
+    .factory(UnitOfWork, (r) => new UnitOfWork(app.container, r.get(Database)))
+    .factory(CheckoutHandler, (r) => new CheckoutHandler(r.get(UnitOfWork)));
+  app.post('/carts/:cart/checkout', service(CheckoutHandler));
+};
+
+const app = new Application(new ExpressEngine()).install(checkout);
+await using client = await testClient(app);
+const { log } = app.container.get(Database) as MemoryDb;
+
+await client.post('/carts/7/checkout');
+console.log(log);
+// [ 'begin', 'tx: insert 7 closed into carts', 'tx: insert order for 7 into orders', 'commit' ]
+
+log.length = 0;
+console.log((await client.post('/carts/empty/checkout')).status); // 500
+console.log(log); // [ 'begin', 'tx: insert empty closed into carts', 'rollback' ]
+```
+
+Things to know:
+
+- The unit of work's scope is not the request's scope. It sees the container's registrations and singletons, but not
+  the request's scope values (such as `ExpressRequest`) or the scoped instances the request already built. Pass what the
+  work needs from the request as arguments, as `CheckoutHandler` passes the cart, or add it to the scope with another
+  `.value(...)`.
+- A singleton that depends on `Database` keeps the container's database even inside a unit of work. If a service must
+  join the transaction, make it `scoped`; if it must not (an audit log that should survive a rollback), a singleton is
+  the way to say so.
+- `start` builds singletons but not scoped services (see [validation](di/validation.md#validation-at-startup)), so a
+  broken `CartService` factory shows up on the first checkout. Test the route.
+- The other way is to keep the services singletons and pass the transaction to each method (`create(tx, cart)`). It
+  needs no scope, but every method that writes takes the transaction as a parameter.
+
+## CORS
+
+Express middleware covers CORS. Add it to the engine's Express app, so that it runs before the routes and answers the
+browser's preflight `OPTIONS` requests itself. With the [`cors`](https://www.npmjs.com/package/cors) package:
+
+```ts
+import cors from 'cors';
+import { Application } from '@kiotajs/core';
+import { ExpressEngine } from '@kiotajs/express';
+import { testClient } from '@kiotajs/testing';
+
+const engine = new ExpressEngine();
+engine.app.use(cors({ origin: ['https://shop.example.com'] }));
+const app = new Application(engine).get('/products', () => [{ id: 1 }]);
+
+await using client = await testClient(app);
+const response = await client.get('/products', {
+  headers: { origin: 'https://shop.example.com' },
+});
+console.log(response.headers.get('access-control-allow-origin')); // https://shop.example.com
+```
+
+The middleware sets the headers on errors too: an `HttpError`'s Problem Details and the app's 404 are sent through the
+same Express response.
+
+## Security headers
+
+The same goes for security headers. [`helmet`](https://www.npmjs.com/package/helmet) sets a sensible set of them and
+removes `X-Powered-By`. To remove only `X-Powered-By`, `engine.app.disable('x-powered-by')` is enough; there is no need
+to pass an Express app of your own for it.
+
+```ts
+import helmet from 'helmet';
+import { Application } from '@kiotajs/core';
+import { ExpressEngine } from '@kiotajs/express';
+import { testClient } from '@kiotajs/testing';
+
+const engine = new ExpressEngine();
+engine.app.use(helmet());
+const app = new Application(engine).get('/', () => 'home');
+
+await using client = await testClient(app);
+const response = await client.get('/');
+console.log(response.headers.get('x-content-type-options')); // nosniff
+console.log(response.headers.has('x-powered-by')); // false
+```
+
+## Access logs
+
+An [interceptor](interceptors.md) doesn't see the status the client got, since errors are answered outside every
+interceptor. A [response hook](responses.md#response-hooks) does: `app.onResponse` runs once each request is answered,
+unmatched ones included, with the status, the error if something threw, and the duration. Write the line to `app.log`,
+so it goes wherever the app's [logger](logging.md) goes:
+
+```ts
+import { Application, HttpError, type Logger } from '@kiotajs/core';
+import { ExpressEngine } from '@kiotajs/express';
+import { testClient } from '@kiotajs/testing';
+
+const lines: string[] = [];
+const log: Logger = {
+  debug: () => undefined,
+  info: (message) => lines.push(message),
+  warn: (message) => lines.push(`warn: ${message}`),
+  error: (message) => lines.push(`error: ${message}`),
+};
+
+const app = new Application(new ExpressEngine(), { log })
+  .onResponse(({ method, path }, { status, duration }) => {
+    const line = `${method} ${path} ${String(status ?? 500)} ${duration.toFixed(0)}ms`;
+    if (status === undefined || status >= 500) app.log.warn(line);
+    else app.log.info(line);
+  })
+  .get('/', () => 'home')
+  .get('/fail', () => {
+    throw new HttpError(503);
+  });
+
+await using client = await testClient(app);
+await client.get('/');
+await client.get('/fail');
+
+console.log(lines.slice(1).map((line) => line.replace(/\d+ms$/, '…ms')));
+// [ 'GET / 200 …ms', 'warn: GET /fail 503 …ms' ]
+```
+
+`status` is `undefined` when the app left an error to the engine, which answers it with a `500` and logs it itself.
+`info.error` holds what was thrown, for a line that names it. `call.path` doesn't include the query string, so query
+parameters such as tokens don't end up in the log.
+
+## Readiness check
+
+A readiness endpoint that turns ready once the engine listens, and not ready as soon as the app begins to stop, is a
+pair of [lifecycle hooks](lifecycle.md#lifecycle-hooks): `onReady` and `onStopping`. [Lifecycle](lifecycle.md) has the
+complete recipe, with the wait that lets a load balancer stop sending traffic before the engine stops.

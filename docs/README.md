@@ -33,7 +33,8 @@ so the examples stay true to the code.
 ## Routing
 
 - [Routing](routing.md): routes, paths and groups.
-- [Handlers as services](handlers.md): handlers resolved from the container, and choosing their lifetime.
+- [Handlers as services](handlers.md): handlers resolved from the container, choosing their lifetime, and what `start`
+  checks.
 - [Interceptors](interceptors.md): code that wraps handlers, for every route, a group or one route.
 
 ## Requests and responses
@@ -45,6 +46,11 @@ so the examples stay true to the code.
 ## Testing
 
 - [Testing](testing.md): `testClient`, `TestEngine` and `testCall`.
+
+## Recipes
+
+- [Recipes](recipes.md): one transaction across several services, CORS, security headers, access logs and a readiness
+  check.
 
 ## Extending kiota
 
