@@ -4,7 +4,7 @@ import type {
   Key,
   Scope,
 } from '../di/index.js';
-import type { Schema } from './schema.js';
+import type { Schema, StandardSchema } from './schema.js';
 import type {
   ConfigKey,
   ConfigOptions,
@@ -30,12 +30,16 @@ export interface Call<
   Req = unknown,
   Res = unknown,
   P extends Params = Params,
-> extends RequestView {
+  I extends RouteInput = RouteInput,
+> extends Omit<RequestView, 'params'> {
   /**
    * The route's path parameters, such as `{ id: '7' }` for `/users/:id`;
-   * empty when no route matched.
+   * empty when no route matched. When the route declares a `params`
+   * schema, the handler gets what the schema returns instead, such as
+   * `{ id: 7 }`; interceptors, which run before the check, get the
+   * strings.
    */
-  readonly params: P;
+  readonly params: DeclaredOr<I, 'params', P>;
   /** The engine's request object. */
   readonly request: Req;
   /** The engine's response object. */
@@ -52,8 +56,11 @@ export interface Call<
    * that returns the typed body and throws when it is invalid. An invalid
    * body answers `400` with Problem Details listing each problem under
    * `errors`.
+   *
+   * On a route that declares a `body` schema, `receive()` with no argument
+   * returns the body that schema checked before the handler ran.
    */
-  readonly receive: <T>(schema: Schema<T>) => Promise<T>;
+  readonly receive: Receive<I>;
   /**
    * The path parameter `name`, such as `id` in `/users/:id`, as a string.
    * With `schema` (the kinds `receive` takes, such as `z.coerce.number()`),
@@ -71,9 +78,58 @@ export interface Call<
    * an object with a string for each key given once, and an array of
    * strings for a key given more than once. A query the schema refuses
    * answers `400` with Problem Details listing each problem under `errors`.
+   *
+   * On a route that declares a `query` schema, `parseQuery()` with no
+   * argument returns the query that schema checked before the handler ran.
    */
-  readonly parseQuery: <T>(schema: Schema<T>) => Promise<T>;
+  readonly parseQuery: ParseQuery<I>;
 }
+
+/**
+ * What a schema returns once it accepts a value: `User` for a
+ * `StandardSchema<User>`, or what a function schema resolves to.
+ */
+export type SchemaOutput<S> =
+  S extends StandardSchema<infer T>
+    ? T
+    : S extends (value: unknown) => infer R
+      ? Awaited<R>
+      : never;
+
+/** The output of the schema `I` declares under `K`, or `Otherwise`. */
+type DeclaredOr<I, K extends keyof RouteInput, Otherwise> = I extends {
+  readonly [Key in K]: infer S extends Schema<unknown>;
+}
+  ? SchemaOutput<S>
+  : Otherwise;
+
+/** The input schemas `options` declares, without its other options. */
+export type InputOf<O extends RouteInput> = {
+  readonly [K in keyof O as K extends keyof RouteInput ? K : never]: Exclude<
+    O[K],
+    undefined
+  >;
+};
+
+/** `call.receive`: with no argument too when the route declares `body`. */
+export type Receive<I extends RouteInput = RouteInput> = I extends {
+  readonly body: infer S extends Schema<unknown>;
+}
+  ? {
+      (): Promise<SchemaOutput<S>>;
+      <T>(schema: Schema<T>): Promise<T>;
+    }
+  : <T>(schema: Schema<T>) => Promise<T>;
+
+/** `call.parseQuery`: with no argument too when the route declares `query`. */
+export type ParseQuery<I extends RouteInput = RouteInput> = I extends {
+  readonly query: infer S extends Schema<unknown>;
+}
+  ? {
+      (): Promise<SchemaOutput<S>>;
+      <T>(schema: Schema<T>): Promise<T>;
+    }
+  : <T>(schema: Schema<T>) => Promise<T>;
 
 /** The names `call.param` takes: those of `P`, any string for `Params`. */
 export type ParamName<P extends Params> = keyof P & string;
@@ -95,8 +151,11 @@ export interface RequestHandler<
   Req = unknown,
   Res = unknown,
   P extends Params = Params,
+  // A handler written for a plain call also handles one for a route that
+  // declares input: it reads the body by passing a schema itself.
+  in I extends RouteInput = RouteInput,
 > {
-  handle(call: Call<Req, Res, P>): unknown;
+  handle(call: Call<Req, Res, P, I>): unknown;
 }
 
 /**
@@ -120,7 +179,8 @@ export type HandlerFunction<
   Req = unknown,
   Res = unknown,
   P extends Params = Params,
-> = (call: Call<Req, Res, P>) => unknown;
+  I extends RouteInput = RouteInput,
+> = (call: Call<Req, Res, P, I>) => unknown;
 
 /** An interceptor as a function: `Interceptor.intercept` on its own. */
 export type InterceptorFunction<Req = unknown, Res = unknown> = (
@@ -137,10 +197,11 @@ export type HandlerLike<
   Req = unknown,
   Res = unknown,
   P extends Params = Params,
+  I extends RouteInput = RouteInput,
 > =
-  | HandlerFunction<Req, Res, P>
-  | RequestHandler<Req, Res, P>
-  | ServiceRef<RequestHandler<Req, Res, P>>;
+  | HandlerFunction<Req, Res, P, I>
+  | RequestHandler<Req, Res, P, I>
+  | ServiceRef<RequestHandler<Req, Res, P, I>>;
 
 /**
  * What `intercept` takes: a function, which is called; an `Interceptor`
@@ -152,13 +213,107 @@ export type InterceptorLike<Req = unknown, Res = unknown> =
   | Interceptor<Req, Res>
   | ServiceRef<Interceptor<Req, Res>>;
 
+/**
+ * The schemas a route declares for its input. The app checks each one
+ * before the handler runs (after the interceptors), answering `400` with
+ * Problem Details when it fails, and the handler gets the checked values:
+ * `params` as `call.params`, the body from `receive()` and the query from
+ * `parseQuery()`, both with no argument. Tools such as `@kiotajs/openapi`
+ * read them from `app.routes()` to describe the route.
+ */
+export interface RouteInput {
+  /** The request body's schema. */
+  readonly body?: Schema<unknown>;
+  /** The query string's schema: an object of strings, as `parseQuery` builds it. */
+  readonly query?: Schema<unknown>;
+  /** The path parameters' schema: an object of strings, such as `{ id: '7' }`. */
+  readonly params?: Schema<unknown>;
+}
+
+/**
+ * One response a route can send, for documentation: its body's schema, or
+ * an object with a description, a schema, a content type and headers.
+ * kiota never checks responses against it.
+ */
+export type ResponseDoc =
+  | StandardSchema
+  | {
+      readonly description?: string;
+      readonly schema?: StandardSchema;
+      /** Defaults to `application/json`, or `application/problem+json` for an error status. */
+      readonly contentType?: string;
+      readonly headers?: Readonly<
+        Record<
+          string,
+          { readonly description?: string; readonly schema?: StandardSchema }
+        >
+      >;
+    };
+
+/** The responses a route documents, by status, such as `{ 201: Order, 404: { description: 'No such cart' } }`. */
+export interface RouteResponses {
+  readonly [status: number]: ResponseDoc;
+  /** Any other status. */
+  readonly default?: ResponseDoc;
+}
+
+/**
+ * What a route says about itself, for documentation such as an OpenAPI
+ * document. kiota keeps it, merged with the route's groups, and returns it
+ * from `app.routes()`; it changes nothing about how the route runs.
+ */
+export interface RouteDoc {
+  /** A short summary, such as `Complete a cart`. */
+  readonly summary?: string;
+  /** A longer description; Markdown is common. */
+  readonly description?: string;
+  /** Tags that group routes, such as `['orders']`; a group's come first. */
+  readonly tags?: readonly string[];
+  /** A unique name for the operation, such as `completeCart`. */
+  readonly operationId?: string;
+  /** Whether the route is deprecated. */
+  readonly deprecated?: boolean;
+  /** Leave the route out of generated documentation. It still runs. */
+  readonly hidden?: boolean;
+  /** The responses the route sends, by status. */
+  readonly responses?: RouteResponses;
+  /**
+   * Anything else for tools to read, such as OpenAPI `x-` fields or
+   * security requirements. Group and route entries are merged, the
+   * route's winning.
+   */
+  readonly extensions?: Readonly<Record<string, unknown>>;
+}
+
+/**
+ * What a group passes on to each of its routes: tags (added before the
+ * route's own), `deprecated` and `hidden` (unless the route sets them), and
+ * responses and extensions (merged, the route's winning).
+ */
+export type GroupOptions = Pick<
+  RouteDoc,
+  'tags' | 'deprecated' | 'hidden' | 'responses' | 'extensions'
+>;
+
 /** Options for one route, the last argument of `route`, `get` and the rest. */
-export interface RouteOptions<Req = unknown, Res = unknown> {
+export interface RouteOptions<Req = unknown, Res = unknown>
+  extends RouteDoc, RouteInput {
   /**
    * Interceptors for this route only. They run inside the app's and its
    * groups' interceptors, first listed outermost.
    */
   readonly intercept?: readonly InterceptorLike<Req, Res>[];
+}
+
+/**
+ * A route as `app.routes()` lists it: its method, its full path (group
+ * prefixes included), its input schemas and its documentation, merged with
+ * its groups'. Its handler and interceptors are not listed.
+ */
+export interface RouteInfo extends RouteDoc, RouteInput {
+  readonly method: HttpMethod;
+  /** The full path in the engine's syntax, such as `/admin/shops/:shopId/orders`. */
+  readonly path: string;
 }
 
 /**
@@ -172,66 +327,154 @@ export interface Routes<
   Prefix extends string = '',
 > {
   /**
+   * The path prefix of these routes, such as `/admin/shops/:shopId` in a
+   * group (the enclosing groups' prefixes included), or `''` for the app.
+   */
+  readonly prefix: Prefix;
+  /**
    * Add an interceptor for every route here (in a group, every route of the
    * group), whenever the route was added. Interceptors run in the order
    * they were added, the first outermost; the app's run outside a group's.
    * The app's own also run for requests no route matched, around the 404.
    */
   intercept(interceptor: InterceptorLike<Req, Res>): this;
-  /** Add a route. `path` uses the engine's syntax, such as `/users/:id`. */
-  route<Path extends string>(
+  /**
+   * Add a route. `path` uses the engine's syntax, such as `/users/:id`.
+   * `options` can declare input schemas (`body`, `query`, `params`), which
+   * are checked before the handler runs and type what it reads, and
+   * documentation (`summary`, `tags`, `responses`...), which
+   * `app.routes()` lists.
+   */
+  route<
+    Path extends string,
+    const O extends RouteOptions<Req, Res> = RouteOptions<Req, Res>,
+  >(
     method: HttpMethod,
     path: Path,
-    handler: HandlerLike<Req, Res, RouteParams<Prefix, Path>>,
-    options?: RouteOptions<Req, Res>,
+    handler: HandlerLike<
+      Req,
+      Res,
+      RouteParams<Prefix, Path>,
+      InputOf<NoInfer<O>>
+    >,
+    options?: O,
   ): this;
   /** Add a `GET` route, as `route('GET', ...)`. */
-  get<Path extends string>(
+  get<
+    Path extends string,
+    const O extends RouteOptions<Req, Res> = RouteOptions<Req, Res>,
+  >(
     path: Path,
-    handler: HandlerLike<Req, Res, RouteParams<Prefix, Path>>,
-    options?: RouteOptions<Req, Res>,
+    handler: HandlerLike<
+      Req,
+      Res,
+      RouteParams<Prefix, Path>,
+      InputOf<NoInfer<O>>
+    >,
+    options?: O,
   ): this;
   /** Add a `POST` route, as `route('POST', ...)`. */
-  post<Path extends string>(
+  post<
+    Path extends string,
+    const O extends RouteOptions<Req, Res> = RouteOptions<Req, Res>,
+  >(
     path: Path,
-    handler: HandlerLike<Req, Res, RouteParams<Prefix, Path>>,
-    options?: RouteOptions<Req, Res>,
+    handler: HandlerLike<
+      Req,
+      Res,
+      RouteParams<Prefix, Path>,
+      InputOf<NoInfer<O>>
+    >,
+    options?: O,
   ): this;
   /** Add a `PUT` route, as `route('PUT', ...)`. */
-  put<Path extends string>(
+  put<
+    Path extends string,
+    const O extends RouteOptions<Req, Res> = RouteOptions<Req, Res>,
+  >(
     path: Path,
-    handler: HandlerLike<Req, Res, RouteParams<Prefix, Path>>,
-    options?: RouteOptions<Req, Res>,
+    handler: HandlerLike<
+      Req,
+      Res,
+      RouteParams<Prefix, Path>,
+      InputOf<NoInfer<O>>
+    >,
+    options?: O,
   ): this;
   /** Add a `PATCH` route, as `route('PATCH', ...)`. */
-  patch<Path extends string>(
+  patch<
+    Path extends string,
+    const O extends RouteOptions<Req, Res> = RouteOptions<Req, Res>,
+  >(
     path: Path,
-    handler: HandlerLike<Req, Res, RouteParams<Prefix, Path>>,
-    options?: RouteOptions<Req, Res>,
+    handler: HandlerLike<
+      Req,
+      Res,
+      RouteParams<Prefix, Path>,
+      InputOf<NoInfer<O>>
+    >,
+    options?: O,
   ): this;
   /** Add a `DELETE` route, as `route('DELETE', ...)`. */
-  delete<Path extends string>(
+  delete<
+    Path extends string,
+    const O extends RouteOptions<Req, Res> = RouteOptions<Req, Res>,
+  >(
     path: Path,
-    handler: HandlerLike<Req, Res, RouteParams<Prefix, Path>>,
-    options?: RouteOptions<Req, Res>,
+    handler: HandlerLike<
+      Req,
+      Res,
+      RouteParams<Prefix, Path>,
+      InputOf<NoInfer<O>>
+    >,
+    options?: O,
   ): this;
   /**
    * Add routes under a path prefix, such as `/api`, with interceptors of
-   * their own: `define` receives the group. Groups nest.
+   * their own: `define` receives the group. Groups nest. A helper that
+   * adds a group's routes from another file can be typed with the prefix,
+   * `Routes<Req, Res, '/shops/:shopId'>`, so its handlers see the
+   * prefix's parameters; or with a pattern, such as
+   * `` Routes<Req, Res, `${string}/:shopId`> ``, to fit any prefix that
+   * ends that way.
    */
   group<Path extends string>(
     prefix: Path,
-    define: (group: Routes<Req, Res, `${Prefix}/${Path}`>) => void,
+    define: (group: Routes<Req, Res, JoinPath<Prefix, NoInfer<Path>>>) => void,
+  ): this;
+  /**
+   * Add routes under a path prefix, passing `options` (tags, responses...)
+   * on to each of them.
+   */
+  group<Path extends string>(
+    prefix: Path,
+    options: GroupOptions,
+    define: (group: Routes<Req, Res, JoinPath<Prefix, NoInfer<Path>>>) => void,
   ): this;
 }
+
+/**
+ * `Path` under the prefix `Prefix`, joined as routes are: `/shops/:id`
+ * and `orders` give `/shops/:id/orders`.
+ */
+export type JoinPath<
+  Prefix extends string,
+  Path extends string,
+> = Prefix extends '' | '/'
+  ? Path extends `/${string}`
+    ? Path
+    : `/${Path}`
+  : Path extends '' | '/'
+    ? Prefix
+    : Path extends `/${string}`
+      ? `${Prefix}${Path}`
+      : `${Prefix}/${Path}`;
 
 /** The parameters of the path `Path` in a group under `Prefix`. */
 export type RouteParams<
   Prefix extends string,
   Path extends string,
-> = string extends Prefix | Path
-  ? Params
-  : PathParams<Prefix extends '' ? Path : `${Prefix}/${Path}`>;
+> = string extends Prefix | Path ? Params : PathParams<JoinPath<Prefix, Path>>;
 
 /** Runs as the application starts or stops. */
 export type LifecycleHook = () => unknown;
@@ -283,6 +526,13 @@ export interface ApplicationSetup<Req = unknown, Res = unknown> extends Routes<
   Req,
   Res
 > {
+  /**
+   * The routes added so far, in order, with their full paths, input
+   * schemas and documentation (merged with their groups'), for tools that
+   * describe the app, such as `@kiotajs/openapi`. Read it in an `onStart`
+   * hook to see every route.
+   */
+  routes(): readonly RouteInfo[];
   /** Register the app's services here. */
   readonly container: Container;
   /** The engine that serves the app. */

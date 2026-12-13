@@ -189,7 +189,8 @@ describe('Route interceptors and groups', () => {
       expect('chain' in group).toBe(false);
     });
 
-    expect(keys).toEqual([]);
+    // `prefix` is part of `Routes`.
+    expect(keys).toEqual(['prefix']);
   });
 });
 

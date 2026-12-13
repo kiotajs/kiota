@@ -144,6 +144,56 @@ console.log(invalid.status, await invalid.json());
 // 400 { errors: [{ message: 'Expected a text', path: [] }], title: 'Bad Request', ... }
 ```
 
+## Declare the input in the route options
+
+A route can declare its input instead of passing schemas in the handler: `body`, `query` and `params` in its options.
+The app checks each one before the handler runs (after the [interceptors](interceptors.md), so they can answer first),
+and answers `400` with Problem Details as above when one fails. The handler then gets the checked values, typed from the
+schemas:
+
+- `receive()` and `parseQuery()`, with no argument, return the checked body and query. Passing a schema still works.
+- `params` holds what the `params` schema returned, such as a number id. Interceptors see the strings.
+
+Declared schemas are also what tools such as an OpenAPI generator read, through [`app.routes()`](routing.md#describe-routes),
+so the documentation and the validation can't drift apart.
+
+```ts
+import { z } from 'zod';
+import { Application, reply } from '@kiotajs/core';
+import { ExpressEngine } from '@kiotajs/express';
+import { testClient } from '@kiotajs/testing';
+
+const NewItem = z.object({ name: z.string(), quantity: z.number().int() });
+
+const app = new Application(new ExpressEngine()).post(
+  '/carts/:cartId/items',
+  async ({ params, receive }) => {
+    const item = await receive(); // { name: string; quantity: number }
+    return reply(201, { cart: params.cartId + 1, ...item }); // cartId is a number
+  },
+  {
+    params: z.object({ cartId: z.coerce.number().int() }),
+    body: NewItem,
+  },
+);
+
+await using client = await testClient(app);
+
+const added = await client.post('/carts/7/items', {
+  json: { name: 'tea', quantity: 2 },
+});
+console.log(added.status, await added.json()); // 201 { cart: 8, name: 'tea', quantity: 2 }
+console.log((await client.post('/carts/x/items', { json: {} })).status); // 400
+```
+
+The checks run in order: path parameters, then the query, then the body, and the first that fails answers. A handler
+written for a plain `Call`, such as a `service()` class, still fits a route that declares input; it reads the body by
+passing a schema itself.
+
+TypeScript reads the schemas before it types the handler, except when the options hold an inline interceptor whose
+parameters aren't typed: then it types the handler first, without them. Give such an interceptor typed parameters
+(`(call: Call, next: RequestHandler) => ...`), or define it apart.
+
 ## Details
 
 - The call asks the engine about the request (`readRequest`) the first time `method`, `path`, `params`, `query`,
