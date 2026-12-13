@@ -140,7 +140,8 @@ export async function readConfig<T>(
  * an earlier one whole. A list is always copied, even of one source; a
  * single source (not in a list) is returned as it is. A copy of
  * `process.env` keeps the case of its names, also on Windows, where
- * `process.env` itself ignores it.
+ * `process.env` itself ignores it. Throws a `ConfigError` when sources
+ * that contain themselves would be merged without end.
  *
  * @example
  * mergeConfig([{ mail: { host: 'localhost', port: 25 } }, { mail: { port: 2525 } }]);
@@ -150,15 +151,22 @@ export function mergeConfig(sources: ConfigSources): ConfigSource {
   if (!Array.isArray(sources)) return sources as ConfigSource;
   let merged: ConfigSource = {};
   for (const source of sources as readonly ConfigSource[]) {
-    merged = mergeObjects(merged, source);
+    merged = mergeObjects(merged, source, [], new Set());
   }
   return merged;
 }
 
+// `ancestors` holds the objects of `over` above this one: merging recurses
+// only where both sides hold objects, so it can only go on without end where
+// `over` contains itself.
 function mergeObjects(
   base: ConfigSource,
   over: ConfigSource,
+  path: readonly string[],
+  ancestors: Set<object>,
 ): Record<string, unknown> {
+  if (ancestors.has(over)) throw cycleError(path);
+  ancestors.add(over);
   const merged: Record<string, unknown> = {};
   for (const [key, value] of Object.entries(base)) define(merged, key, value);
   for (const [key, value] of Object.entries(over)) {
@@ -168,11 +176,18 @@ function mergeObjects(
       merged,
       key,
       isPlainObject(current) && isPlainObject(value)
-        ? mergeObjects(current, value)
+        ? mergeObjects(current, value, [...path, key], ancestors)
         : value,
     );
   }
+  ancestors.delete(over);
   return merged;
+}
+
+const CYCLE = 'Contains itself';
+
+function cycleError(path: readonly (string | number)[]): ConfigError {
+  return new ConfigError([{ message: CYCLE, path }]);
 }
 
 // Define rather than assign, so that a `__proto__` key (which JSON.parse
@@ -214,8 +229,8 @@ async function checkEntry<T>(
       issues: [{ message: 'Expected an object of settings', path: [section] }],
     };
   }
-  const result = await check(value ?? {}, schema as Schema<T>);
-  if (!('issues' in result)) return frozen(result);
+  const result = frozen(await check(value ?? {}, schema as Schema<T>));
+  if (!('issues' in result)) return result;
   return {
     ...result,
     issues: result.issues.map((issue) => ({
@@ -229,24 +244,46 @@ async function checkEntry<T>(
  * A checked value with its plain objects and arrays copied and frozen, all
  * the way down, so that a service can't change settings others share. The
  * copies leave the sources alone; class instances, such as a `URL` a schema
- * made, are kept as they are.
+ * made, are kept as they are. A value that contains itself, which can't be
+ * copied, is an issue at the path where it does.
  */
-function frozen<R>(result: R): R {
+function frozen<R>(
+  result: R,
+): R | { readonly issues: readonly ValidationIssue[] } {
   if (typeof result !== 'object' || result === null || !('value' in result)) {
     return result;
   }
-  return { ...result, value: freeze(result.value) };
+  try {
+    return { ...result, value: freeze(result.value, [], new Set()) };
+  } catch (error) {
+    if (error instanceof ConfigError) return { issues: error.issues };
+    throw error;
+  }
 }
 
-function freeze(value: unknown): unknown {
-  if (Array.isArray(value)) return Object.freeze(value.map(freeze));
-  if (!isPlainObject(value)) return value;
-  const copy: Record<string, unknown> =
-    Object.getPrototypeOf(value) === null
-      ? (Object.create(null) as Record<string, unknown>)
-      : {};
-  for (const [key, item] of Object.entries(value))
-    define(copy, key, freeze(item));
+function freeze(
+  value: unknown,
+  path: readonly (string | number)[],
+  ancestors: Set<object>,
+): unknown {
+  if (!Array.isArray(value) && !isPlainObject(value)) return value;
+  if (ancestors.has(value)) throw cycleError(path);
+  ancestors.add(value);
+  let copy: unknown;
+  if (Array.isArray(value)) {
+    copy = value.map((item: unknown, index) =>
+      freeze(item, [...path, index], ancestors),
+    );
+  } else {
+    const object: Record<string, unknown> =
+      Object.getPrototypeOf(value) === null
+        ? (Object.create(null) as Record<string, unknown>)
+        : {};
+    for (const [key, item] of Object.entries(value))
+      define(object, key, freeze(item, [...path, key], ancestors));
+    copy = object;
+  }
+  ancestors.delete(value);
   return Object.freeze(copy);
 }
 

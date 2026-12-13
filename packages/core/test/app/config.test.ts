@@ -181,6 +181,20 @@ describe('mergeConfig', () => {
     expect(({} as Record<string, unknown>).polluted).toBeUndefined();
   });
 
+  it('throws a ConfigError for sources that contain themselves on the same path', () => {
+    const cyclic = (): Record<string, unknown> => {
+      const mail: Record<string, unknown> = { port: 25 };
+      mail.self = mail;
+      return { mail };
+    };
+    expect(() => mergeConfig([cyclic(), cyclic()])).toThrow(
+      expect.objectContaining({
+        name: 'ConfigError',
+        issues: [{ message: 'Contains itself', path: ['mail', 'self'] }],
+      }),
+    );
+  });
+
   it('returns a single source as it is, and copies a list of one', () => {
     const source = { A: '1', B: undefined };
     expect(mergeConfig(source)).toBe(source);
@@ -347,6 +361,33 @@ describe('frozen configuration', () => {
     expect(Object.isFrozen(source.mail)).toBe(false);
     expect(value.mail.url).toBe(source.mail.url);
     expect(Object.isFrozen(value.mail.url)).toBe(false);
+  });
+
+  it('reports a value that contains itself as an issue, not a RangeError', async () => {
+    const source: Record<string, unknown> = { mail: { hosts: ['a'] } };
+    (source.mail as Record<string, unknown>).self = source.mail;
+    const error = await readConfig((s) => s, { from: source }).catch(
+      (e: unknown) => e,
+    );
+    expect(error).toBeInstanceOf(ConfigError);
+    expect((error as ConfigError).issues).toEqual([
+      { message: 'Contains itself', path: ['mail', 'self'] },
+    ]);
+    const inSection = await readConfig((s) => s, {
+      from: source,
+      section: 'mail',
+    }).catch((e: unknown) => e);
+    expect((inSection as ConfigError).issues).toEqual([
+      { message: 'Contains itself', path: ['mail', 'self'] },
+    ]);
+  });
+
+  it('copies a value shared by two keys, which is not a cycle', async () => {
+    const hosts = ['a'];
+    const value = await readConfig((s) => s as { a: string[]; b: string[] }, {
+      from: { a: hosts, b: hosts },
+    });
+    expect(value).toEqual({ a: ['a'], b: ['a'] });
   });
 
   it('freezes what app.config registers', async () => {
