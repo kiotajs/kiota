@@ -77,6 +77,7 @@ export class Application<Req = unknown, Res = unknown>
   readonly prefix = '';
   readonly #routes: Route<Req, Res>[] = [];
   readonly #root: RouteGroup<Req, Res>;
+  readonly #onConfigured: LifecycleHook[] = [];
   readonly #onStart: LifecycleHook[] = [];
   readonly #onStop: LifecycleHook[] = [];
   readonly #onReady: ReadyHook[] = [];
@@ -282,6 +283,12 @@ export class Application<Req = unknown, Res = unknown>
     return this;
   }
 
+  onConfigured(hook: LifecycleHook): this {
+    this.#assertConfiguring('add a configured hook');
+    this.#onConfigured.push(hook);
+    return this;
+  }
+
   onStart(hook: LifecycleHook): this {
     this.#assertConfiguring('add a start hook');
     this.#onStart.push(hook);
@@ -332,8 +339,8 @@ export class Application<Req = unknown, Res = unknown>
   /**
    * Read the configuration, validate the container (with the engine's
    * request and response keys as scope values), check that every handler
-   * and interceptor key is registered, hand the routes to the engine, run
-   * the start hooks, start listening, log the address and run the ready
+   * and interceptor key is registered, run the configured hooks, hand the
+   * routes to the engine, run the start hooks, start listening, log the address and run the ready
    * hooks. If any step fails, the app is stopped (its container disposed)
    * and the error is rethrown. An app starts once.
    */
@@ -361,6 +368,9 @@ export class Application<Req = unknown, Res = unknown>
     });
     const appInterceptors = RouteGroup.ownInterceptors(this.#root);
     assertKeysRegistered(this.#routes, appInterceptors, this.container);
+    // Before the routes, so the engine can set up middleware that must come
+    // first from the configuration just read.
+    for (const hook of this.#onConfigured) await hook();
     const pipeline = new RequestPipeline(
       this.engine,
       this.container,
