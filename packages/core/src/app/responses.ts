@@ -66,12 +66,24 @@ export class ResponseChecker {
     if (this.mode === 'off' || responses === undefined) return;
     const schema = schemaOf(responses[status]);
     if (schema === undefined) return;
-    const body = value instanceof Reply ? value.body : value;
-    const sent = asSent(body);
-    if (sent === skip) return;
-    const result = await check(sent, schema);
-    if (!('issues' in result)) return;
-    const error = new ResponseValidationError(route, status, result.issues);
+    let issues: readonly ValidationIssue[];
+    try {
+      const sent = asSent(value instanceof Reply ? value.body : value);
+      if (sent === skip) return;
+      const result = await check(sent, schema);
+      if (!('issues' in result)) return;
+      issues = result.issues;
+    } catch (error) {
+      // The check itself failed (a body JSON can't hold, a schema that
+      // throws): an error in throw mode, never a failed request in warn.
+      if (this.mode === 'throw') throw error;
+      this.log.warn(
+        `${route} sent ${String(status)}; its body could not be checked:`,
+        error,
+      );
+      return;
+    }
+    const error = new ResponseValidationError(route, status, issues);
     if (this.mode === 'throw') throw error;
     this.log.warn(error.message);
   }

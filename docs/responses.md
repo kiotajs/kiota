@@ -66,10 +66,12 @@ A route's `responses` ([Describe routes](routing.md#describe-routes)) document w
 [OpenAPI](openapi.md). Nothing checks them by default, so they can drift from the code. Turn on `validateResponses` and
 the app checks each response against the schema documented for the status it is sent with:
 
-- `'throw'` fails the request with `ResponseValidationError`, as if the handler had thrown it: a `500` unless an
-  [exception handler](errors.md#exception-handlers) maps it, and the error in the log and in `onResponse`'s
-  `info.error`. Use it in tests: `validateResponses: process.env.NODE_ENV === 'test' ? 'throw' : 'off'`.
-- `'warn'` logs the mismatch to [`app.log`](logging.md) and sends the body anyway.
+- `'throw'` fails the request with `ResponseValidationError`, as if the handler had thrown it: interceptors see it
+  thrown from `next.handle` (so a transaction interceptor rolls back), it is a `500` unless an
+  [exception handler](errors.md#exception-handlers) maps it, and it is in the log and in `onResponse`'s `info.error`.
+  A body the check can't handle (one `JSON.stringify` throws on, such as a `BigInt`) fails the request too. Use it in tests: `validateResponses: process.env.NODE_ENV === 'test' ? 'throw' : 'off'`.
+- `'warn'` logs the mismatch to [`app.log`](logging.md) and sends the body anyway. It never fails a request: a body the
+  check can't handle is logged too.
 - `'off'`, the default, checks nothing.
 
 ```ts
@@ -107,10 +109,13 @@ What is checked:
 
 - **The body as the client gets it.** A value goes through `JSON.stringify` first, so a `Date` is checked as its ISO
   string, which `z.iso.datetime()` accepts, and `toJSON` methods apply. The body is sent as returned: the check never
-  changes it.
+  changes it. Engine settings that change the JSON, such as Express's `json replacer`, aren't applied to what is
+  checked.
 - **What handlers and exception handlers return**, whether a plain value (with the status set on the response, `200`
-  by default) or a `reply(status, body)`. The Problem Details kiota makes from an `HttpError`, and the `404` for
-  unmatched requests, aren't checked.
+  by default) or a `reply(status, body)`. A handler's value is checked as it returns, before the interceptors around it
+  see it; a value an interceptor returns instead isn't checked. Nor is a value returned after the handler answered
+  through `call.response` itself, since it is never sent, nor the Problem Details kiota makes from an `HttpError`, nor
+  the `404` for unmatched requests.
 - **Only a status the route documents with a schema**, its own or its groups'. Other statuses, the `default` entry,
   empty bodies, binary bodies (a `Buffer` or `Uint8Array`) and streams are left alone. A string is checked as it is.
 

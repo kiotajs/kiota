@@ -291,6 +291,54 @@ describe('Validate scoped services', () => {
     expect(await failuresOf(container)).toEqual([]);
   });
 
+  it('reports a real disposal failure that comes with a stand-in one', async () => {
+    const container = new Container()
+      .factory('reads on close', (r) => ({ request: r.get(Request) }), {
+        lifetime: 'scoped',
+        dispose: (held) => {
+          expect(held.request.id).toBeDefined();
+        },
+      })
+      .factory('broken', () => ({}), {
+        lifetime: 'scoped',
+        dispose: () => {
+          throw new Error('close failed');
+        },
+      });
+    expect(await failuresOf(container)).toEqual(['close failed']);
+  });
+
+  it('reports the real members of an aggregate a factory throws', async () => {
+    const container = new Container().factory(
+      'both',
+      (r) => {
+        const errors: unknown[] = [new Error('real')];
+        try {
+          expect(r.get(Request).id).toBeDefined();
+        } catch (error) {
+          errors.push(error);
+        }
+        throw new AggregateError(errors, 'several');
+      },
+      { lifetime: 'scoped' },
+    );
+    expect(await failuresOf(container)).toEqual([
+      expect.stringMatching(/Could not create "both"/),
+    ]);
+  });
+
+  it('reports a scope value key with multi registrations', async () => {
+    const Plugins = new Token<string>('Plugins');
+    const container = new Container()
+      .value(Plugins, 'a', { multi: true })
+      .factory('broken', (r) => r.get('nothing'), { lifetime: 'scoped' });
+    const failures = await failuresOf(container, [Request, Plugins]);
+    expect(failures).toEqual([
+      expect.stringMatching(/Plugins.*multi registrations/),
+      expect.stringMatching(/No service is registered for "nothing"/),
+    ]);
+  });
+
   it('reports a failing dispose hook of the throwaway scope', async () => {
     const container = new Container().factory('ctx', () => ({}), {
       lifetime: 'scoped',
