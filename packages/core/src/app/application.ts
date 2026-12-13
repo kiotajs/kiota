@@ -23,6 +23,7 @@ import { HttpError } from './http.js';
 import { Log, defaultLogger, type Logger } from './log.js';
 import { routeKey, shadows } from './paths.js';
 import { RequestPipeline } from './pipeline.js';
+import { ResponseChecker, type ResponseValidation } from './responses.js';
 import {
   RouteGroup,
   assertKeysRegistered,
@@ -86,6 +87,7 @@ export class Application<Req = unknown, Res = unknown>
   readonly #stopTimeout: number | undefined;
   readonly #configSource: ConfigSources;
   readonly #config: ConfigEntry[] = [];
+  readonly #validateResponses: ResponseValidation;
   #state: State = 'configuring';
   /** Whether `start` ran the start hooks, so `stop` runs the stop hooks. */
   #hooksStarted = false;
@@ -98,6 +100,9 @@ export class Application<Req = unknown, Res = unknown>
     this.engine = engine;
     this.container = options.container ?? new Container();
     this.#stopTimeout = options.stopTimeout;
+    this.#validateResponses = checkResponseValidation(
+      options.validateResponses ?? 'off',
+    );
     this.#configSource = options.config ?? process.env;
     this.log = options.log ?? defaultLogger();
     this.container.value(Log, this.log);
@@ -367,6 +372,7 @@ export class Application<Req = unknown, Res = unknown>
       this.#exceptions,
       this.#onResponse,
       this.log,
+      new ResponseChecker(this.#validateResponses, this.log),
     );
     for (const route of this.#routes) {
       const interceptors = route.interceptors.flat();
@@ -541,4 +547,12 @@ function answerWith(status: number): ExceptionHandler {
       { cause: error },
     );
   };
+}
+
+/** `mode`, if it is a `ResponseValidation`. */
+function checkResponseValidation(mode: unknown): ResponseValidation {
+  if (mode === 'off' || mode === 'warn' || mode === 'throw') return mode;
+  throw new ApplicationError(
+    `validateResponses must be 'off', 'warn' or 'throw', not ${String(mode)}.`,
+  );
 }

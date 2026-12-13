@@ -1,0 +1,110 @@
+import { Reply } from './http.js';
+import type { Logger } from './log.js';
+import { check, type StandardSchema, type ValidationIssue } from './schema.js';
+import type { ResponseDoc, RouteResponses } from './types.js';
+
+/**
+ * Whether the app checks what it sends against the route's `responses`
+ * schemas: `'off'` (the default), `'warn'` (log and send anyway) or
+ * `'throw'` (fail the request with `ResponseValidationError`).
+ */
+export type ResponseValidation = 'off' | 'warn' | 'throw';
+
+/**
+ * A response didn't match the schema its route documents for its status,
+ * with `validateResponses: 'throw'`. It fails the request as an error the
+ * handler threw: answered with a 500 unless an exception handler maps it,
+ * and logged.
+ */
+export class ResponseValidationError extends Error {
+  override readonly name = 'ResponseValidationError';
+
+  constructor(
+    /** The route, such as `GET /orders/:id`. */
+    readonly route: string,
+    /** The status the response was sent with. */
+    readonly status: number,
+    /** Each problem the schema found, with where in the body it is. */
+    readonly issues: readonly ValidationIssue[],
+  ) {
+    super(
+      `${route} sent ${String(status)}, which doesn't match its schema:` +
+        issues
+          .map(
+            ({ message, path }) =>
+              `\n  - ${path.length > 0 ? `${path.join('.')}: ` : ''}${message}`,
+          )
+          .join(''),
+    );
+  }
+}
+
+/**
+ * Checks what a route returned against the schema its `responses` give
+ * for the status it goes out with. The body is checked as the client gets
+ * it: a JSON value goes through `JSON.stringify` first, so a `Date` is
+ * checked as its ISO string. Strings are checked as they are; binary
+ * bodies, streams and empty bodies are not checked, nor is a status the
+ * route doesn't document with a schema.
+ */
+export class ResponseChecker {
+  constructor(
+    private readonly mode: ResponseValidation,
+    private readonly log: Logger,
+  ) {}
+
+  get enabled(): boolean {
+    return this.mode !== 'off';
+  }
+
+  async check(
+    value: unknown,
+    status: number,
+    responses: RouteResponses | undefined,
+    route: string,
+  ): Promise<void> {
+    if (this.mode === 'off' || responses === undefined) return;
+    const schema = schemaOf(responses[status]);
+    if (schema === undefined) return;
+    const body = value instanceof Reply ? value.body : value;
+    const sent = asSent(body);
+    if (sent === skip) return;
+    const result = await check(sent, schema);
+    if (!('issues' in result)) return;
+    const error = new ResponseValidationError(route, status, result.issues);
+    if (this.mode === 'throw') throw error;
+    this.log.warn(error.message);
+  }
+}
+
+const skip = Symbol('skip');
+
+/** The body as the client gets it, or `skip` for one that isn't checked. */
+function asSent(body: unknown): unknown {
+  if (body === undefined) return skip;
+  if (typeof body === 'string') return body;
+  if (
+    ArrayBuffer.isView(body) ||
+    body instanceof ArrayBuffer ||
+    isStream(body)
+  ) {
+    return skip;
+  }
+  const json = JSON.stringify(body) as string | undefined;
+  return json === undefined ? skip : (JSON.parse(json) as unknown);
+}
+
+function isStream(body: unknown): boolean {
+  return (
+    typeof body === 'object' &&
+    body !== null &&
+    (typeof (body as { pipe?: unknown }).pipe === 'function' ||
+      typeof (body as { getReader?: unknown }).getReader === 'function')
+  );
+}
+
+function schemaOf(doc: ResponseDoc | undefined): StandardSchema | undefined {
+  if (doc === undefined) return undefined;
+  if ('~standard' in doc) return doc;
+  return doc.schema;
+}

@@ -4,6 +4,7 @@ import type {
   Key,
   Scope,
 } from '../di/index.js';
+import type { ResponseValidation } from './responses.js';
 import type { Schema, StandardSchema } from './schema.js';
 import type {
   ConfigKey,
@@ -238,7 +239,8 @@ export interface RouteInput {
 /**
  * One response a route can send, for documentation: its body's schema, or
  * an object with a description, a schema, a content type and headers.
- * kiota never checks responses against it.
+ * With `ApplicationOptions.validateResponses`, the body is checked against
+ * its schema.
  */
 export type ResponseDoc =
   | StandardSchema
@@ -665,4 +667,14 @@ export interface ApplicationOptions {
    * `test`.
    */
   readonly log?: Logger;
+  /**
+   * Check what each route sends against the schema its `responses` give
+   * for the status: `'warn'` logs a mismatch to `log` and sends the body
+   * anyway; `'throw'` fails the request with `ResponseValidationError`, as
+   * if the handler had thrown it (a 500 unless an exception handler maps
+   * it). The body is checked as the client gets it, after JSON conversion,
+   * so a `Date` is checked as its ISO string. Defaults to `'off'`; turn it
+   * on in tests, such as `process.env.NODE_ENV === 'test' ? 'throw' : 'off'`.
+   */
+  readonly validateResponses?: ResponseValidation;
 }
