@@ -32,8 +32,31 @@ console.log(await (await client.get('/nowhere')).json());
 // { type: 'about:blank', title: 'Not Found', status: 404 }
 ```
 
+```ts
+import { Application, HttpError } from '@kiotajs/core';
+import { TestEngine } from '@kiotajs/testing';
+
+const engine = new TestEngine();
+const app = new Application(engine).get('/me', ({ headers }) => {
+  if (!headers.has('authorization')) {
+    throw new HttpError(401, 'Sign in first', {
+      headers: { 'www-authenticate': 'Bearer realm="api"' },
+    });
+  }
+  return { name: 'Ada' };
+});
+await app.start();
+
+const response = await engine.get('/me');
+console.log(response.status, response.headers);
+// 401 { 'www-authenticate': 'Bearer realm="api"', 'content-type': 'application/problem+json' }
+await app.stop();
+```
+
 `new HttpError(status, detail?, options?)` takes a `detail` for the client, so leave it out when there is nothing to
-tell. `options.title` replaces the status text, `options.extensions` adds members, and `options.cause` keeps the cause.
+tell. `options.title` replaces the status text, `options.extensions` adds members, `options.cause` keeps the cause, and
+`options.headers` adds response headers, such as `WWW-Authenticate` on a `401` or `Retry-After` on a `429` or `503`
+(`content-type` stays `application/problem+json`).
 The conversion happens outside every interceptor, so an interceptor can catch an `HttpError` from `next.handle(call)`
 and return something else, such as a custom 404 page. Any other error goes to the engine, which reports it its own way
 (for Express, see [Express engine](express.md#errors)).
@@ -48,7 +71,9 @@ need, give it in place of the handler: `app.exception(NotFoundError, 404)` answe
 as `app.exception(DbError, 503)`, sends no `detail`: the message is about the server, not for the client. The most
 specific class registered wins, so a handler for `UserNotFoundError` beats one for its base class `NotFoundError`. An
 `HttpError` only goes to a handler for `HttpError` or one of its subclasses, so a catch-all such as
-`app.exception(Error, 500)` leaves 400s and 404s as they are.
+`app.exception(Error, 500)` leaves 400s and 404s as they are. An error that an exception handler answers with a server
+error status (`5xx`) is still written to the app's [log](logging.md), so a catch-all doesn't hide faults; an `HttpError`
+you throw yourself is not logged, since it is the answer you meant.
 
 ```ts
 import { Application, reply } from '@kiotajs/core';

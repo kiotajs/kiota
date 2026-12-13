@@ -52,6 +52,12 @@ export interface HttpErrorOptions {
   readonly extensions?: Readonly<Record<string, unknown>>;
   /** The error that led to this one, kept as `cause`; never sent to the client. */
   readonly cause?: unknown;
+  /**
+   * Headers to send with the response, by name, such as
+   * `{ 'www-authenticate': 'Bearer' }` on a `401` or `{ 'retry-after': '120' }`
+   * on a `503`. `content-type` is always `application/problem+json`.
+   */
+  readonly headers?: Readonly<Record<string, string>>;
 }
 
 /**
@@ -67,6 +73,8 @@ export class HttpError extends Error {
   override readonly name = 'HttpError';
   readonly title: string;
   readonly extensions: Readonly<Record<string, unknown>>;
+  /** Headers sent with the response, from `options.headers`. */
+  readonly headers: Readonly<Record<string, string>>;
   readonly #hasDetail: boolean;
 
   constructor(
@@ -82,6 +90,7 @@ export class HttpError extends Error {
     );
     this.title = options.title ?? STATUS_CODES[status] ?? 'Error';
     this.extensions = options.extensions ?? {};
+    this.headers = options.headers ?? {};
     this.#hasDetail = message !== undefined;
   }
 
@@ -96,7 +105,21 @@ export class HttpError extends Error {
         status: this.status,
         ...(this.#hasDetail ? { detail: this.message } : {}),
       },
-      { 'content-type': 'application/problem+json' },
+      {
+        ...withoutContentType(this.headers),
+        'content-type': 'application/problem+json',
+      },
     );
   }
+}
+
+/** `headers` without any `content-type`, whatever its case. */
+function withoutContentType(
+  headers: Readonly<Record<string, string>>,
+): Record<string, string> {
+  return Object.fromEntries(
+    Object.entries(headers).filter(
+      ([name]) => name.toLowerCase() !== 'content-type',
+    ),
+  );
 }

@@ -3,7 +3,9 @@
 > **Package:** `@kiotajs/core`
 
 An app has a logger, `app.log`: an object with `debug`, `info`, `warn` and `error`, each taking a message and any data.
-The app logs the address it listens on, and its engine logs the errors no one else can answer: for Express, one no error
+The app logs the address it listens on and the errors an [exception handler](errors.md#exception-handlers) answered with a
+server error status (`5xx`), such as with `app.exception(Error, 500)`, and its engine logs the errors no one else can
+answer: for Express, one no error
 handler answered (the client got a `500`) and one after the response was complete, such as a scoped service failing to
 dispose. The container holds the logger under the `Log` key, so services can depend on it.
 

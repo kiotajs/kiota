@@ -7,6 +7,7 @@ export type {
   Startable,
   TestClient,
   TestClientOptions,
+  TestClientResponse,
   TestRequestInit,
 } from './client.js';
 export type {
