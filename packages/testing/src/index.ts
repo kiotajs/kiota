@@ -6,6 +6,7 @@ export type { TestCall, TestCallOptions } from './call.js';
 export type {
   Startable,
   TestClient,
+  TestClientDefaults,
   TestClientOptions,
   TestClientResponse,
   TestRequestInit,

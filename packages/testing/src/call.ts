@@ -77,7 +77,10 @@ export interface TestCall<
   P extends object = Params,
   I extends RouteInput = RouteInput,
 >
-  extends Call<Req, Res, P, I>, AsyncDisposable {}
+  extends Call<Req, Res, P, I>, AsyncDisposable {
+  /** Dispose the call's scope, and its container when `testCall` made it. Idempotent. */
+  dispose(): Promise<void>;
+}
 
 /**
  * A call to hand a handler or an interceptor in a unit test, without an app
@@ -86,8 +89,8 @@ export interface TestCall<
  * as a request would, answering an invalid one with the same `HttpError`
  * 400. `method`, `path`, `params`, `query` and `headers` are what the
  * call reports of the request, and `param` and `parseQuery` check
- * `params` and `query` as a request would. Dispose it (`await using`) to dispose its scope, and the
- * container too when `testCall` made it.
+ * `params` and `query` as a request would. Dispose it (`call.dispose()`, or `await using`) to dispose
+ * its scope, and the container too when `testCall` made it.
  */
 export function testCall<
   Req = unknown,
@@ -103,6 +106,10 @@ export function testCall<
     params: options.params ?? ({} as P),
     query: new URLSearchParams(options.query),
     headers: new Headers(options.headers),
+  };
+  const dispose = async (): Promise<void> => {
+    await scope.dispose();
+    if (options.container === undefined) await container.dispose();
   };
   // What `param` and `parseQuery` read, as from a request.
   const request = view as RequestView;
@@ -123,9 +130,7 @@ export function testCall<
         request,
         schema ?? declared(options.input, 'query', 'parseQuery'),
       )) as TestCall<Req, Res, P, I>['parseQuery'],
-    [Symbol.asyncDispose]: async () => {
-      await scope.dispose();
-      if (options.container === undefined) await container.dispose();
-    },
+    dispose,
+    [Symbol.asyncDispose]: dispose,
   };
 }

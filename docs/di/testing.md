@@ -31,10 +31,14 @@ function createContainer(options: { clock?: () => Date } = {}): Container {
 }
 
 // In a test:
-await using container = createContainer({
+const container = createContainer({
   clock: () => new Date('2026-01-01T09:00:00'),
 });
-console.log(container.get(Greeter).greet()); // 'Good morning'
+try {
+  console.log(container.get(Greeter).greet()); // 'Good morning'
+} finally {
+  await container.dispose();
+}
 ```
 
 **Fakes registered first with `keep-first`.** Register test doubles, then the real wiring, whose registrations for
@@ -48,8 +52,12 @@ import { it } from 'vitest';
 import { createContainer } from '../src/container.js'; // your app's wiring
 
 it('wires every singleton', async () => {
-  await using container = createContainer();
-  await container.validate();
+  const container = createContainer();
+  try {
+    await container.validate();
+  } finally {
+    await container.dispose();
+  }
 });
 ```
 

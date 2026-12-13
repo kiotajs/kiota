@@ -50,13 +50,16 @@ const app = new Application(new ExpressEngine())
       );
   });
 
-await using client = await testClient(app);
-
-const response = await client.get('/openapi.json');
-const document = (await response.json()) as OpenApiDocument;
-console.log(Object.keys(document.paths)); // [ '/products', '/products/{id}' ]
-console.log(Object.keys(document.components?.schemas ?? {}));
-// [ 'Product', 'ProblemDetails', 'ValidationProblem' ]
+const client = await testClient(app);
+try {
+  const response = await client.get('/openapi.json');
+  const document = (await response.json()) as OpenApiDocument;
+  console.log(Object.keys(document.paths)); // [ '/products', '/products/{id}' ]
+  console.log(Object.keys(document.components?.schemas ?? {}));
+  // [ 'Product', 'ProblemDetails', 'ValidationProblem' ]
+} finally {
+  await client.close();
+}
 ```
 
 For a document without a server, such as one written to a file by a build script or checked in a test, call
@@ -89,11 +92,77 @@ from each route. Two different schemas with the same id are kept apart, the seco
 when the input form differs). An id that isn't a valid component name has its other characters replaced with `_`, and
 a schema that refers to itself without an id becomes a component named after its route, such as `PostCategoriesBody`.
 
+## Dates
+
+JSON has no date type: `JSON.stringify` sends a `Date` as an ISO 8601 string, such as `"2026-12-13T09:30:00.000Z"`, and
+a client sends one back the same way. So in the schemas of an API, a date is a string, and `z.date()`, which checks for
+a `Date` object, can't describe it (it is documented as any value, with a warning). Keep `Date` in your services, and
+describe the string at the edge:
+
+- **Responses**: `z.iso.datetime()`. The handler returns the service's `Date`, and it is sent as the string the schema
+  describes (`type: string`, `format: date-time`). `z.iso.date()` is the same for a day, such as `2026-12-13`, when the
+  handler sends one as a string.
+- **Input**: `z.iso.datetime().transform((value) => new Date(value))`. The document shows what the client sends (input
+  schemas are converted as what they accept), and `receive()` or `parseQuery()` hands the handler a `Date`.
+
+```ts
+import { z } from 'zod';
+import { Application } from '@kiotajs/core';
+import { ExpressEngine } from '@kiotajs/express';
+import { buildOpenApi } from '@kiotajs/openapi';
+import { testClient } from '@kiotajs/testing';
+
+interface Order {
+  id: string;
+  placedAt: Date; // services work with Date
+}
+
+const OrderJson = z.object({ id: z.string(), placedAt: z.iso.datetime() });
+const Since = z.object({
+  since: z.iso.datetime().transform((value) => new Date(value)),
+});
+
+const orders: Order[] = [
+  { id: 'o1', placedAt: new Date('2026-12-01T10:00:00Z') },
+  { id: 'o2', placedAt: new Date('2026-12-12T10:00:00Z') },
+];
+
+const app = new Application(new ExpressEngine()).get(
+  '/orders',
+  async ({ parseQuery }) => {
+    const { since } = await parseQuery(); // a Date
+    return orders.filter((order) => order.placedAt >= since);
+  },
+  { query: Since, responses: { 200: z.array(OrderJson) } },
+);
+
+const client = await testClient(app);
+try {
+  const response = await client.get('/orders?since=2026-12-10T00:00:00Z');
+  console.log(await response.json()); // [ { id: 'o2', placedAt: '2026-12-12T10:00:00.000Z' } ]
+} finally {
+  await client.close();
+}
+
+const document = buildOpenApi(app.routes(), {
+  info: { title: 'Orders', version: '1.0.0' },
+});
+const operation = document.paths['/orders']?.get as {
+  parameters: { name: string; schema: { type: string; format: string } }[];
+};
+const [since] = operation.parameters;
+console.log(since?.name, since?.schema.type, since?.schema.format); // since string date-time
+```
+
+`z.iso.datetime()` accepts only UTC times ending in `Z`, which is what `toISOString` produces; pass `{ offset: true }` to
+accept offsets such as `+02:00` from clients. To check a response in a test, parse its JSON with the response schema:
+the string it holds is what a client gets.
+
 ## Problems
 
 The document is never refused as a whole. What can't be described is reported, and left out or documented as any
 value (`{}`): a function schema or a schema library without Standard JSON Schema, a Zod type JSON Schema can't express
-(such as `z.date()`), a path OpenAPI can't express, or an `operationId` used twice. The module logs each problem as a
+(such as `z.date()`; see [Dates](#dates)), a path OpenAPI can't express, or an `operationId` used twice. The module logs each problem as a
 warning with `app.log`; pass `onWarning` to handle them yourself, such as to fail a test.
 
 `toJsonSchema(schema, io)` converts what Standard JSON Schema doesn't cover: return a JSON Schema, or `undefined` to
@@ -101,20 +170,38 @@ leave the schema to the default conversion.
 
 ## Several documents
 
-An app with several APIs, such as an admin API and a store API, installs the module once for each, with `include` to
-pick its routes and a `path` of its own:
+An app with several APIs, such as an admin API and a store API, installs the module once for each, with a `path` of its
+own and `prefix` to pick its routes: `prefix: '/admin'` describes `/admin` and every path under `/admin/`, but not
+`/administrators`. `include(route)` picks routes by anything else, and a route must pass both when both are given.
 
-```ts no-run
-import { Application } from '@kiotajs/core';
+`intercept` puts the document's route behind [interceptors](interceptors.md) of its own, such as the admin API's
+authentication: the admin document then shows only to staff, while the store's stays public. They run inside the app's
+own interceptors, and the route is in no group, so pass the group's interceptors again if the document should have them.
+
+```ts
+import {
+  Application,
+  HttpError,
+  type InterceptorFunction,
+} from '@kiotajs/core';
 import { ExpressEngine } from '@kiotajs/express';
 import { openapi } from '@kiotajs/openapi';
+import { testClient } from '@kiotajs/testing';
+
+const requireStaff: InterceptorFunction = (call, next) => {
+  if (call.headers.get('authorization') !== 'Bearer staff') {
+    throw new HttpError(401);
+  }
+  return next.handle(call);
+};
 
 const app = new Application(new ExpressEngine())
   .install(
     openapi({
       info: { title: 'Admin API', version: '1.0.0' },
       path: '/admin/openapi.json',
-      include: (route) => route.path.startsWith('/admin'),
+      prefix: '/admin',
+      intercept: [requireStaff],
       document: {
         components: {
           securitySchemes: { staff: { type: 'http', scheme: 'bearer' } },
@@ -127,9 +214,23 @@ const app = new Application(new ExpressEngine())
     openapi({
       info: { title: 'Store API', version: '1.0.0' },
       path: '/store/openapi.json',
-      include: (route) => route.path.startsWith('/store'),
+      prefix: '/store',
     }),
-  );
+  )
+  .group('/admin', (admin) => {
+    admin.intercept(requireStaff).get('/orders', () => []);
+  })
+  .get('/store/products', () => []);
+
+const client = await testClient(app);
+const staff = client.with({ headers: { authorization: 'Bearer staff' } });
+try {
+  console.log((await client.get('/admin/openapi.json')).status); // 401
+  console.log((await staff.get('/admin/openapi.json')).status); // 200
+  console.log((await client.get('/store/openapi.json')).status); // 200
+} finally {
+  await client.close();
+}
 ```
 
 `document` is merged over what is generated: top-level fields such as `security` and `tags`; `paths`, path by path and

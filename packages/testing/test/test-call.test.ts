@@ -3,6 +3,7 @@ import { describe, expect, expectTypeOf, it } from 'vitest';
 import { z } from 'zod';
 import {
   Container,
+  DisposedError,
   HttpError,
   type Call,
   type Interceptor,
@@ -29,6 +30,28 @@ class UserHandler implements RequestHandler<Request, Response> {
 }
 
 describe('testCall', () => {
+  it('disposes its scope and its own container with dispose()', async () => {
+    const container = new Container().factory('closer', () => ({}), {
+      lifetime: 'scoped',
+      dispose: () => {
+        closed += 1;
+      },
+    });
+    let closed = 0;
+    const call = testCall({ container });
+    call.scope.get('closer');
+    await call.dispose();
+    await call[Symbol.asyncDispose]();
+    expect(closed).toBe(1);
+    expect(() => call.scope.get('closer')).toThrow(DisposedError);
+    expect(container.has('closer')).toBe(true);
+
+    const own = testCall();
+    expect(own.scope.has('closer')).toBe(false);
+    await own.dispose();
+    expect(() => own.scope.has('closer')).toThrow(DisposedError);
+  });
+
   it('hands a handler the request without an app', async () => {
     const handler = new UserHandler(new Names());
     await using call = testCall<Request, Response>({

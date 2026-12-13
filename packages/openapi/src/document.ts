@@ -39,6 +39,12 @@ export interface OpenApiOptions {
    */
   readonly include?: (route: RouteInfo) => boolean;
   /**
+   * Describe only the routes under this path prefix, such as `/admin`:
+   * `/admin` itself and the paths that start with `/admin/`, but not
+   * `/administrators`. With `include` too, a route must pass both.
+   */
+  readonly prefix?: string;
+  /**
    * Converts schemas that don't implement Standard JSON Schema (function
    * schemas, or libraries without it) to JSON Schema. Zod 4 implements it.
    */
@@ -109,6 +115,24 @@ const PROBLEM = 'application/problem+json';
 const JSON_TYPE = 'application/json';
 
 /**
+ * Whether an OpenAPI path (after optional parts are expanded) is `prefix`
+ * or under it, by whole segments. The prefix is in Express syntax, like
+ * the routes, so `/shops/:shopId` matches `/shops/{shopId}/orders`.
+ */
+function underPrefix(prefix: string | undefined): (path: string) => boolean {
+  const trimmed = (prefix ?? '').replace(/^\/*/u, '/').replace(/\/+$/u, '');
+  if (trimmed === '') return () => true;
+  let template = trimmed;
+  try {
+    const [first] = toOpenApiPaths(trimmed);
+    if (first !== undefined) template = first.template;
+  } catch (error) {
+    if (!(error instanceof PathError)) throw error;
+  }
+  return (path) => path === template || path.startsWith(`${template}/`);
+}
+
+/**
  * An OpenAPI 3.1 document for `routes`, such as `app.routes()`: a path for
  * each route (Express syntax converted, optional parts expanded), its
  * parameters, body and responses from the schemas and documentation in
@@ -127,6 +151,7 @@ export function buildOpenApi(
   const paths: Record<string, Record<string, unknown>> = {};
   const used = { problem: false, validation: false };
   const operationIds = new Set<string>();
+  const under = underPrefix(options.prefix);
 
   for (const route of routes) {
     if (route.hidden === true) continue;
@@ -138,7 +163,11 @@ export function buildOpenApi(
     }
     let variants: OpenApiPath[];
     try {
-      variants = toOpenApiPaths(route.path);
+      // By expanded path, so `/admin{/:id}` is under `/admin` as both
+      // `/admin` and `/admin/{id}`.
+      variants = toOpenApiPaths(route.path).filter((variant) =>
+        under(variant.template),
+      );
     } catch (error) {
       if (!(error instanceof PathError)) throw error;
       warn(
@@ -146,6 +175,7 @@ export function buildOpenApi(
       );
       continue;
     }
+    if (variants.length === 0) continue;
     const builder = new OperationBuilder(route, registry, used, where, warn);
     for (const [index, variant] of variants.entries()) {
       const method = route.method.toLowerCase();

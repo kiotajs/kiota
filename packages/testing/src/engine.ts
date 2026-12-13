@@ -72,10 +72,11 @@ type Handle = (request: TestRequest, response: TestResponse) => Promise<void>;
  *
  * @example
  * const engine = new TestEngine();
- * await using app = new Application(engine).install(users);
+ * const app = new Application(engine).install(users);
  * await app.start();
  * const response = await engine.get('/users/7');
  * // { sent: true, status: 200, headers: {}, body: { id: '7', name: 'Ada' } }
+ * await app.stop();
  */
 export class TestEngine implements HttpEngine<TestRequest, TestResponse> {
   readonly request = TestEngineRequest;

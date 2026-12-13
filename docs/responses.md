@@ -46,12 +46,15 @@ const app = new Application(new ExpressEngine())
     return responded;
   });
 
-await using client = await testClient(app);
-
-console.log(await (await client.get('/users/7')).json()); // { id: '7' }
-console.log((await client.delete('/users/7')).status); // 204
-console.log((await client.get('/teapot')).status); // 418
-console.log(await (await client.get('/later')).text()); // done
+const client = await testClient(app);
+try {
+  console.log(await (await client.get('/users/7')).json()); // { id: '7' }
+  console.log((await client.delete('/users/7')).status); // 204
+  console.log((await client.get('/teapot')).status); // 418
+  console.log(await (await client.get('/later')).text()); // done
+} finally {
+  await client.close();
+}
 ```
 
 How an engine turns a value into a body is up to the engine: see [the Express engine](express.md) for Express's
@@ -143,12 +146,16 @@ const app = new Application(new ExpressEngine())
   })
   .get('/', () => 'home');
 
-await using client = await testClient(app);
-await client.get('/');
-await client.get('/users/7');
-await client.get('/nowhere');
+const client = await testClient(app);
+try {
+  await client.get('/');
+  await client.get('/users/7');
+  await client.get('/nowhere');
 
-console.log(log); // [ 'GET / 200', 'GET /users/7 404 (error)', 'GET /nowhere 404 (error)' ]
+  console.log(log); // [ 'GET / 200', 'GET /users/7 404 (error)', 'GET /nowhere 404 (error)' ]
+} finally {
+  await client.close();
+}
 ```
 
 Hooks run once the response is complete (for a handler that responds itself, when it finishes, or when the client goes
