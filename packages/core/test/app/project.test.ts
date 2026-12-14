@@ -31,8 +31,25 @@ describe('toJsonValue', () => {
     expect(toJsonValue(() => 1)).toBeUndefined();
   });
 
+  it('keeps a "__proto__" key as a field', () => {
+    const parsed = JSON.parse('{"__proto__": {"x": 1}, "a": 2}') as unknown;
+    expect(JSON.stringify(toJsonValue(parsed))).toBe(JSON.stringify(parsed));
+    const record = projector(
+      json(z.record(z.string(), z.object({ x: z.number().optional() }))),
+    );
+    expect(JSON.stringify(record(parsed))).toBe('{"__proto__":{"x":1},"a":2}');
+    expect(Object.getPrototypeOf(record(parsed))).toBe(Object.prototype);
+  });
+
+  it('reads JSON.rawJSON values as the value they hold', () => {
+    const { rawJSON } = JSON as { rawJSON?: (text: string) => unknown };
+    if (rawJSON === undefined) return;
+    expect(toJsonValue({ n: rawJSON('123') })).toEqual({ n: 123 });
+  });
+
   it('throws on a BigInt or a cycle, as JSON.stringify does', () => {
     expect(() => toJsonValue({ n: 1n })).toThrow(TypeError);
+    expect(() => toJsonValue({ n: Object(1n) as unknown })).toThrow(TypeError);
     const cycle: Record<string, unknown> = {};
     cycle.self = cycle;
     expect(() => toJsonValue(cycle)).toThrow(TypeError);

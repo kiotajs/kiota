@@ -2,7 +2,7 @@ import { HttpError, isReply, Reply } from './http.js';
 import type { Logger } from './log.js';
 import { projector, toJsonValue, type Projector } from './project.js';
 import { check, type StandardSchema, type ValidationIssue } from './schema.js';
-import type { ResponseDoc, RouteResponses } from './types.js';
+import type { ResponseDoc, RouteInfo, RouteResponses } from './types.js';
 
 /**
  * What the app does with what it sends against the route's `responses`
@@ -77,6 +77,27 @@ export class ResponseChecker {
 
   get enabled(): boolean {
     return this.mode !== 'off';
+  }
+
+  /**
+   * With `'strip'`, build the projector of every schema `routes` document,
+   * as the app starts: a schema that can't become a JSON Schema is
+   * reported now, not on the first request that uses it.
+   */
+  prepare(routes: readonly RouteInfo[]): void {
+    if (this.mode !== 'strip') return;
+    for (const route of routes) {
+      for (const [status, doc] of Object.entries(route.responses ?? {})) {
+        const schema = schemaOf(doc as ResponseDoc | undefined);
+        if (schema !== undefined && status !== 'default') {
+          this.#projector(
+            schema,
+            `${route.method} ${route.path}`,
+            Number(status),
+          );
+        }
+      }
+    }
   }
 
   /**

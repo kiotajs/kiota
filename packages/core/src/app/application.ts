@@ -458,13 +458,15 @@ export class Application<E extends HttpEngine = HttpEngine>
       this.container,
       scopeValues,
     );
+    const responses = new ResponseChecker(this.#validateResponses, this.log);
+    responses.prepare(this.#routes.map((route) => route.info));
     const pipeline = new RequestPipeline(
       this.#engine,
       this.container,
       this.#exceptions,
       this.#onResponse,
       this.log,
-      new ResponseChecker(this.#validateResponses, this.log),
+      responses,
     );
     for (const route of this.#routes) {
       const interceptors = route.interceptors.flat();

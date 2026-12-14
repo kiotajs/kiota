@@ -149,7 +149,11 @@ returned, too.
 What `'strip'` keeps follows the JSON Schema: an object keeps the fields its `properties` list, and the others only when
 `additionalProperties` allows them (as for `z.looseObject` and `z.record`); arrays, tuples, `$ref`s and intersections
 are followed, and an object under a union keeps the fields any branch lists. A value the schema says nothing about,
-such as a `Date` under a string schema, goes out as it is.
+such as a `Date` under a string schema, goes out as it is. A field its schema doesn't list is dropped even when the JSON Schema leaves
+`additionalProperties` out, which in plain JSON Schema allows it: that matches Zod's `z.object`, and dropping is the
+safe side for a leak guard. With a library whose objects keep unknown keys by default, `'warn'` and `'strip'` can then
+differ; say so in the schema (an open object) to keep them. The projectors are built as the app starts, so a schema
+that can't become a JSON Schema, such as one with `z.date()`, is reported in the log then.
 
 ```ts
 import { z } from 'zod';

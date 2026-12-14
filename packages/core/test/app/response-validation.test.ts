@@ -400,6 +400,8 @@ describe('Response validation', () => {
       responses: { 200: bare },
     });
     await app.start();
+    // Reported as the app starts, before any request.
+    expect(log.warnings).toHaveLength(1);
 
     expect((await engine.send('GET', '/')).body).toEqual({ id: 'a' });
     await engine.send('GET', '/');

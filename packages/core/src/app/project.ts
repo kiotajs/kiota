@@ -37,6 +37,11 @@ function jsonValue(value: unknown, key: string, seen: Set<object>): unknown {
   if (current instanceof Number) current = Number(current);
   else if (current instanceof String) current = String(current);
   else if (current instanceof Boolean) current = current.valueOf();
+  else if (current instanceof BigInt) current = current.valueOf();
+  else if (isRawJson(current)) {
+    // `JSON.rawJSON(text)`, sent as `text`: checked as the value it holds.
+    return JSON.parse(current.rawJSON) as unknown;
+  }
   switch (typeof current) {
     case 'string':
     case 'boolean':
@@ -70,7 +75,7 @@ function jsonValue(value: unknown, key: string, seen: Set<object>): unknown {
         name,
         seen,
       );
-      if (json !== undefined) object[name] = json;
+      if (json !== undefined) setField(object, name, json);
     }
     result = object;
   }
@@ -224,7 +229,7 @@ function objectProjector(
     for (const [name, field] of Object.entries(value)) {
       const project = fields.get(name) ?? rest;
       if (project !== undefined && field !== undefined) {
-        kept[name] = project(field);
+        setField(kept, name, project(field));
       }
     }
     return kept;
@@ -261,6 +266,31 @@ function resolve(ref: string, root: JsonSchema): unknown {
     node = node[part.replaceAll('~1', '/').replaceAll('~0', '~')];
   }
   return node;
+}
+
+/**
+ * Set `object[name]` as an own field, `__proto__` included (assigning
+ * that one would change the object's prototype instead).
+ */
+function setField(
+  object: Record<string, unknown>,
+  name: string,
+  value: unknown,
+): void {
+  if (name === '__proto__') {
+    Object.defineProperty(object, name, {
+      value,
+      enumerable: true,
+      writable: true,
+      configurable: true,
+    });
+  } else object[name] = value;
+}
+
+/** Whether `value` was made by `JSON.rawJSON`, where the runtime has it. */
+function isRawJson(value: unknown): value is { readonly rawJSON: string } {
+  const { isRawJSON } = JSON as { isRawJSON?: (value: unknown) => boolean };
+  return isRawJSON?.(value) === true;
 }
 
 function isObject(value: unknown): value is JsonSchema {
