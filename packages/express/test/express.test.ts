@@ -918,7 +918,7 @@ describe('ExpressRoutes', () => {
       Routes<'/admin', ExpressEngine>
     >();
     expectTypeOf<ExpressRoutes<'/admin'>>().toEqualTypeOf<
-      RoutesOf<express.Request, express.Response, '/admin'>
+      RoutesOf<express.Request, express.Response, '/admin', ExpressEngine>
     >();
     function shops(routes: ExpressRoutes<'/admin/shops/:shopId'>): void {
       routes.get('/', ({ params, request }) => {

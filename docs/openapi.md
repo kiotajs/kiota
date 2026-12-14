@@ -174,9 +174,9 @@ An app with several APIs, such as an admin API and a store API, installs the mod
 own and `prefix` to pick its routes: `prefix: '/admin'` describes `/admin` and every path under `/admin/`, but not
 `/administrators`. `include(route)` picks routes by anything else, and a route must pass both when both are given.
 
-`intercept` puts the document's route behind [interceptors](interceptors.md) of its own, such as the admin API's
-authentication: the admin document then shows only to staff, while the store's stays public. They run inside the app's
-own interceptors, and the route is in no group, so pass the group's interceptors again if the document should have them.
+Install it in a group, `group.install(openapi(...))`, and the document's route is the group's: under its prefix, behind
+its [interceptors](interceptors.md), such as the admin API's authentication, and describing the group's routes unless
+`prefix` says otherwise. The admin document then shows only to staff, while the store's stays public.
 
 ```ts
 import {
@@ -196,20 +196,22 @@ const requireStaff: InterceptorFunction = (call, next) => {
 };
 
 const app = new Application(new ExpressEngine())
-  .install(
-    openapi({
-      info: { title: 'Admin API', version: '1.0.0' },
-      path: '/admin/openapi.json',
-      prefix: '/admin',
-      intercept: [requireStaff],
-      document: {
-        components: {
-          securitySchemes: { staff: { type: 'http', scheme: 'bearer' } },
-        },
-        security: [{ staff: [] }],
-      },
-    }),
-  )
+  .group('/admin', (admin) => {
+    admin
+      .intercept(requireStaff)
+      .install(
+        openapi({
+          info: { title: 'Admin API', version: '1.0.0' },
+          document: {
+            components: {
+              securitySchemes: { staff: { type: 'http', scheme: 'bearer' } },
+            },
+            security: [{ staff: [] }],
+          },
+        }),
+      )
+      .get('/orders', () => []);
+  })
   .install(
     openapi({
       info: { title: 'Store API', version: '1.0.0' },
@@ -217,9 +219,6 @@ const app = new Application(new ExpressEngine())
       prefix: '/store',
     }),
   )
-  .group('/admin', (admin) => {
-    admin.intercept(requireStaff).get('/orders', () => []);
-  })
   .get('/store/products', () => []);
 
 const client = await testClient(app);

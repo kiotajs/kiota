@@ -79,37 +79,37 @@ describe('openapi()', () => {
     expect(paths('/')).toHaveLength(4);
   });
 
-  it('runs intercept around the document route only', async () => {
+  it('serves a document installed in a group behind its interceptors', async () => {
     const seen: string[] = [];
     const engine = new TestEngine();
     await using app = new Application(engine)
-      .install(
-        openapi({
-          info,
-          intercept: [
-            (call, next) => {
-              seen.push(call.path);
-              if (call.headers.get('authorization') !== 'Bearer staff') {
-                throw new HttpError(401);
-              }
-              return next.handle(call);
-            },
-          ],
-        }),
-      )
+      .group('/admin', (admin) => {
+        admin
+          .intercept((call, next) => {
+            seen.push(call.path);
+            if (call.headers.get('authorization') !== 'Bearer staff') {
+              throw new HttpError(401);
+            }
+            return next.handle(call);
+          })
+          .install(openapi({ info }))
+          .get('/orders', () => []);
+      })
       .get('/items', () => []);
     await app.start();
 
-    expect((await engine.get('/openapi.json')).status).toBe(401);
-    const allowed = await engine.get('/openapi.json', {
+    expect((await engine.get('/openapi.json')).status).toBe(404);
+    expect((await engine.get('/admin/openapi.json')).status).toBe(401);
+    const allowed = await engine.get('/admin/openapi.json', {
       headers: { authorization: 'Bearer staff' },
     });
     expect(allowed.status).toBe(200);
+    // It describes the group's routes by default.
     expect(Object.keys((allowed.body as OpenApiDocument).paths)).toEqual([
-      '/items',
+      '/admin/orders',
     ]);
     expect((await engine.get('/items')).status).toBe(200);
-    expect(seen).toEqual(['/openapi.json', '/openapi.json']);
+    expect(seen).toEqual(['/admin/openapi.json', '/admin/openapi.json']);
   });
 
   it('serves several documents, each at its own path', async () => {

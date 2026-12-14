@@ -23,7 +23,7 @@ engine](engines.md) covers `HttpEngine` and the types around it.
 | `container`                                    | `Container`              | The app's container: register services here.                                                                                                                  |
 | `engine`                                       | `E`                      | The engine serving the app.                                                                                                                                   |
 | `log`                                          | `Logger`                 | The app's logger, also in the container as `Log`.                                                                                                             |
-| `install(module)`                              | `this`                   | Run a module.                                                                                                                                                 |
+| `install(module)`                              | `this`                   | Run a module; in a group (`group.install`), its routes and interceptors go into the group.                                                                    |
 | `route(method, path, handler, options?)`       | `this`                   | Add a route; `handler` is a function, a `RequestHandler` or `service(key)`. `options`: `intercept`, input (`body`, `query`, `params`), documentation.         |
 | `get`, `post`, `put`, `patch`, `delete`        | `this`                   | `route` for that method.                                                                                                                                      |
 | `group(prefix, options?, define)`              | `this`                   | Add routes under a prefix, with interceptors of their own; `options` passes tags, responses and more on to its routes.                                        |
@@ -54,13 +54,13 @@ request and response, `ExpressModule` is `Module<ExpressEngine>` (so `app.engine
 
 ## `@kiotajs/openapi`
 
-| Name                                     | Description                                                                                                                                                                                            |
-| ---------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
-| `openapi(options)`                       | A module that builds the document as the app starts and serves it: `OpenApiOptions` and `path?` (`/openapi.json` by default, `false` for none), `onBuild?`, `intercept?` (interceptors for its route). |
-| `buildOpenApi(routes, options)`          | The `OpenApiDocument` for `routes`, such as `app.routes()`.                                                                                                                                            |
-| `OpenApiOptions`, `OpenApiModuleOptions` | `{ info, servers?, prefix?, include?, toJsonSchema?, document?, onWarning? }`; the module's add `path?`, `onBuild?` and `intercept?`.                                                                  |
-| `OpenApiDocument`, `OpenApiInfo`         | The document, as plain data; its `info`: `{ title, version, description?, ... }`.                                                                                                                      |
-| `JsonSchema`, `JsonSchemaConverter`      | A JSON Schema as plain data; `(schema, io) => JsonSchema \| undefined`, the type of `toJsonSchema`.                                                                                                    |
+| Name                                     | Description                                                                                                                                                                                                             |
+| ---------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `openapi(options)`                       | A module that builds the document as the app starts and serves it: `OpenApiOptions` and `path?` (`/openapi.json` by default, `false` for none), `onBuild?`. In a group, its route and default `prefix` are the group's. |
+| `buildOpenApi(routes, options)`          | The `OpenApiDocument` for `routes`, such as `app.routes()`.                                                                                                                                                             |
+| `OpenApiOptions`, `OpenApiModuleOptions` | `{ info, servers?, prefix?, include?, toJsonSchema?, document?, onWarning? }`; the module's add `path?` and `onBuild?`.                                                                                                 |
+| `OpenApiDocument`, `OpenApiInfo`         | The document, as plain data; its `info`: `{ title, version, description?, ... }`.                                                                                                                                       |
+| `JsonSchema`, `JsonSchemaConverter`      | A JSON Schema as plain data; `(schema, io) => JsonSchema \| undefined`, the type of `toJsonSchema`.                                                                                                                     |
 
 See [OpenAPI](openapi.md).
 
