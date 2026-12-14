@@ -1,5 +1,29 @@
 # @kiotajs/core
 
+## 0.7.0
+
+### Minor Changes
+
+- [#35](https://github.com/kiotajs/kiota/pull/35) [`b1cd9b5`](https://github.com/kiotajs/kiota/commit/b1cd9b591892e91c8fc872e429ea91ff27597b20) Thanks [@augusito](https://github.com/augusito)! - **Breaking:** two small cleanups.
+
+  - `validateScoped` and `validateResponses` move under one `checks` option: `new Application(engine, { checks: { scoped: true, responses: 'throw' } })`. `ApplicationChecks` types it.
+  - `testClient(app, { headers })` is removed: `(await testClient(app)).with({ headers })` does the same, and `with` was already the way to add an identity.
+
+- [#31](https://github.com/kiotajs/kiota/pull/31) [`3c1d668`](https://github.com/kiotajs/kiota/commit/3c1d668d8791855e1fa70f33e1b08ba070e6b4b4) Thanks [@augusito](https://github.com/augusito)! - **Breaking:** a smaller, more general setup API.
+
+  - `onConfigured` is gone. Use `onStart`: it runs once the configuration is read, and `ExpressEngine` now adds the routes to the Express app as it starts listening, after the start hooks, so Express middleware an `onStart` hook adds still runs before every route. A path Express can't read still fails before the start hooks run. Express error handlers go in an `onReady` hook, or after `start` resolves.
+  - Modules, setups, apps and routes are typed by their engine alone: `Module<E>`, `ApplicationSetup<E>`, `Application<E>` and `Routes<Prefix, E>` (prefix first; both default to any engine). `RequestOf<E>` and `ResponseOf<E>` give an engine's request and response types. `RoutesAt` is removed (write `Routes<'/admin'>`), and `RoutesOf<Req, Res, Prefix>` is the old `Routes<Req, Res, Prefix>`. `ExpressModule` is `Module<ExpressEngine>` and `ExpressRoutes<Prefix>` is `Routes<Prefix, ExpressEngine>`; `openapi<E>()` takes the engine type. `prefix` is typed `string` on the app and in modules.
+  - `strictReturns`, `Register` and `ExtraFields` are removed. The compile-time check of handler returns is unchanged otherwise; catch extra fields with strict response schemas (`z.strictObject`) and `checks: { responses: 'throw' }` in tests.
+  - The default logger is `console` under `NODE_ENV=test` too, so a failing request says why. Pass `testLogger()` to keep tests quiet.
+
+- [#34](https://github.com/kiotajs/kiota/pull/34) [`8c9cb9f`](https://github.com/kiotajs/kiota/commit/8c9cb9ff6f9933a81c77c3ddfc67c083c6946f3a) Thanks [@augusito](https://github.com/augusito)! - `group.install(module)`: a module installed in a group puts its routes and interceptors in the group (its prefix, documentation and interceptors), while its services, configuration, hooks and exception handlers stay the app's. `RoutesOf` takes the engine as a fourth type parameter, for `install`.
+
+  **Breaking (@kiotajs/openapi):** the `intercept` option is removed. Install the module in a group instead, `admin.intercept(requireStaff).install(openapi({ info }))`: its route then sits under the group's prefix and behind its interceptors, and the document describes the group's routes unless `prefix` says otherwise.
+
+- [#33](https://github.com/kiotajs/kiota/pull/33) [`400b14b`](https://github.com/kiotajs/kiota/commit/400b14b874ee2d799357b5d312c99b7f0501605c) Thanks [@augusito](https://github.com/augusito)! - **Breaking:** with `checks.responses` set to `'warn'` or `'throw'`, a body that passes its schema is sent as the schema returns it, as Fastify does with response schemas. A `z.object` drops the fields it doesn't list, so internal fields can't leak; `z.looseObject` keeps them. Interceptors see the schema's output too, and a `Date` goes out as the ISO string the schema checked. In production, `'strip'` drops the unlisted fields without checking the rest.
+
+- [#36](https://github.com/kiotajs/kiota/pull/36) [`186f817`](https://github.com/kiotajs/kiota/commit/186f817ef040ca4632b595fc7419fdb62970c196) Thanks [@augusito](https://github.com/augusito)! - `checks.responses: 'strip'`: the cheap leak guard for production. It drops the fields a response's schema doesn't list, trimming by the schema's JSON Schema (built once per schema), without checking anything else, so it costs one walk over the body. A schema without JSON Schema is checked as with `'warn'` instead, and the log says so as the app starts. A `"__proto__"` key in a body is kept as a field, as `JSON.stringify` sends it. `'warn'` and `'throw'` also got cheaper: the body's JSON form is now built in one walk, not by `JSON.stringify` and `JSON.parse`.
+
 ## 0.6.0
 
 ### Minor Changes
