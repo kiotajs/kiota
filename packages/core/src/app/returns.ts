@@ -106,129 +106,13 @@ type BodyMismatch<Responses, Status, Body> = Body extends Unchecked
             ? never
             : {
                 readonly status: Status;
-                readonly extra: ExtraFields<
-                  JsonOf<Body>,
-                  SchemaInput<DocSchema<Responses[Status]>>
-                >;
-                /** Whether the fields in `extra` are the only problem. */
-                readonly fits: [JsonOf<Body>] extends [
-                  SchemaInput<DocSchema<Responses[Status]>>,
-                ]
-                  ? true
-                  : false;
                 readonly expected: SchemaInput<DocSchema<Responses[Status]>>;
                 readonly returned: JsonOf<Body>;
               }
       : never;
 
-/**
- * The property the check's error names for mismatch `M`. A body whose only
- * problem is fields its schema doesn't list (strict mode) names them in
- * it, so the error stays readable when TypeScript cuts the types short.
- */
-type MismatchKey<M> = M extends {
-  readonly status: infer S extends number | string;
-  readonly fits: true;
-  readonly extra: infer E extends string | number;
-}
-  ? [E] extends [never]
-    ? never
-    : `kiota: the ${S} response has ${IsUnion<E> extends true
-        ? 'fields'
-        : 'a field'} its schema doesn't list: ${Join<E>}`
-  : 'kiota: the handler returns a body its responses do not document';
-
-type IsUnion<U, All = U> = U extends unknown
-  ? [All] extends [U]
-    ? false
-    : true
-  : never;
-
-type LastOf<U> = (U extends unknown ? (f: () => U) => void : never) extends (
-  f: infer F,
-) => void
-  ? F extends () => infer L
-    ? L
-    : never
-  : never;
-
-/** The members of `U`, a union of field paths, joined with commas. */
-type Join<U, Done extends string = ''> = [U] extends [never]
-  ? Done
-  : LastOf<U> extends infer L extends string | number
-    ? Join<Exclude<U, L>, Done extends '' ? `${L}` : `${L}, ${Done}`>
-    : Done;
-
-/**
- * Type-only settings for the whole program, set by declaration merging:
- *
- * ```ts
- * declare module '@kiotajs/core' {
- *   interface Register {
- *     strictReturns: true;
- *   }
- * }
- * ```
- *
- * `strictReturns: true` makes the compile-time check of handler returns
- * also fail a body with a field its schema doesn't list, as a strict
- * schema (`z.strictObject`) would at run time.
- */
-// eslint-disable-next-line @typescript-eslint/no-empty-object-type -- filled by declaration merging
-export interface Register {}
-
-type Strict = Register extends { readonly strictReturns: true } ? true : false;
-
-/** `true` when `Json` fits `Input`, and has no extra field in strict mode. */
-type Fits<Json, Input> = [Json] extends [Input]
-  ? Strict extends true
-    ? [ExtraFields<Json, Input>] extends [never]
-      ? true
-      : false
-    : true
-  : false;
-
-/**
- * The paths of fields `Json` has that `Input` doesn't list, such as
- * `'note'` or `'items.sku'`, or `never`. A schema that accepts any key
- * (a record, `z.looseObject`, `unknown`) lists every field.
- */
-export type ExtraFields<Json, Input> = unknown extends Input
-  ? never
-  : unknown extends Json
-    ? never
-    : Json extends readonly unknown[]
-      ? Input extends readonly unknown[]
-        ? ExtraFields<Json[number], Input[number]>
-        : never
-      : Json extends object
-        ? Input extends readonly unknown[]
-          ? never
-          : {
-              [K in keyof Json & (string | number)]: [
-                Exclude<Json[K], undefined>,
-              ] extends [never]
-                ? never
-                : K extends KeysOf<Input>
-                  ? NestedExtra<K, Json[K], FieldOf<Input, K>>
-                  : `${K}`;
-            }[keyof Json & (string | number)]
-        : never;
-
-type NestedExtra<K extends string | number, Json, Input> =
-  ExtraFields<Json, Input> extends infer P extends string | number
-    ? `${K}.${P}`
-    : never;
-
-/** Every key a member of `Input` lists. */
-type KeysOf<Input> = Input extends object ? keyof Input : never;
-
-/** What the members of `Input` that list `K` accept for it. */
-type FieldOf<Input, K> = Input extends object
-  ? K extends keyof Input
-    ? Input[K]
-    : never
-  : never;
+/** `true` when `Json` fits `Input`. */
+type Fits<Json, Input> = [Json] extends [Input] ? true : false;
 
 /** A body sent as it is, which the run-time check skips too. */
 type Unchecked =
@@ -279,10 +163,9 @@ export type CheckReturn<O, R> = unknown extends R
   ? unknown
   : [ReturnMismatch<ResponsesOf<O>, Awaited<R>>] extends [never]
     ? unknown
-    : // One property for each mismatch, named for it (see `MismatchKey`).
-      // Written out rather than aliased, so the error shows the name.
-      {
-        readonly [
-          X in ReturnMismatch<ResponsesOf<O>, Awaited<R>> as MismatchKey<X>
-        ]: X;
+    : {
+        readonly 'kiota: the handler returns a body its responses do not document': ReturnMismatch<
+          ResponsesOf<O>,
+          Awaited<R>
+        >;
       };

@@ -118,31 +118,9 @@ out) or only `object`, properties typed `any` or `unknown`, a `service(...)` han
 route doesn't document with a schema, its groups' `responses`, binary bodies, streams, `undefined`, `responded` and
 `HttpError`s. The run-time check covers them.
 
-#### Strict returns
-
-The check above lets a body carry fields its schema doesn't list, as TypeScript lets an object have more properties
-than its type names, and as `z.object` strips them at run time. To have those fail to compile too, turn on
-`strictReturns` once for the whole program, in any file the compiler sees:
-
-```ts no-check
-declare module '@kiotajs/core' {
-  interface Register {
-    strictReturns: true;
-  }
-}
-```
-
-Then a handler whose body has a field the schema doesn't list, at any depth, fails to compile with an error that names
-the field first, so it stays readable however much TypeScript shortens the types around it:
-
-```text
-... is not assignable to type '{ readonly "kiota: the 200 response has a field its schema doesn't list: items.qty": ...
-```
-
-The details follow in the same type: `status`, `extra` (the same paths), the `expected` and `returned` bodies. To see
-those in full, set [`noErrorTruncation`](https://www.typescriptlang.org/tsconfig/#noErrorTruncation) in your
-`tsconfig.json`; without it TypeScript cuts long types to `...`. A schema that accepts any key, such as `z.looseObject(...)` or `z.record(...)`, lists
-every field. It is a type-only setting: the run-time check is unchanged (use `z.strictObject` there for the same rule).
+The check lets a body carry fields its schema doesn't list, as TypeScript lets an object have more properties than its
+type names, and as `z.object` strips them at run time. To catch those, make the response schemas strict
+(`z.strictObject`) and turn on the run-time check in tests: an extra field then fails the test.
 
 ### At run time
 
