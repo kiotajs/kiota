@@ -3,7 +3,7 @@
 > **Packages:** `@kiotajs/core`, `@kiotajs/express`
 
 Short answers to common needs, built from what kiota already has: one database transaction across several services,
-CORS and security headers, access logs, and a readiness check.
+CORS and security headers, access logs, request ids, and a readiness check.
 
 ## One transaction across several services
 
@@ -310,6 +310,61 @@ try {
 `status` is `undefined` when the app left an error to the engine, which answers it with a `500` and logs it itself.
 `info.error` holds what was thrown, for a line that names it. `call.path` doesn't include the query string, so query
 parameters such as tokens don't end up in the log.
+
+## Request ids
+
+A request id ties a client's report, a proxy's log and the app's own lines to one request. An interceptor added first
+can take it from the `x-request-id` header a proxy or the client sent, or make one, then send it back with
+[`call.setHeader`](responses.md#headers-on-every-response), which reaches error responses too, and put it on every
+line of the [request's logger](logging.md#a-logger-per-request) with `call.addLogFields`. Keep the incoming id only if
+it looks like one, so a client can't write anything it likes into the logs. To hand it to services, make it a scope
+value: declare its key with `app.declareScopeValue` so `start` knows the request's scope holds it.
+
+```ts
+import { randomUUID } from 'node:crypto';
+import { Application, HttpError, Token, type Module } from '@kiotajs/core';
+import { TestEngine, testLogger } from '@kiotajs/testing';
+
+const RequestId = new Token<string>('RequestId');
+const valid = /^[\w.:-]{1,128}$/;
+
+const requestIds: Module = (app) => {
+  app.declareScopeValue(RequestId).intercept((call, next) => {
+    const given = call.headers.get('x-request-id');
+    const id = given !== null && valid.test(given) ? given : randomUUID();
+    call.scope.value(RequestId, id);
+    call.setHeader('x-request-id', id);
+    call.addLogFields({ requestId: id });
+    return next.handle(call);
+  });
+};
+
+const log = testLogger();
+const engine = new TestEngine();
+const app = new Application(engine, { log })
+  .install(requestIds)
+  .exception(Error, 500)
+  .get('/', ({ scope }) => ({ id: scope.get(RequestId) }))
+  .get('/fail', () => {
+    throw new Error('database down');
+  });
+try {
+  await app.start();
+  const ok = await engine.get('/', { headers: { 'x-request-id': 'abc-1' } });
+  console.log(ok.body, ok.headers); // { id: 'abc-1' } { 'x-request-id': 'abc-1' }
+
+  const failed = await engine.get('/fail', {
+    headers: { 'x-request-id': 'abc-2' },
+  });
+  console.log(failed.status, failed.headers['x-request-id']); // 500 abc-2
+  console.log(log.entries.at(-1)?.data.at(-1)); // { requestId: 'abc-2' }
+} finally {
+  await app.stop();
+}
+```
+
+Install it before other modules, so its interceptor runs outermost and every line after it has the id. The app's
+interceptors also run around the 404 of an unmatched request, so that has an id too.
 
 ## Readiness check
 

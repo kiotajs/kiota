@@ -10,8 +10,13 @@ export type {
   ReadConfigOptions,
 } from './config.js';
 export { HttpError, Reply, reply, responded } from './http.js';
-export { Log, consoleLogger } from './log.js';
-export type { ConsoleLoggerOptions, LogLevel, Logger } from './log.js';
+export { Log, RequestLog, consoleLogger, withLogFields } from './log.js';
+export type {
+  ConsoleLoggerOptions,
+  LogFields,
+  LogLevel,
+  Logger,
+} from './log.js';
 export { ServiceRef, service } from './service.js';
 export { inject } from './inject.js';
 export type { Injected } from './inject.js';

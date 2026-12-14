@@ -1,0 +1,171 @@
+import { testCall, testLogger } from '@kiotajs/testing';
+import { describe, expect, it } from 'vitest';
+import {
+  Application,
+  HttpError,
+  RequestLog,
+  reply,
+  withLogFields,
+  type Logger,
+} from '../../src/index.js';
+import { FakeEngine } from './fake-engine.js';
+
+describe('call.setHeader', () => {
+  it('sends the header with every kind of answer', async () => {
+    const engine = new FakeEngine();
+    class Missing extends Error {}
+    await using app = new Application(engine)
+      .intercept((call, next) => {
+        call.setHeader('X-Request-Id', 'abc');
+        return next.handle(call);
+      })
+      .exception(Missing, () => reply(404, 'missing'))
+      .get('/value', () => ({ ok: true }))
+      .get('/empty', () => undefined)
+      .get('/reply', () => reply(201, 'made', { location: '/x' }))
+      .get('/http-error', () => {
+        throw new HttpError(409);
+      })
+      .get('/mapped', () => {
+        throw new Missing();
+      });
+    await app.start();
+
+    for (const path of [
+      '/value',
+      '/empty',
+      '/reply',
+      '/http-error',
+      '/mapped',
+      '/nowhere',
+    ]) {
+      const response = await engine.send('GET', path);
+      expect(response.headers['X-Request-Id'], path).toBe('abc');
+    }
+    const created = await engine.send('GET', '/reply');
+    expect(created.headers.location).toBe('/x');
+  });
+
+  it('lets the response win, ignoring case, and replaces a value set again', async () => {
+    const engine = new FakeEngine();
+    await using app = new Application(engine)
+      .intercept((call, next) => {
+        call.setHeader('content-type', 'text/html');
+        call.setHeader('x-a', '1');
+        call.setHeader('X-A', '2');
+        return next.handle(call);
+      })
+      .get('/', () => {
+        throw new HttpError(400);
+      });
+    await app.start();
+
+    const response = await engine.send('GET', '/');
+    expect(response.headers['content-type']).toBe('application/problem+json');
+    expect(response.headers['X-A']).toBe('2');
+    expect(response.headers['x-a']).toBeUndefined();
+  });
+
+  it('works from a call passed on changed, and a handler', async () => {
+    const engine = new FakeEngine();
+    await using app = new Application(engine)
+      .intercept((call, next) => next.handle({ ...call }))
+      .get('/', ({ setHeader }) => {
+        setHeader('x-from', 'handler');
+        return 'ok';
+      });
+    await app.start();
+    expect((await engine.send('GET', '/')).headers['x-from']).toBe('handler');
+  });
+
+  it('refuses a header the engine could not send, where it is set', async () => {
+    const engine = new FakeEngine();
+    await using app = new Application(engine, { log: testLogger() })
+      .get('/name', ({ setHeader }) => {
+        setHeader('bad name', 'x');
+      })
+      .get('/value', ({ setHeader }) => {
+        setHeader('x-ok', 'a\r\nset-cookie: b');
+      });
+    await app.start();
+    await expect(engine.send('GET', '/name')).rejects.toThrow(
+      'Invalid header name: "bad name".',
+    );
+    await expect(engine.send('GET', '/value')).rejects.toThrow(
+      'Invalid value for the header x-ok.',
+    );
+  });
+});
+
+describe('call.log', () => {
+  it('puts the fields on its lines and kiota’s own, and on RequestLog', async () => {
+    const log = testLogger({ level: 'trace' });
+    const engine = new FakeEngine();
+    class Audit {
+      constructor(readonly log: Logger) {}
+    }
+    await using app = new Application(engine, { log })
+      .intercept((call, next) => {
+        call.addLogFields({ requestId: 'r1' });
+        return next.handle(call);
+      })
+      .exception(Error, 500)
+      .get('/', ({ log: requestLog, scope }) => {
+        requestLog.info('handling');
+        scope.get(Audit).log.info('audited');
+        throw new Error('boom');
+      });
+    app.container.factory(Audit, (r) => new Audit(r.get(RequestLog)), {
+      lifetime: 'scoped',
+    });
+    await app.start();
+    log.clear();
+
+    await engine.send('GET', '/');
+    const byMessage = (text: string) =>
+      log.entries.find((entry) => entry.message.includes(text));
+    expect(byMessage('handling')?.data).toEqual([{ requestId: 'r1' }]);
+    expect(byMessage('audited')?.data).toEqual([{ requestId: 'r1' }]);
+    expect(byMessage('A request failed')?.data.at(-1)).toEqual({
+      requestId: 'r1',
+    });
+    expect(byMessage('responded 500')?.data).toEqual([{ requestId: 'r1' }]);
+    // The line before the fields were added has none.
+    expect(byMessage('matched route')?.data).toEqual([]);
+  });
+
+  it('uses the logger’s child when it has one', () => {
+    const made: unknown[] = [];
+    const base: Logger = {
+      trace: () => undefined,
+      debug: () => undefined,
+      info: () => undefined,
+      warn: () => undefined,
+      error: () => undefined,
+      child: (fields) => {
+        made.push(fields);
+        return base;
+      },
+    };
+    withLogFields(base, { a: 1 });
+    expect(made).toEqual([{ a: 1 }]);
+  });
+
+  it('merges fields added later, the newest winning', () => {
+    const log = testLogger();
+    const first = withLogFields(log, { a: 1, b: 1 });
+    first.child?.({ b: 2 }).info('x');
+    expect(log.entries[0]?.data).toEqual([{ a: 1, b: 2 }]);
+  });
+
+  it('is in testCall too', async () => {
+    const log = testLogger();
+    await using call = testCall({ log });
+    const fromScope = call.scope.get(RequestLog);
+    call.addLogFields({ requestId: 't' });
+    call.setHeader('x-request-id', 't');
+    fromScope.info('hello');
+    expect(log.entries[0]?.data).toEqual([{ requestId: 't' }]);
+    expect(call.responseHeaders).toEqual({ 'x-request-id': 't' });
+  });
+});

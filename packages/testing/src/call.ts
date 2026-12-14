@@ -1,10 +1,15 @@
 import {
   ApplicationError,
   Container,
+  RequestLog,
+  consoleLogger,
+  withLogFields,
   readParam,
   readQuery,
   validateBody,
   type Call,
+  type LogFields,
+  type Logger,
   type Params,
   type RequestView,
   type RouteInput,
@@ -68,6 +73,12 @@ export interface TestCallOptions<
    * Defaults to an empty one.
    */
   readonly container?: Container;
+  /**
+   * The logger under `call.log`, with the fields `addLogFields` adds, such
+   * as a `testLogger()` to check what the code under test logs. Defaults to
+   * `consoleLogger()`, the app's default.
+   */
+  readonly log?: Logger;
 }
 
 /** A `Call` made by `testCall`, that disposes its scope when disposed. */
@@ -78,6 +89,8 @@ export interface TestCall<
   I extends RouteInput = RouteInput,
 >
   extends Call<Req, Res, P, I>, AsyncDisposable {
+  /** The headers set with `setHeader` so far, by the name last given for each. */
+  readonly responseHeaders: Readonly<Record<string, string>>;
   /** Dispose the call's scope, and its container when `testCall` made it. Idempotent. */
   dispose(): Promise<void>;
 }
@@ -113,11 +126,47 @@ export function testCall<
   };
   // What `param` and `parseQuery` read, as from a request.
   const request = view as RequestView;
+  const base = options.log ?? consoleLogger();
+  let fields: LogFields = {};
+  let current = base;
+  // One object, so one taken before `addLogFields` writes the fields too.
+  const log: Logger = {
+    trace: (message, ...data) => {
+      current.trace(message, ...data);
+    },
+    debug: (message, ...data) => {
+      current.debug(message, ...data);
+    },
+    info: (message, ...data) => {
+      current.info(message, ...data);
+    },
+    warn: (message, ...data) => {
+      current.warn(message, ...data);
+    },
+    error: (message, ...data) => {
+      current.error(message, ...data);
+    },
+    isLevelEnabled: (level) => current.isLevelEnabled?.(level) ?? true,
+    child: (more) => withLogFields(current, more),
+  };
+  scope.value(RequestLog, log);
+  const headers = new Map<string, readonly [string, string]>();
   return {
     ...view,
     request: options.request ?? ({} as Req),
     response: options.response ?? ({} as Res),
     scope,
+    log,
+    addLogFields: (more) => {
+      fields = { ...fields, ...more };
+      current = withLogFields(base, fields);
+    },
+    setHeader: (name, value) => {
+      headers.set(name.toLowerCase(), [name, value]);
+    },
+    get responseHeaders() {
+      return Object.fromEntries(headers.values());
+    },
     receive: (async (schema?: Schema<unknown>) =>
       validateBody(
         options.body,

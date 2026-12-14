@@ -20,7 +20,7 @@ import type {
   ResponseOf,
 } from './engine.js';
 import type { CheckReturn } from './returns.js';
-import type { Logger } from './log.js';
+import type { LogFields, Logger } from './log.js';
 import type { Params, PathParams } from './params.js';
 import type { RequestView } from './request.js';
 import type { ServiceRef } from './service.js';
@@ -91,6 +91,32 @@ export interface Call<
    * argument returns the query that schema checked before the handler ran.
    */
   readonly parseQuery: ParseQuery<I>;
+  /**
+   * Send the header `name` with this request's response, whatever answers
+   * it: the handler's value or `reply`, an exception handler, an
+   * `HttpError`'s Problem Details or the 404, such as for an interceptor
+   * that sends a request id or CORS headers on every response. Setting a
+   * name again replaces its value (names ignore case). A header the
+   * response itself sets, such as a `reply`'s `headers` or Problem
+   * Details' `content-type`, wins. Not sent when the handler responds
+   * itself through `call.response`, or when an error is left to the
+   * engine. Like `receive`, it needs no `this`.
+   */
+  setHeader(this: void, name: string, value: string): void;
+  /**
+   * The request's logger: the app's (`app.log`), with the fields added by
+   * `addLogFields` on every line. kiota writes its own lines about the
+   * request here too, such as its trace lines and a failure answered with
+   * a `5xx`. Scoped services get the same logger under `RequestLog`.
+   */
+  readonly log: Logger;
+  /**
+   * Put `fields` on every later line of `log`, such as
+   * `{ requestId: 'abc' }`, replacing fields of the same name. Through the
+   * logger's `child` when it has one (pino's), otherwise as the last data
+   * of each call.
+   */
+  addLogFields(this: void, fields: LogFields): void;
 }
 
 /**
