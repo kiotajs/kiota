@@ -60,9 +60,7 @@ errors are), so a server error's message and stack never reach the client, and s
 `Retry-After`) are sent. Add an error handler to `engine.app` to answer errors your own way, after the routes, so once
 the app has started. An error after the response has begun can't be answered any more, so Express cuts the connection
 and the client sees the response is incomplete. An error after the response is complete, such as a scoped service
-failing to dispose, and one no error handler answered go to the app's [log](logging.md), with `log.error`. The default
-logger is silent when `NODE_ENV=test`, as under Vitest: pass `log: console` to `new Application` to see those errors in
-tests.
+failing to dispose, and one no error handler answered go to the app's [log](logging.md), with `log.error`.
 
 ```ts
 import express, { type ErrorRequestHandler } from 'express';

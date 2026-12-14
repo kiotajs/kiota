@@ -10,5 +10,8 @@ export default defineConfig({
   ssr: { resolve: { conditions } },
   test: {
     include: ['packages/*/test/**/*.test.ts', 'test/**/*.test.ts'],
+    // Apps log to `console` by default; keep their start-up line out of
+    // the test output.
+    onConsoleLog: (log) => !log.startsWith('Listening on '),
   },
 });
