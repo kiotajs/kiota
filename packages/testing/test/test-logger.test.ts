@@ -68,11 +68,37 @@ describe('testLogger', () => {
     const trace = vi
       .spyOn(console, 'trace')
       .mockImplementation(() => undefined);
-    const log = testLogger({ print: 'trace' });
+    const log = testLogger({ level: 'trace', print: 'trace' });
     log.trace('matched', { route: '/' });
     expect(log.lines('trace')).toEqual(['trace: matched']);
     expect(debug).toHaveBeenCalledWith('matched', { route: '/' });
     expect(trace).not.toHaveBeenCalled();
+  });
+
+  it('drops trace unless its level is trace, and says so', async () => {
+    const quiet = testLogger();
+    quiet.trace('dropped');
+    expect(quiet.entries).toEqual([]);
+    expect(quiet.isLevelEnabled('trace')).toBe(false);
+
+    const log = testLogger({ level: 'trace' });
+    const engine = new TestEngine();
+    const app = new Application(engine, { log }).get('/', () => 'home');
+    try {
+      await app.start();
+      log.clear();
+      await engine.get('/');
+    } finally {
+      await app.stop();
+    }
+    expect(log.lines('trace').slice(0, 2)).toEqual([
+      'trace: GET /: matched route GET /',
+      expect.stringMatching(/^trace: GET \/: responded 200 in [\d.]+ms$/),
+    ]);
+  });
+
+  it('refuses an unknown level', () => {
+    expect(() => testLogger({ level: 'loud' as 'warn' })).toThrow(TypeError);
   });
 
   it('refuses an unknown print level', () => {

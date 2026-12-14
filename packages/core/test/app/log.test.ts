@@ -3,6 +3,7 @@ import {
   Application,
   HttpError,
   Log,
+  consoleLogger,
   reply,
   type Logger,
 } from '../../src/index.js';
@@ -15,7 +16,7 @@ function recordingLog(lines: string[]): Logger {
       lines.push(`${level}: ${message}`);
     };
   return {
-    trace: record('trace'),
+    trace: () => undefined,
     debug: record('debug'),
     info: record('info'),
     warn: record('warn'),
@@ -62,17 +63,16 @@ describe('Application log', () => {
     expect(error).toHaveBeenCalledWith('boom', 2);
   });
 
-  it('sends trace to console.debug by default, never console.trace', () => {
+  it('leaves trace off by default', () => {
     const debug = vi
       .spyOn(console, 'debug')
       .mockImplementation(() => undefined);
-    const trace = vi
-      .spyOn(console, 'trace')
-      .mockImplementation(() => undefined);
     const app = new Application(new FakeEngine());
-    app.log.trace('resolving', 'Mailer');
-    expect(debug).toHaveBeenCalledWith('resolving', 'Mailer');
-    expect(trace).not.toHaveBeenCalled();
+    expect(app.log.isLevelEnabled?.('trace')).toBe(false);
+    expect(app.log.isLevelEnabled?.('debug')).toBe(true);
+    app.log.trace('resolving');
+    app.log.debug('shown');
+    expect(debug.mock.calls).toEqual([['shown']]);
   });
 
   it('refuses a container that already holds a Log', () => {
@@ -80,6 +80,39 @@ describe('Application log', () => {
     expect(
       () => new Application(new FakeEngine(), { container: app.container }),
     ).toThrow();
+  });
+});
+
+describe('consoleLogger', () => {
+  afterEach(() => {
+    vi.restoreAllMocks();
+  });
+
+  it('sends trace to console.debug, never console.trace', () => {
+    const debug = vi
+      .spyOn(console, 'debug')
+      .mockImplementation(() => undefined);
+    const trace = vi
+      .spyOn(console, 'trace')
+      .mockImplementation(() => undefined);
+    consoleLogger({ level: 'trace' }).trace('resolving', 'Mailer');
+    expect(debug).toHaveBeenCalledWith('resolving', 'Mailer');
+    expect(trace).not.toHaveBeenCalled();
+  });
+
+  it('drops the levels below its own', () => {
+    const info = vi.spyOn(console, 'info').mockImplementation(() => undefined);
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => undefined);
+    const log = consoleLogger({ level: 'warn' });
+    log.info('quiet');
+    log.warn('loud');
+    expect(info).not.toHaveBeenCalled();
+    expect(warn).toHaveBeenCalledWith('loud');
+    expect(log.isLevelEnabled?.('info')).toBe(false);
+  });
+
+  it('refuses an unknown level', () => {
+    expect(() => consoleLogger({ level: 'loud' as 'warn' })).toThrow(TypeError);
   });
 });
 

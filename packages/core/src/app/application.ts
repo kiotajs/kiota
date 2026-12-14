@@ -22,7 +22,7 @@ import {
 import { ApplicationError } from './errors.js';
 import { ExceptionHandlers } from './exceptions.js';
 import { HttpError } from './http.js';
-import { Log, defaultLogger, type Logger } from './log.js';
+import { Log, consoleLogger, levelEnabled, type Logger } from './log.js';
 import { routeKey, shadows } from './paths.js';
 import { RequestPipeline } from './pipeline.js';
 import { ResponseChecker, type ResponseValidation } from './responses.js';
@@ -115,7 +115,7 @@ export class Application<E extends HttpEngine = HttpEngine>
       options.checks?.responses ?? 'off',
     );
     this.#configSource = options.config ?? process.env;
-    this.log = options.log ?? defaultLogger();
+    this.log = options.log ?? consoleLogger();
     this.container.value(Log, this.log);
     this.#root = new RouteGroup<RequestOf<E>, ResponseOf<E>>(
       '',
@@ -442,6 +442,7 @@ export class Application<E extends HttpEngine = HttpEngine>
       mergeConfig(this.#configSource),
     );
     for (const [key, value] of config) this.container.value(key, value);
+    this.#trace(() => `Read ${String(config.size)} configuration entries`);
     const scopeValues = [
       this.#engine.request,
       this.#engine.response,
@@ -451,6 +452,11 @@ export class Application<E extends HttpEngine = HttpEngine>
       scopeValues,
       scoped: this.#checkScoped,
     });
+    this.#trace(() =>
+      this.#checkScoped
+        ? 'Validated the container, scoped services included'
+        : 'Validated the container',
+    );
     const appInterceptors = RouteGroup.ownInterceptors(this.#root);
     assertKeysRegistered(
       this.#routes,
@@ -470,6 +476,10 @@ export class Application<E extends HttpEngine = HttpEngine>
     );
     for (const route of this.#routes) {
       const interceptors = route.interceptors.flat();
+      this.#trace(() => {
+        const count = interceptors.length;
+        return `Route ${route.method} ${route.path}${count === 0 ? '' : `, with ${String(count)} interceptor${count === 1 ? '' : 's'}`}`;
+      });
       this.#engine.route({
         method: route.method,
         path: route.path,
@@ -490,12 +500,27 @@ export class Application<E extends HttpEngine = HttpEngine>
     // Start hooks run once the engine has accepted every route, so a path it
     // refuses fails `start` before they have any effect; nothing listens yet.
     this.#hooksStarted = true;
+    this.#traceHooks('start', this.#onStart);
     for (const hook of this.#onStart) await hook();
     const address = await this.#engine.start({ ...options, log: this.log });
     this.#state = 'started';
     this.log.info(`Listening on ${addressUrl(address)}`);
+    this.#traceHooks('ready', this.#onReady);
     for (const hook of this.#onReady) await hook(address);
     return address;
+  }
+
+  /** Log `message()` at trace, building it only when trace is on. */
+  #trace(message: () => string): void {
+    if (levelEnabled(this.log, 'trace')) this.log.trace(message());
+  }
+
+  #traceHooks(kind: string, hooks: readonly unknown[]): void {
+    if (hooks.length === 0) return;
+    this.#trace(
+      () =>
+        `Running ${String(hooks.length)} ${kind} hook${hooks.length === 1 ? '' : 's'}`,
+    );
   }
 
   /**
@@ -531,6 +556,7 @@ export class Application<E extends HttpEngine = HttpEngine>
       if (this.#state === 'started') {
         if (!this.#stoppingRan) {
           this.#stoppingRan = true;
+          this.#traceHooks('stopping', this.#onStopping);
           for (const hook of this.#onStopping.toReversed()) {
             try {
               await hook();
@@ -539,6 +565,11 @@ export class Application<E extends HttpEngine = HttpEngine>
             }
           }
         }
+        this.#trace(() =>
+          timeout === undefined
+            ? 'Stopping the engine'
+            : `Stopping the engine, waiting at most ${String(timeout)}ms for requests in flight`,
+        );
         try {
           // Async, so a synchronous throw also arrives after `#stopping` is set.
           await (async () => {
@@ -559,6 +590,7 @@ export class Application<E extends HttpEngine = HttpEngine>
         }
       }
       if (this.#hooksStarted) {
+        this.#traceHooks('stop', this.#onStop);
         for (const hook of this.#onStop.toReversed()) {
           try {
             await hook();
@@ -568,6 +600,7 @@ export class Application<E extends HttpEngine = HttpEngine>
         }
       }
       this.#state = 'stopped';
+      this.#trace(() => 'Disposing the container');
       await this.container.dispose().catch((error: unknown) => {
         errors.push(error);
       });

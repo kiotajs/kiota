@@ -1,7 +1,6 @@
-import type { Logger } from '@kiotajs/core';
+import type { LogLevel, Logger } from '@kiotajs/core';
 
-/** A logger method's name, from least to most severe. */
-export type LogLevel = 'trace' | 'debug' | 'info' | 'warn' | 'error';
+export type { LogLevel } from '@kiotajs/core';
 
 /** One call to a `TestLogger`. */
 export interface LogEntry {
@@ -14,6 +13,12 @@ export interface LogEntry {
 /** Options for `testLogger`. */
 export interface TestLoggerOptions {
   /**
+   * The least severe level recorded; calls below it are dropped, and
+   * `isLevelEnabled` says so. Defaults to `'debug'`; pass `'trace'` to
+   * record what kiota traces about each request.
+   */
+  readonly level?: LogLevel;
+  /**
    * Also write entries at this level and above to `console` as they come,
    * such as `'warn'` to see a failing request's error while a test runs.
    * Defaults to `false`: record only.
@@ -23,15 +28,26 @@ export interface TestLoggerOptions {
 
 /** A `Logger` that records what it is given, for a test to read. */
 export interface TestLogger extends Logger {
-  /** Every call so far, in order. */
+  /** Every call recorded so far, in order. */
   readonly entries: readonly LogEntry[];
   /** The messages so far, as `level: message`, or only those of `level`. */
   lines(level?: LogLevel): string[];
   /** Forget what was recorded. */
   clear(): void;
+  isLevelEnabled(level: LogLevel): boolean;
 }
 
 const levels: readonly LogLevel[] = ['trace', 'debug', 'info', 'warn', 'error'];
+
+function levelIndex(option: string, level: unknown): number {
+  const index = levels.indexOf(level as LogLevel);
+  if (index === -1) {
+    throw new TypeError(
+      `testLogger: ${option} must be one of ${levels.join(', ')}${option === 'print' ? ' or false' : ''}, not ${String(level)}.`,
+    );
+  }
+  return index;
+}
 
 /**
  * A logger that records each call, to pass as `ApplicationOptions.log` and
@@ -46,16 +62,15 @@ const levels: readonly LogLevel[] = ['trace', 'debug', 'info', 'warn', 'error'];
  */
 export function testLogger(options: TestLoggerOptions = {}): TestLogger {
   const entries: LogEntry[] = [];
+  const lowest = levelIndex('level', options.level ?? 'debug');
   const print = options.print ?? false;
-  if (print !== false && !levels.includes(print)) {
-    throw new TypeError(
-      `testLogger: print must be one of ${levels.join(', ')} or false, not ${print}.`,
-    );
-  }
-  const from = print === false ? levels.length : levels.indexOf(print);
+  const from = print === false ? levels.length : levelIndex('print', print);
+  const isLevelEnabled = (level: LogLevel): boolean =>
+    levels.indexOf(level) >= lowest;
   const record =
     (level: LogLevel) =>
     (message: string, ...data: unknown[]): void => {
+      if (!isLevelEnabled(level)) return;
       entries.push({ level, message, data });
       // console.trace prints a stack trace, so trace prints as debug.
       if (levels.indexOf(level) >= from)
@@ -68,6 +83,7 @@ export function testLogger(options: TestLoggerOptions = {}): TestLogger {
     info: record('info'),
     warn: record('warn'),
     error: record('error'),
+    isLevelEnabled,
     lines: (level) =>
       entries
         .filter((entry) => level === undefined || entry.level === level)
