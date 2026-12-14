@@ -14,8 +14,9 @@ export interface LogEntry {
 export interface TestLoggerOptions {
   /**
    * The least severe level recorded; calls below it are dropped, and
-   * `isLevelEnabled` says so. Defaults to `'debug'`; pass `'trace'` to
-   * record what kiota traces about each request.
+   * `isLevelEnabled` says so. Defaults to `'debug'`, or to `print` when
+   * that is lower; pass `'trace'` to record what kiota traces about each
+   * request.
    */
   readonly level?: LogLevel;
   /**
@@ -62,9 +63,18 @@ function levelIndex(option: string, level: unknown): number {
  */
 export function testLogger(options: TestLoggerOptions = {}): TestLogger {
   const entries: LogEntry[] = [];
-  const lowest = levelIndex('level', options.level ?? 'debug');
   const print = options.print ?? false;
   const from = print === false ? levels.length : levelIndex('print', print);
+  // Printing a level records it too, unless `level` says otherwise.
+  const lowest =
+    options.level === undefined
+      ? Math.min(from, levels.indexOf('debug'))
+      : levelIndex('level', options.level);
+  if (from < lowest) {
+    throw new TypeError(
+      `testLogger: print (${String(print)}) is below level (${options.level ?? ''}), so it would print nothing at that level.`,
+    );
+  }
   const isLevelEnabled = (level: LogLevel): boolean =>
     levels.indexOf(level) >= lowest;
   const record =

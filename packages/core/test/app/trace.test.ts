@@ -114,4 +114,53 @@ describe('Tracing', () => {
     // The request was never read just to name it in a trace line.
     expect(engine.readRequests).toBe(0);
   });
+
+  it('names an error by the name it set, else by its class', async () => {
+    const lines: string[] = [];
+    const engine = new FakeEngine();
+    class NotFound extends Error {}
+    await using app = new Application(engine, { log: recordingLog(lines) })
+      .exception(NotFound, 404)
+      .exception(Error, 500)
+      .get('/missing', () => {
+        throw new NotFound();
+      })
+      .get('/aborted', () => {
+        throw new DOMException('gone', 'AbortError');
+      });
+    await app.start();
+    lines.length = 0;
+
+    await engine.send('GET', '/missing');
+    await engine.send('GET', '/aborted');
+    expect(traced(lines)).toContain(
+      'GET /missing: NotFound passed to its exception handler',
+    );
+    expect(traced(lines)).toContain(
+      'GET /aborted: AbortError passed to its exception handler',
+    );
+  });
+
+  it('carries on when the logger throws while tracing', async () => {
+    const lines: string[] = [];
+    const log: Logger = {
+      ...recordingLog(lines),
+      trace: () => {
+        throw new Error('transport closed');
+      },
+    };
+    const engine = new FakeEngine();
+    const order: string[] = [];
+    const app = new Application(engine, { log }).get('/', () => 'home');
+    app.container.factory(
+      'db',
+      () => ({ [Symbol.dispose]: () => order.push('db disposed') }),
+      { lifetime: 'singleton' },
+    );
+    await app.start();
+    app.container.get('db');
+    expect((await engine.send('GET', '/')).status).toBe(200);
+    await app.stop();
+    expect(order).toEqual(['db disposed']);
+  });
 });

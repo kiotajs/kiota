@@ -101,12 +101,18 @@ export class RequestPipeline<Req, Res> {
     await this.#notify(call, { status, ...thrown }, started);
   }
 
-  /** A `Trace` prefixing each line with the request, or none when trace is off. */
+  /**
+   * A `Trace` prefixing each line with the request, or none when trace is
+   * off. Tracing is best effort: a logger (or a request view) that throws
+   * never changes how the request is answered.
+   */
   #tracer(call: Call<Req, Res>): Trace {
-    if (!levelEnabled(this.#log, 'trace')) return undefined;
     const log = this.#log;
+    if (!safely(() => levelEnabled(log, 'trace'))) return undefined;
     return (message, ...data) => {
-      log.trace(`${call.method} ${call.path}: ${message}`, ...data);
+      safely(() => {
+        log.trace(`${call.method} ${call.path}: ${message}`, ...data);
+      });
     };
   }
 
@@ -413,6 +419,18 @@ function thrownIfError(value: unknown): unknown {
  */
 function describe(error: unknown): string {
   if (!(error instanceof Error)) return `a thrown ${typeof error}`;
-  const name = error.constructor.name || error.name;
+  // A name set on the error (AbortError) wins over its class's; a plain
+  // `Error` name says less than the class, such as `class NotFound extends Error`.
+  const name =
+    error.name !== 'Error' ? error.name : error.constructor.name || error.name;
   return error instanceof HttpError ? `${name} ${String(error.status)}` : name;
+}
+
+/** Run `work` and return what it returns, or `undefined` if it throws. */
+function safely<T>(work: () => T): T | undefined {
+  try {
+    return work();
+  } catch {
+    return undefined;
+  }
 }

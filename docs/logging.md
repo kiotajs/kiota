@@ -37,8 +37,9 @@ The lines name errors but never include request bodies, headers or query strings
 Tracing is off by default: `consoleLogger()` writes from `debug` up. Turn it on with `consoleLogger({ level: 'trace' })`,
 or by passing a logger whose trace level is on. Before it builds a trace line, the app asks the logger's
 `isLevelEnabled('trace')`, so when tracing is off a request costs one call and nothing is formatted. A logger without
-`isLevelEnabled` counts as having every level on, so a wrapper around a library should pass it through (pino's has the
-same name) or drop `trace` cheaply. `consoleLogger` sends `trace` to `console.debug`, because `console.trace` prints a
+`isLevelEnabled` counts as having every level on, so a wrapper around a library should pass it through, bound to the
+library's logger (`isLevelEnabled: (level) => pino.isLevelEnabled(level)`), or drop `trace` cheaply. If the logger
+throws while tracing, the app carries on: a trace line is never worth failing a request or a stop for. `consoleLogger` sends `trace` to `console.debug`, because `console.trace` prints a
 stack trace rather than a log line; for the same reason, `console` itself is not a good logger to pass.
 
 ## Your own logger

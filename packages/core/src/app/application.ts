@@ -510,9 +510,16 @@ export class Application<E extends HttpEngine = HttpEngine>
     return address;
   }
 
-  /** Log `message()` at trace, building it only when trace is on. */
+  /**
+   * Log `message()` at trace, building it only when trace is on. Best
+   * effort: a logger that throws never fails starting or stopping.
+   */
   #trace(message: () => string): void {
-    if (levelEnabled(this.log, 'trace')) this.log.trace(message());
+    try {
+      if (levelEnabled(this.log, 'trace')) this.log.trace(message());
+    } catch {
+      // Tracing is not worth failing for.
+    }
   }
 
   #traceHooks(kind: string, hooks: readonly unknown[]): void {

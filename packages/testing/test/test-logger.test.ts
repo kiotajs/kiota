@@ -68,7 +68,7 @@ describe('testLogger', () => {
     const trace = vi
       .spyOn(console, 'trace')
       .mockImplementation(() => undefined);
-    const log = testLogger({ level: 'trace', print: 'trace' });
+    const log = testLogger({ print: 'trace' });
     log.trace('matched', { route: '/' });
     expect(log.lines('trace')).toEqual(['trace: matched']);
     expect(debug).toHaveBeenCalledWith('matched', { route: '/' });
@@ -95,6 +95,12 @@ describe('testLogger', () => {
       'trace: GET /: matched route GET /',
       expect.stringMatching(/^trace: GET \/: responded 200 in [\d.]+ms$/),
     ]);
+  });
+
+  it('refuses to print below the level it records', () => {
+    expect(() => testLogger({ level: 'info', print: 'debug' })).toThrow(
+      TypeError,
+    );
   });
 
   it('refuses an unknown level', () => {
