@@ -11,7 +11,13 @@ import { FakeEngine } from './fake-engine.js';
 
 function quietLog(): Logger {
   const ignore = (): void => undefined;
-  return { debug: ignore, info: ignore, warn: ignore, error: ignore };
+  return {
+    trace: ignore,
+    debug: ignore,
+    info: ignore,
+    warn: ignore,
+    error: ignore,
+  };
 }
 
 describe('Lifecycle hooks', () => {

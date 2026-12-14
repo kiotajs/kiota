@@ -4,7 +4,7 @@ import type { HttpEngine } from './engine.js';
 import { ApplicationError } from './errors.js';
 import type { ExceptionHandlers } from './exceptions.js';
 import { HttpError, Reply, isReply, responded } from './http.js';
-import type { Logger } from './log.js';
+import { levelEnabled, type Logger } from './log.js';
 import { readParam, readQuery, type RequestView } from './request.js';
 import { ResponseValidationError, type ResponseChecker } from './responses.js';
 import { ServiceRef } from './service.js';
@@ -19,6 +19,9 @@ import type {
   RouteInfo,
   RouteInput,
 } from './types.js';
+
+/** Writes a trace line about one request, when tracing is on. */
+type Trace = ((message: string, ...data: unknown[]) => void) | undefined;
 
 /**
  * Runs one request: opens its scope (holding the request and response),
@@ -62,11 +65,19 @@ export class RequestPipeline<Req, Res> {
       .value(this.#engine.response, response);
     const call = this.#call(request, response, scope, input);
     const started = performance.now();
+    // Checked once per request: when trace is off, no message is built.
+    const trace = this.#tracer(call);
+    trace?.(
+      'method' in input
+        ? `matched route ${input.method} ${input.path}`
+        : 'matched no route',
+    );
     const thrown: { error?: unknown } = {};
     try {
-      await this.#answer(handler, interceptors, call, thrown, input);
+      await this.#answer(handler, interceptors, call, thrown, input, trace);
     } catch (error) {
       // Not answered: the engine reports the error its own way.
+      trace?.(`${describe(error)} not answered; left to the engine`, error);
       await this.#notify(call, { status: undefined, error }, started, error);
       throw error;
     }
@@ -84,7 +95,25 @@ export class RequestPipeline<Req, Res> {
     ) {
       this.#log.error('A request failed:', thrown.error);
     }
+    trace?.(
+      `responded ${String(status)} in ${(performance.now() - started).toFixed(1)}ms`,
+    );
     await this.#notify(call, { status, ...thrown }, started);
+  }
+
+  /**
+   * A `Trace` prefixing each line with the request, or none when trace is
+   * off. Tracing is best effort: a logger (or a request view) that throws
+   * never changes how the request is answered.
+   */
+  #tracer(call: Call<Req, Res>): Trace {
+    const log = this.#log;
+    if (!safely(() => levelEnabled(log, 'trace'))) return undefined;
+    return (message, ...data) => {
+      safely(() => {
+        log.trace(`${call.method} ${call.path}: ${message}`, ...data);
+      });
+    };
   }
 
   /**
@@ -97,6 +126,7 @@ export class RequestPipeline<Req, Res> {
     call: Call<Req, Res>,
     thrown: { error?: unknown },
     input: RouteInput | RouteInfo,
+    trace: Trace,
   ): Promise<void> {
     const { scope, response } = call;
     const run = async (
@@ -150,7 +180,7 @@ export class RequestPipeline<Req, Res> {
       thrown.error = error;
       // Too late to answer: the engine cuts the response.
       if (this.#engine.headersSent(response)) throw error;
-      value = await this.#recover(error, call, input, thrown);
+      value = await this.#recover(error, call, input, thrown, trace);
     }
     // The handler responds itself, later.
     if (value === responded) return;
@@ -288,11 +318,13 @@ export class RequestPipeline<Req, Res> {
     call: Call<Req, Res>,
     input: RouteInput | RouteInfo,
     thrown: { error?: unknown },
+    trace: Trace,
     used = new Set<ExceptionHandler<never, Req, Res>>(),
   ): Promise<unknown> {
     const handler = this.#exceptions.find(error);
     if (handler !== undefined && !used.has(handler)) {
       used.add(handler);
+      trace?.(`${describe(error)} passed to its exception handler`, error);
       let value: unknown;
       try {
         value = thrownIfError(await handler(error as never, call));
@@ -307,7 +339,8 @@ export class RequestPipeline<Req, Res> {
         value = await this.#checkResponse(value, call, input);
       } catch (next) {
         if (next instanceof ResponseValidationError) thrown.error = next;
-        return this.#recover(next, call, input, thrown, used);
+        trace?.(`the exception handler threw ${describe(next)}`, next);
+        return this.#recover(next, call, input, thrown, trace, used);
       }
       if (value !== undefined) return value;
       // It responded itself through `call.response`.
@@ -317,6 +350,7 @@ export class RequestPipeline<Req, Res> {
       error instanceof HttpError ||
       error instanceof ResponseValidationError
     ) {
+      trace?.(`${describe(error)} answered with its own response`, error);
       return error.toReply();
     }
     throw error;
@@ -377,4 +411,26 @@ async function checkInput<Req, Res>(
 function thrownIfError(value: unknown): unknown {
   if (value instanceof HttpError) throw value;
   return value;
+}
+
+/**
+ * A short name for a thrown value, for trace lines: its class, such as
+ * `NotFound` or `TypeError`, and an `HttpError`'s status.
+ */
+function describe(error: unknown): string {
+  if (!(error instanceof Error)) return `a thrown ${typeof error}`;
+  // A name set on the error (AbortError) wins over its class's; a plain
+  // `Error` name says less than the class, such as `class NotFound extends Error`.
+  const name =
+    error.name !== 'Error' ? error.name : error.constructor.name || error.name;
+  return error instanceof HttpError ? `${name} ${String(error.status)}` : name;
+}
+
+/** Run `work` and return what it returns, or `undefined` if it throws. */
+function safely<T>(work: () => T): T | undefined {
+  try {
+    return work();
+  } catch {
+    return undefined;
+  }
 }

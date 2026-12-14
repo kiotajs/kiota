@@ -9,6 +9,7 @@ const info = { title: 'Shop', version: '1.0.0' };
 function quietLog(warnings: string[]): Logger {
   const nothing = (): void => undefined;
   return {
+    trace: nothing,
     debug: nothing,
     info: nothing,
     error: nothing,

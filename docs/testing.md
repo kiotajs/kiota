@@ -124,11 +124,12 @@ Express middleware, real HTTP.
 
 ## Checking the log
 
-The app logs to `console` by default, in tests too. Pass a
+The app logs to `console` by default (through `consoleLogger()`), in tests too. Pass a
 `testLogger()` as the app's `log` to keep what it logs: `log.lines()` returns each message as `level: message` (or only
 those of one level, `log.lines('error')`), and `log.entries` holds the data passed with each, such as the error a
 request failed with. `log.clear()` forgets them. With `{ print: 'warn' }` it also writes warnings and errors to the
-console as they come, which shows why a test got a `500` without changing the test.
+console as they come, which shows why a test got a `500` without changing the test. It records from `debug` up; pass
+`{ level: 'trace' }` to also keep what the app [traces](logging.md#tracing), such as which route a request matched.
 
 ```ts
 import { Application } from '@kiotajs/core';
