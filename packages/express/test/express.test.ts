@@ -1025,3 +1025,29 @@ describe('ExpressModule', () => {
     app.install(module);
   });
 });
+
+describe('call.setHeader on Express', () => {
+  it('sends it on errors, and keeps a header the handler set itself', async () => {
+    const app = new Application(new ExpressEngine())
+      .intercept((call, next) => {
+        call.setHeader('cache-control', 'no-store');
+        return next.handle(call);
+      })
+      .get('/own', ({ response }) => {
+        response.set('Cache-Control', 'max-age=60');
+        return { ok: true };
+      })
+      .get('/fail', () => {
+        throw new HttpError(409);
+      });
+    await using client = await testClient(app);
+
+    const own = await client.get('/own');
+    expect(own.headers.get('cache-control')).toBe('max-age=60');
+    const failed = await client.get('/fail');
+    expect(failed.status).toBe(409);
+    expect(failed.headers.get('cache-control')).toBe('no-store');
+    const missing = await client.get('/nowhere');
+    expect(missing.headers.get('cache-control')).toBe('no-store');
+  });
+});

@@ -59,7 +59,17 @@ export const RequestLog = new Token<Logger>('kiota.RequestLog');
  * call, after the message's own.
  */
 export function withLogFields(log: Logger, fields: LogFields): Logger {
-  if (log.child !== undefined) return log.child(fields);
+  return log.child !== undefined
+    ? log.child(fields)
+    : appendFields(log, fields);
+}
+
+/**
+ * A logger passing `fields` as the last data of each call to `log`, read
+ * when each line is written: one over a `RequestLogger` keeps writing the
+ * fields added to it later.
+ */
+export function appendFields(log: Logger, fields: LogFields): Logger {
   const to =
     (level: LogLevel) =>
     (message: string, ...data: unknown[]): void => {
@@ -72,7 +82,7 @@ export function withLogFields(log: Logger, fields: LogFields): Logger {
     warn: to('warn'),
     error: to('error'),
     isLevelEnabled: (level) => levelEnabled(log, level),
-    child: (more) => withLogFields(log, { ...fields, ...more }),
+    child: (more) => appendFields(log, { ...fields, ...more }),
   };
 }
 
@@ -115,8 +125,12 @@ export class RequestLogger implements Logger {
   isLevelEnabled(level: LogLevel): boolean {
     return levelEnabled(this.#current, level);
   }
+  /**
+   * A logger with `fields` too, that keeps writing the fields added to
+   * this one later: it writes through this logger, adding `fields` as data.
+   */
   child(fields: LogFields): Logger {
-    return withLogFields(this.#current, fields);
+    return appendFields(this, fields);
   }
 }
 

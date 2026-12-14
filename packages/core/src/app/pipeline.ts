@@ -207,17 +207,40 @@ export class RequestPipeline<Req, Res> {
         this.#engine.statusCode(response) === 200 ? 204 : undefined;
       await this.#engine.respond(
         response,
-        withHeaders(new Reply(status, undefined), headers),
+        this.#withHeaders(new Reply(status, undefined), headers, response),
       );
       return;
     }
     await this.#engine.respond(
       response,
-      withHeaders(
+      this.#withHeaders(
         isReply(value) ? value : new Reply(undefined, value),
         headers,
+        response,
       ),
     );
+  }
+
+  /**
+   * `reply` with the headers `call.setHeader` set, under the ones it has of
+   * the same name (whatever their case) and the ones the engine's response
+   * already has: `reply` itself when none were set.
+   */
+  #withHeaders(reply: Reply, headers: CallHeaders, response: Res): Reply {
+    if (headers.size === 0) return reply;
+    const own = new Set(
+      Object.keys(reply.headers).map((name) => name.toLowerCase()),
+    );
+    const merged: Record<string, string> = {};
+    for (const [lower, [name, value]] of headers) {
+      if (own.has(lower)) continue;
+      if (this.#engine.hasHeader?.(response, name) === true) continue;
+      merged[name] = value;
+    }
+    return new Reply(reply.status, reply.body, {
+      ...merged,
+      ...reply.headers,
+    });
   }
 
   /**
@@ -390,36 +413,29 @@ export class RequestPipeline<Req, Res> {
 
 /** A header name: an HTTP token (RFC 9110). */
 const HEADER_NAME = /^[!#$%&'*+.^_`|~0-9A-Za-z-]+$/;
-/** What a header value can't hold: line breaks and NUL. */
-const BAD_VALUE = /[\r\n\0]/;
+/** What a header value can't hold, as Node.js refuses it: controls (tab aside) and characters above U+00FF. */
+const BAD_VALUE = /[^\t\x20-\x7e\x80-\xff]/;
+/** Headers that describe the body's framing: only the engine sets them. */
+const FRAMING = new Set(['content-length', 'transfer-encoding']);
 
 /**
  * Throw for a header the engine would refuse, so it fails where it was set
- * (and is answered like any error there) rather than as the response goes out.
+ * (and is answered like any error there) rather than as the response goes
+ * out; and for the framing headers, which `setHeader` would put on every
+ * response whatever its body.
  */
 export function checkHeader(name: string, value: string): void {
   if (!HEADER_NAME.test(name)) {
     throw new TypeError(`Invalid header name: ${JSON.stringify(name)}.`);
   }
+  if (FRAMING.has(name.toLowerCase())) {
+    throw new TypeError(
+      `call.setHeader can't set ${name}: the engine sets it for each body.`,
+    );
+  }
   if (typeof value !== 'string' || BAD_VALUE.test(value)) {
     throw new TypeError(`Invalid value for the header ${name}.`);
   }
-}
-
-/**
- * `reply` with the headers `call.setHeader` set, under the ones it has of
- * the same name (whatever their case): `reply` itself when none were set.
- */
-function withHeaders(reply: Reply, headers: CallHeaders): Reply {
-  if (headers.size === 0) return reply;
-  const own = new Set(
-    Object.keys(reply.headers).map((name) => name.toLowerCase()),
-  );
-  const merged: Record<string, string> = {};
-  for (const [lower, [name, value]] of headers) {
-    if (!own.has(lower)) merged[name] = value;
-  }
-  return new Reply(reply.status, reply.body, { ...merged, ...reply.headers });
 }
 
 /** The schema `input` declares under `name`, or an error for `method()` without one. */

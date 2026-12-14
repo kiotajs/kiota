@@ -149,6 +149,10 @@ export class ExpressEngine implements HttpEngine<Request, Response> {
     return response.headersSent;
   }
 
+  hasHeader(response: Response, name: string): boolean {
+    return response.hasHeader(name);
+  }
+
   statusCode(response: Response): number {
     return response.statusCode;
   }

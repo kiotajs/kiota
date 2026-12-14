@@ -118,6 +118,13 @@ export class TestEngine implements HttpEngine<TestRequest, TestResponse> {
     return response.sent;
   }
 
+  hasHeader(response: TestResponse, name: string): boolean {
+    const lower = name.toLowerCase();
+    return Object.keys(response.headers).some(
+      (own) => own.toLowerCase() === lower,
+    );
+  }
+
   statusCode(response: TestResponse): number {
     return response.status;
   }

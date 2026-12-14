@@ -78,6 +78,51 @@ describe('call.setHeader', () => {
     expect((await engine.send('GET', '/')).headers['x-from']).toBe('handler');
   });
 
+  it('keeps a header the handler set on the engine response', async () => {
+    const engine = new FakeEngine();
+    await using app = new Application(engine)
+      .intercept((call, next) => {
+        call.setHeader('cache-control', 'no-store');
+        call.setHeader('x-other', '1');
+        return next.handle(call);
+      })
+      .get('/', ({ response }) => {
+        response.headers['Cache-Control'] = 'max-age=60';
+        return 'ok';
+      });
+    await app.start();
+    const sent = await engine.send('GET', '/');
+    expect(sent.headers['Cache-Control']).toBe('max-age=60');
+    expect(sent.headers['cache-control']).toBeUndefined();
+    expect(sent.headers['x-other']).toBe('1');
+  });
+
+  it.each([
+    ['x-user', 'Zoë €', 'Invalid value for the header x-user.'],
+    ['x-bell', 'a\x07', 'Invalid value for the header x-bell.'],
+    ['Content-Length', '3', "call.setHeader can't set Content-Length"],
+    [
+      'transfer-encoding',
+      'chunked',
+      "call.setHeader can't set transfer-encoding",
+    ],
+  ])('refuses %s: %j', (name, value, message) => {
+    const call = testCall();
+    expect(() => {
+      call.setHeader(name, value);
+    }).toThrow(message);
+  });
+
+  it('accepts Latin-1 and tabs, as Node.js does', async () => {
+    const engine = new FakeEngine();
+    await using app = new Application(engine).get('/', ({ setHeader }) => {
+      setHeader('x-name', 'Zoë\tok');
+      return 'ok';
+    });
+    await app.start();
+    expect((await engine.send('GET', '/')).headers['x-name']).toBe('Zoë\tok');
+  });
+
   it('refuses a header the engine could not send, where it is set', async () => {
     const engine = new FakeEngine();
     await using app = new Application(engine, { log: testLogger() })
@@ -156,6 +201,36 @@ describe('call.log', () => {
     const first = withLogFields(log, { a: 1, b: 1 });
     first.child?.({ b: 2 }).info('x');
     expect(log.entries[0]?.data).toEqual([{ a: 1, b: 2 }]);
+  });
+
+  it('gives a child made early the fields added later', async () => {
+    const log = testLogger();
+    const engine = new FakeEngine();
+    await using app = new Application(engine, { log })
+      .intercept((call, next) => {
+        const early = call.log.child?.({ part: 'early' });
+        call.addLogFields({ requestId: 'r2' });
+        early?.info('from the child');
+        return next.handle(call);
+      })
+      .get('/', () => 'ok');
+    await app.start();
+    log.clear();
+    await engine.send('GET', '/');
+    expect(log.entries[0]?.data).toEqual([
+      { part: 'early' },
+      { requestId: 'r2' },
+    ]);
+
+    await using call = testCall({ log });
+    log.clear();
+    const early = call.log.child?.({ part: 'early' });
+    call.addLogFields({ requestId: 't2' });
+    early?.info('x');
+    expect(log.entries[0]?.data).toEqual([
+      { part: 'early' },
+      { requestId: 't2' },
+    ]);
   });
 
   it('is in testCall too', async () => {

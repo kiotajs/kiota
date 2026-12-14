@@ -46,8 +46,11 @@ try {
 ```
 
 Setting a name again replaces its value; names ignore case. A header the response sets itself wins: a `reply`'s
-`headers`, an `HttpError`'s `headers`, or Problem Details' `content-type`. A name or value the engine couldn't send,
-such as one with a line break, throws where it is set. The headers aren't sent by a handler that responds itself
+`headers`, an `HttpError`'s `headers`, Problem Details' `content-type`, or one the handler set on `call.response` (on
+an engine with `hasHeader`, such as Express and `TestEngine`). A name or value the engine couldn't send, such as one
+with a line break or a character beyond Latin-1, throws where it is set, and so do `content-length` and
+`transfer-encoding`, which the engine sets for each body. A `content-type` set this way goes on every response that
+doesn't set its own, JSON ones included, so set it only where that is what you want. The headers aren't sent by a handler that responds itself
 through `call.response`, nor with an error the app leaves to the engine (its `500`); set them on `call.response`
 there.
 

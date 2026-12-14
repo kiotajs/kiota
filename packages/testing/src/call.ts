@@ -31,6 +31,27 @@ function declared(
   return schema;
 }
 
+/** A header name: an HTTP token (RFC 9110). */
+const HEADER_NAME = /^[!#$%&'*+.^_`|~0-9A-Za-z-]+$/;
+/** What a header value can't hold, as Node.js refuses it. */
+const BAD_VALUE = /[^\t\x20-\x7e\x80-\xff]/;
+
+/** Throw where the app's `call.setHeader` would (a copy of its check). */
+function checkHeader(name: string, value: string): void {
+  if (!HEADER_NAME.test(name)) {
+    throw new TypeError(`Invalid header name: ${JSON.stringify(name)}.`);
+  }
+  const lower = name.toLowerCase();
+  if (lower === 'content-length' || lower === 'transfer-encoding') {
+    throw new TypeError(
+      `call.setHeader can't set ${name}: the engine sets it for each body.`,
+    );
+  }
+  if (typeof value !== 'string' || BAD_VALUE.test(value)) {
+    throw new TypeError(`Invalid value for the header ${name}.`);
+  }
+}
+
 /** Options for `testCall`. */
 export interface TestCallOptions<
   Req = unknown,
@@ -130,7 +151,7 @@ export function testCall<
   let fields: LogFields = {};
   let current = base;
   // One object, so one taken before `addLogFields` writes the fields too.
-  const log: Logger = {
+  const plain: Logger = {
     trace: (message, ...data) => {
       current.trace(message, ...data);
     },
@@ -147,7 +168,11 @@ export function testCall<
       current.error(message, ...data);
     },
     isLevelEnabled: (level) => current.isLevelEnabled?.(level) ?? true,
-    child: (more) => withLogFields(current, more),
+  };
+  const log: Logger = {
+    ...plain,
+    // Through `log`, so the child writes fields added later too.
+    child: (more) => withLogFields(plain, more),
   };
   scope.value(RequestLog, log);
   const headers = new Map<string, readonly [string, string]>();
@@ -162,6 +187,7 @@ export function testCall<
       current = withLogFields(base, fields);
     },
     setHeader: (name, value) => {
+      checkHeader(name, value);
       headers.set(name.toLowerCase(), [name, value]);
     },
     get responseHeaders() {
