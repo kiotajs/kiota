@@ -91,8 +91,8 @@ export class Application<E extends HttpEngine = HttpEngine>
   readonly #configSource: ConfigSources;
   readonly #config: ConfigEntry[] = [];
   readonly #scopeValues = new Set<Key>();
-  readonly #validateScoped: boolean;
-  readonly #validateResponses: ResponseValidation;
+  readonly #checkScoped: boolean;
+  readonly #checkResponses: ResponseValidation;
   #state: State = 'configuring';
   /** Whether `start` ran the start hooks, so `stop` runs the stop hooks. */
   #hooksStarted = false;
@@ -110,8 +110,8 @@ export class Application<E extends HttpEngine = HttpEngine>
     >;
     this.container = options.container ?? new Container();
     this.#stopTimeout = options.stopTimeout;
-    this.#validateScoped = options.checks?.scoped === true;
-    this.#validateResponses = checkResponseValidation(
+    this.#checkScoped = options.checks?.scoped === true;
+    this.#checkResponses = checkResponseValidation(
       options.checks?.responses ?? 'off',
     );
     this.#configSource = options.config ?? process.env;
@@ -449,7 +449,7 @@ export class Application<E extends HttpEngine = HttpEngine>
     ];
     await this.container.validate({
       scopeValues,
-      scoped: this.#validateScoped,
+      scoped: this.#checkScoped,
     });
     const appInterceptors = RouteGroup.ownInterceptors(this.#root);
     assertKeysRegistered(
@@ -458,7 +458,7 @@ export class Application<E extends HttpEngine = HttpEngine>
       this.container,
       scopeValues,
     );
-    const responses = new ResponseChecker(this.#validateResponses, this.log);
+    const responses = new ResponseChecker(this.#checkResponses, this.log);
     responses.prepare(this.#routes.map((route) => route.info));
     const pipeline = new RequestPipeline(
       this.#engine,
