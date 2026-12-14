@@ -78,7 +78,7 @@ export class Application<E extends HttpEngine = HttpEngine>
   /** `engine`, typed by its request and response objects. */
   readonly #engine: HttpEngine<RequestOf<E>, ResponseOf<E>>;
   readonly log: Logger;
-  readonly prefix = '';
+  readonly prefix: string = '';
   readonly #routes: Route<RequestOf<E>, ResponseOf<E>>[] = [];
   readonly #root: RouteGroup<RequestOf<E>, ResponseOf<E>>;
   readonly #onStart: LifecycleHook[] = [];
@@ -180,7 +180,7 @@ export class Application<E extends HttpEngine = HttpEngine>
       onStop: app('onStop'),
       onResponse: app('onResponse'),
       exception: app('exception'),
-    };
+    } satisfies Record<keyof ApplicationSetup<E>, unknown>;
     return setup as unknown as ApplicationSetup<E>;
   }
 
@@ -458,13 +458,15 @@ export class Application<E extends HttpEngine = HttpEngine>
       this.container,
       scopeValues,
     );
+    const responses = new ResponseChecker(this.#validateResponses, this.log);
+    responses.prepare(this.#routes.map((route) => route.info));
     const pipeline = new RequestPipeline(
       this.#engine,
       this.container,
       this.#exceptions,
       this.#onResponse,
       this.log,
-      new ResponseChecker(this.#validateResponses, this.log),
+      responses,
     );
     for (const route of this.#routes) {
       const interceptors = route.interceptors.flat();
@@ -643,8 +645,15 @@ function answerWith(status: number): ExceptionHandler {
 
 /** `mode`, if it is a `ResponseValidation`. */
 function checkResponseValidation(mode: unknown): ResponseValidation {
-  if (mode === 'off' || mode === 'warn' || mode === 'throw') return mode;
+  if (
+    mode === 'off' ||
+    mode === 'strip' ||
+    mode === 'warn' ||
+    mode === 'throw'
+  ) {
+    return mode;
+  }
   throw new ApplicationError(
-    `checks.responses must be 'off', 'warn' or 'throw', not ${String(mode)}.`,
+    `checks.responses must be 'off', 'strip', 'warn' or 'throw', not ${String(mode)}.`,
   );
 }

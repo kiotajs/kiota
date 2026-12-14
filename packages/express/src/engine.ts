@@ -10,7 +10,6 @@ import express, {
   type Request,
   type RequestHandler,
   type Response,
-  type Router,
 } from 'express';
 import {
   HttpError,
@@ -89,8 +88,8 @@ export class ExpressEngine implements HttpEngine<Request, Response> {
   #log: Logger | undefined;
   #server: Server | undefined;
   #fallback: RequestHandler | undefined;
-  /** The application's routes, mounted on `app` as the engine starts. */
-  #router: Router | undefined;
+  /** The application's routes, added to `app` as the engine starts. */
+  readonly #routes: (() => void)[] = [];
   /** Responses in progress, so `stop` can end their connections when they finish. */
   readonly #responses = new Set<ServerResponse>();
   /** The server while it stops: new responses close their connection. */
@@ -106,19 +105,19 @@ export class ExpressEngine implements HttpEngine<Request, Response> {
   }
 
   /**
-   * Add the route to a router of the engine's own, which `start` mounts on
-   * `app`: middleware added to `app` before then, such as in an `onStart`
-   * hook, runs before every route. A path Express can't read throws now.
+   * Keep the route, and add it to `app` as the engine starts: middleware
+   * added to `app` before then, such as in an `onStart` hook, runs before
+   * every route. A path Express can't read throws now, not then.
    */
   route(route: EngineRoute<Request, Response>): void {
-    this.#router ??= express.Router({
-      caseSensitive: this.app.enabled('case sensitive routing'),
-      strict: this.app.enabled('strict routing'),
+    const verb = method(route.method);
+    // Express reads the path as a route is added: try it on a router of
+    // its own, so a bad path fails here.
+    express.Router()[verb](route.path, noop);
+    const handler = this.#middleware((req, res) => route.handle(req, res));
+    this.#routes.push(() => {
+      this.app[verb](route.path, handler);
     });
-    this.#router[method(route.method)](
-      route.path,
-      this.#middleware((req, res) => route.handle(req, res)),
-    );
   }
 
   /**
@@ -230,10 +229,7 @@ export class ExpressEngine implements HttpEngine<Request, Response> {
       return Promise.reject(new Error('The Express engine already started.'));
     }
     this.#log = options.log;
-    if (this.#router !== undefined) {
-      this.app.use(this.#router);
-      this.#router = undefined;
-    }
+    for (const add of this.#routes.splice(0)) add();
     return new Promise((resolve, reject) => {
       const listening = (error?: Error): void => {
         if (error !== undefined) {
@@ -385,6 +381,10 @@ export class ExpressEngine implements HttpEngine<Request, Response> {
     });
   }
 }
+
+const noop: RequestHandler = (_request, _response, next) => {
+  next();
+};
 
 function method(name: HttpMethod): Lowercase<HttpMethod> {
   return name.toLowerCase() as Lowercase<HttpMethod>;

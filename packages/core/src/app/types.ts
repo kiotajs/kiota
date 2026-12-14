@@ -392,11 +392,10 @@ export interface RoutesOf<
   /**
    * The path prefix of these routes, such as `/admin/shops/:shopId` in a
    * group (the enclosing groups' prefixes included), or `''` for the app.
-   * A module sees `''` in its types, since its paths are relative to
-   * wherever it is installed; installed in a group, it reads the group's
-   * prefix here.
+   * A module installed in a group reads the group's prefix here, so where
+   * the routes' types say no prefix (the app, a module) it is a `string`.
    */
-  readonly prefix: Prefix;
+  readonly prefix: Prefix extends '' ? string : Prefix;
   /**
    * Add an interceptor for every route here (in a group, every route of the
    * group), whenever the route was added. Interceptors run in the order
@@ -637,7 +636,8 @@ export interface ApplicationSetup<
    * engine listens, so no request arrives before it is done. Set up the
    * engine from configuration here, such as Express middleware whose
    * options (CORS origins, say) come from `app.config`: `ExpressEngine`
-   * mounts the routes as it starts listening, after these hooks. Hooks run
+   * adds the routes to Express as it starts listening, after these hooks;
+   * add Express error handlers in `onReady`, after the routes. Hooks run
    * in the order they were added; if one fails, the app doesn't start.
    */
   onStart(hook: LifecycleHook): this;
@@ -756,12 +756,14 @@ export interface ApplicationChecks {
    * for the status: `'warn'` logs a mismatch to `log` and sends the body
    * anyway; `'throw'` fails the request with `ResponseValidationError`, as
    * if the handler had thrown it (a 500 unless an exception handler maps
-   * it). The body is checked as the client gets it, after JSON conversion,
-   * so a `Date` is checked as its ISO string. A body that passes is sent
-   * as the schema returns it, so fields a `z.object` doesn't list are
-   * dropped and can't leak. Defaults to `'off'`; use `'throw'` in tests and
-   * `'warn'` in production, such as
-   * `process.env.NODE_ENV === 'test' ? 'throw' : 'warn'`.
+   * it). The body is checked as the client gets it, in its JSON form, so a
+   * `Date` is checked as its ISO string. A body that passes is sent as the
+   * schema returns it, so fields a `z.object` doesn't list are dropped and
+   * can't leak. `'strip'` only drops those fields, by the schema's JSON
+   * Schema, without checking: the cheap leak guard for production.
+   * Defaults to `'off'`; use `'throw'` in tests and `'strip'` in
+   * production, such as
+   * `process.env.NODE_ENV === 'test' ? 'throw' : 'strip'`.
    */
   readonly responses?: ResponseValidation;
 }

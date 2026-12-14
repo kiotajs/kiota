@@ -40,10 +40,8 @@ export function openapi<E extends HttpEngine = HttpEngine>(
   return (app) => {
     let document: OpenApiDocument | undefined;
     const { path = '/openapi.json', onBuild, ...build } = options;
-    // Typed `''`: a module's paths are relative to wherever it is
-    // installed, but in a group it reads the group's prefix.
-    const at: string = app.prefix;
-    const prefix = build.prefix ?? (at === '' ? undefined : at);
+    // Installed in a group, the group's prefix.
+    const prefix = build.prefix ?? (app.prefix === '' ? undefined : app.prefix);
     app.onStart(async () => {
       // Its own route is `hidden`, so it is left out.
       document = buildOpenApi(app.routes(), {

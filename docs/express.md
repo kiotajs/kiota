@@ -57,8 +57,9 @@ error handler of yours answers it, the engine sends Problem Details, as for an `
 mistake: it keeps its status and isn't logged. Any other is a server error: it is answered with its `5xx` status, or
 `500`, and logged. Either way the error's message is the `detail` only when it is marked `expose` (as Express's client
 errors are), so a server error's message and stack never reach the client, and string `headers` it carries (such as
-`Retry-After`) are sent. Add an error handler to `engine.app` to answer errors your own way, after the routes, so once
-the app has started. An error after the response has begun can't be answered any more, so Express cuts the connection
+`Retry-After`) are sent. Add an error handler to `engine.app` to answer errors your own way, after the routes: the engine adds
+them to Express as it starts listening, after the start hooks, so add error handlers in an `onReady` hook or once
+`start` has resolved. One added before then, `onStart` included, comes before the routes and never sees their errors. An error after the response has begun can't be answered any more, so Express cuts the connection
 and the client sees the response is incomplete. An error after the response is complete, such as a scoped service
 failing to dispose, and one no error handler answered go to the app's [log](logging.md), with `log.error`.
 
@@ -75,8 +76,9 @@ const app = new Application(engine).get('/fail', () => {
   throw Object.assign(new Error('Not found'), { status: 404 });
 });
 
-// Error handlers go after the routes, so add them once the app has started.
-// (Before `start`, they would come before the routes and never see their errors.)
+// Error handlers go after the routes, so add them once the app has started
+// (or in an `onReady` hook). Before then, `onStart` included, they would
+// come before the routes and never see their errors.
 const client = await testClient(app);
 try {
   const errors: ErrorRequestHandler = (

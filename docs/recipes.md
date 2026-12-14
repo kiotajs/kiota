@@ -190,7 +190,7 @@ same Express response.
 
 The allowed origins usually differ per environment, so they belong in [configuration](configuration.md). The
 configuration is only read as the app starts, so add the middleware in an `onStart` hook: it runs once the
-configuration is read, and `ExpressEngine` mounts the routes only as it starts listening, after the start hooks, so the
+configuration is read, and `ExpressEngine` adds the routes to Express only as it starts listening, after the start hooks, so the
 middleware still runs before them. An `ExpressModule` can do it, keeping the setting and its middleware together: its `app.engine` is the
 `ExpressEngine`, so it reaches the Express app as `app.engine.app`.
 

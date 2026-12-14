@@ -976,6 +976,33 @@ describe('ExpressModule', () => {
     expect(response.headers.get('x-started')).toBe('yes');
   });
 
+  it('lets middleware added after start see OPTIONS requests', async () => {
+    const engine = new ExpressEngine();
+    const app = new Application(engine).get('/a', () => 'a');
+    await using client = await testClient(app);
+    engine.app.use((request, response, next) => {
+      if (request.method !== 'OPTIONS') {
+        next();
+        return;
+      }
+      response.status(204).set('x-late', 'yes').end();
+    });
+    const response = await client.request('/a', { method: 'OPTIONS' });
+    expect(response.status).toBe(204);
+    expect(response.headers.get('x-late')).toBe('yes');
+  });
+
+  it('refuses a path Express can’t read before the start hooks run', async () => {
+    let started = false;
+    const app = new Application(new ExpressEngine())
+      .get('/users/:', () => 'never')
+      .onStart(() => {
+        started = true;
+      });
+    await expect(app.start()).rejects.toThrow(TypeError);
+    expect(started).toBe(false);
+  });
+
   it('keeps the routing settings of the app it is given', async () => {
     const given = express();
     given.enable('case sensitive routing');

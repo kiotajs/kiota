@@ -337,6 +337,79 @@ describe('Response validation', () => {
     });
   });
 
+  it('drops unlisted fields without checking, with strip', async () => {
+    const engine = new FakeEngine();
+    const log = recordingLog();
+    const User = z.object({ id: z.string(), name: z.string() });
+    await using app = new Application(engine, {
+      checks: { responses: 'strip' },
+      log,
+    })
+      .get('/me', () => ({ id: 'u1', name: 'Ada', passwordHash: 'x' }), {
+        responses: { 200: User },
+      })
+      .get(
+        '/new',
+        () =>
+          reply(
+            201,
+            { id: 'u2', name: 'Lin', token: 't' },
+            { location: '/u2' },
+          ),
+        { responses: { 201: User } },
+      )
+      // Wrong types aren't checked: only trimmed.
+      .get('/wrong', (): unknown => ({ id: 7, extra: true }), {
+        responses: { 200: User },
+      });
+    await app.start();
+
+    expect((await engine.send('GET', '/me')).body).toEqual({
+      id: 'u1',
+      name: 'Ada',
+    });
+    expect(await engine.send('GET', '/new')).toMatchObject({
+      status: 201,
+      headers: { location: '/u2' },
+      body: { id: 'u2', name: 'Lin' },
+    });
+    expect(await engine.send('GET', '/wrong')).toMatchObject({
+      status: 200,
+      body: { id: 7 },
+    });
+    expect(log.warnings).toEqual([]);
+  });
+
+  it('checks as warn does a schema without JSON Schema, with strip', async () => {
+    const engine = new FakeEngine();
+    const log = recordingLog();
+    const bare: StandardSchema<{ id: string }> = {
+      '~standard': {
+        version: 1,
+        vendor: 'test',
+        validate: (value) =>
+          typeof (value as { id?: unknown }).id === 'string'
+            ? { value: { id: (value as { id: string }).id } }
+            : { issues: [{ message: 'no id' }] },
+      },
+    };
+    await using app = new Application(engine, {
+      checks: { responses: 'strip' },
+      log,
+    }).get('/', (): unknown => ({ id: 'a', more: 1 }), {
+      responses: { 200: bare },
+    });
+    await app.start();
+    // Reported as the app starts, before any request.
+    expect(log.warnings).toHaveLength(1);
+
+    expect((await engine.send('GET', '/')).body).toEqual({ id: 'a' });
+    await engine.send('GET', '/');
+    expect(log.warnings).toEqual([
+      expect.stringMatching(/^GET \/ 200: its schema has no JSON Schema/),
+    ]);
+  });
+
   it('keeps unknown fields a loose schema lets through', async () => {
     const engine = new FakeEngine();
     await using app = new Application(engine, {

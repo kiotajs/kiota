@@ -7,14 +7,14 @@ engine](engines.md) covers `HttpEngine` and the types around it.
 
 ## `new Application(engine, options?)`
 
-| Option             | Type                         | Default         | Description                                                                         |
-| ------------------ | ---------------------------- | --------------- | ----------------------------------------------------------------------------------- |
-| `container`        | `Container`                  | a new container | The container to use. The application disposes it on stop.                          |
-| `stopTimeout`      | `number`                     | none (wait)     | Milliseconds `stop` waits for requests in flight before closing their connections.  |
-| `config`           | `ConfigSources`              | `process.env`   | Where `app.config` reads configuration from: one source, or a list merged in order. |
-| `log`              | `Logger`                     | `console`       | Where the app and engine report; `app.log`, and `Log` in the container.             |
-| `checks.scoped`    | `boolean`                    | `false`         | Also build each scoped service once on start, in a throwaway scope with stand-ins.  |
-| `checks.responses` | `'off' \| 'warn' \| 'throw'` | `'off'`         | Check each response against its `responses` schema; send the schema's output.       |
+| Option             | Type                                    | Default         | Description                                                                         |
+| ------------------ | --------------------------------------- | --------------- | ----------------------------------------------------------------------------------- |
+| `container`        | `Container`                             | a new container | The container to use. The application disposes it on stop.                          |
+| `stopTimeout`      | `number`                                | none (wait)     | Milliseconds `stop` waits for requests in flight before closing their connections.  |
+| `config`           | `ConfigSources`                         | `process.env`   | Where `app.config` reads configuration from: one source, or a list merged in order. |
+| `log`              | `Logger`                                | `console`       | Where the app and engine report; `app.log`, and `Log` in the container.             |
+| `checks.scoped`    | `boolean`                               | `false`         | Also build each scoped service once on start, in a throwaway scope with stand-ins.  |
+| `checks.responses` | `'off' \| 'strip' \| 'warn' \| 'throw'` | `'off'`         | Trim (`'strip'`) or check each response against its `responses` schema.             |
 
 ## `Application<E>`
 
