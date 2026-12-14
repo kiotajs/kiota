@@ -612,17 +612,12 @@ export interface ApplicationSetup<
    */
   declareScopeValue(key: Key): this;
   /**
-   * Run `hook` as the app starts, once the configuration is read and the
-   * container validated, before the routes go to the engine: set up the
-   * engine from configuration, such as Express middleware whose options
-   * (CORS origins, say) come from `app.config`, which must run before the
-   * routes. Hooks run in the order they were added and may be async; if
-   * one fails, the app doesn't start.
-   */
-  onConfigured(hook: LifecycleHook): this;
-  /**
-   * Run `hook` as the app starts: after the container is validated, before
-   * the engine listens, so no request arrives before it is done. Hooks run
+   * Run `hook` as the app starts: once the configuration is read, the
+   * container validated and the routes handed to the engine, before the
+   * engine listens, so no request arrives before it is done. Set up the
+   * engine from configuration here, such as Express middleware whose
+   * options (CORS origins, say) come from `app.config`: `ExpressEngine`
+   * mounts the routes as it starts listening, after these hooks. Hooks run
    * in the order they were added; if one fails, the app doesn't start.
    */
   onStart(hook: LifecycleHook): this;

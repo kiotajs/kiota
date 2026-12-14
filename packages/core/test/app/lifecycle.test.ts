@@ -15,7 +15,7 @@ function quietLog(): Logger {
 }
 
 describe('Lifecycle hooks', () => {
-  it('runs configured hooks after config and validation, before the routes go to the engine', async () => {
+  it('runs start hooks after config, validation and the routes going to the engine', async () => {
     const Origins = new ConfigKey('Origins', {
       '~standard': {
         version: 1,
@@ -36,12 +36,11 @@ describe('Lifecycle hooks', () => {
       config: { ORIGINS: 'a.example,b.example' },
     })
       .config(Origins)
-      .onConfigured(async () => {
+      .onStart(async () => {
         await Promise.resolve();
-        events.push(`configured: ${app.container.get(Origins).join(' ')}`);
+        events.push(`start: ${app.container.get(Origins).join(' ')}`);
       })
-      .onConfigured(() => events.push('configured 2'))
-      .onStart(() => events.push('start'))
+      .onStart(() => events.push('start 2'))
       .get('/', () => 'home');
     app.container.factory('db', () => events.push('db built'));
 
@@ -49,25 +48,13 @@ describe('Lifecycle hooks', () => {
     await app.stop();
     expect(events).toEqual([
       'db built',
-      'configured: a.example b.example',
-      'configured 2',
       'route /',
-      'start',
+      'start: a.example b.example',
+      'start 2',
     ]);
-    expect(() => app.onConfigured(() => undefined)).toThrow(
-      'Cannot add a configured hook: the application is stopped.',
+    expect(() => app.onStart(() => undefined)).toThrow(
+      'Cannot add a start hook: the application is stopped.',
     );
-  });
-
-  it('does not start when a configured hook fails', async () => {
-    const engine = new FakeEngine();
-    const app = new Application(engine)
-      .onConfigured(() => {
-        throw new Error('bad origins');
-      })
-      .onStart(() => engine.events.push('start'));
-    await expect(app.start()).rejects.toThrow('bad origins');
-    expect(engine.events).toEqual([]);
   });
 
   it('runs start hooks before listening and stop hooks before disposal', async () => {

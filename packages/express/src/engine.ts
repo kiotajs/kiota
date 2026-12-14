@@ -10,6 +10,7 @@ import express, {
   type Request,
   type RequestHandler,
   type Response,
+  type Router,
 } from 'express';
 import {
   HttpError,
@@ -89,6 +90,8 @@ export class ExpressEngine implements HttpEngine<Request, Response> {
   #log: Logger | undefined;
   #server: Server | undefined;
   #fallback: RequestHandler | undefined;
+  /** The application's routes, mounted on `app` as the engine starts. */
+  #router: Router | undefined;
   /** Responses in progress, so `stop` can end their connections when they finish. */
   readonly #responses = new Set<ServerResponse>();
   /** The server while it stops: new responses close their connection. */
@@ -103,8 +106,17 @@ export class ExpressEngine implements HttpEngine<Request, Response> {
     (this.#log ?? console).error(message, error);
   }
 
+  /**
+   * Add the route to a router of the engine's own, which `start` mounts on
+   * `app`: middleware added to `app` before then, such as in an `onStart`
+   * hook, runs before every route. A path Express can't read throws now.
+   */
   route(route: EngineRoute<Request, Response>): void {
-    this.app[method(route.method)](
+    this.#router ??= express.Router({
+      caseSensitive: this.app.enabled('case sensitive routing'),
+      strict: this.app.enabled('strict routing'),
+    });
+    this.#router[method(route.method)](
       route.path,
       this.#middleware((req, res) => route.handle(req, res)),
     );
@@ -219,6 +231,10 @@ export class ExpressEngine implements HttpEngine<Request, Response> {
       return Promise.reject(new Error('The Express engine already started.'));
     }
     this.#log = options.log;
+    if (this.#router !== undefined) {
+      this.app.use(this.#router);
+      this.#router = undefined;
+    }
     return new Promise((resolve, reject) => {
       const listening = (error?: Error): void => {
         if (error !== undefined) {

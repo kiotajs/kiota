@@ -955,6 +955,34 @@ describe('ExpressModule', () => {
     expect((await client.get('/generic')).status).toBe(200);
   });
 
+  it('runs middleware a start hook adds before every route', async () => {
+    const engine = new ExpressEngine({ app: express() });
+    const app = new Application(engine)
+      .get('/', () => 'ok')
+      .onStart(() => {
+        engine.app.use((_request, response, next) => {
+          response.set('x-started', 'yes');
+          next();
+        });
+      });
+    await using client = await testClient(app);
+    const response = await client.get('/');
+    expect(await response.text()).toBe('ok');
+    expect(response.headers.get('x-started')).toBe('yes');
+  });
+
+  it('keeps the routing settings of the app it is given', async () => {
+    const given = express();
+    given.enable('case sensitive routing');
+    const app = new Application(new ExpressEngine({ app: given })).get(
+      '/Users',
+      () => 'ok',
+    );
+    await using client = await testClient(app);
+    expect((await client.get('/Users')).status).toBe(200);
+    expect((await client.get('/users')).status).toBe(404);
+  });
+
   it("can't be installed on an app typed for another engine", () => {
     const module: ExpressModule = () => undefined;
     const app = new Application<express.Request, express.Response>(
