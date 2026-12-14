@@ -280,11 +280,11 @@ describe('Application', () => {
     expect(engine.events).toEqual([]);
   });
 
-  it('checks scoped services on start with validateScoped, with stand-ins for declared scope values', async () => {
+  it('checks scoped services on start with checks.scoped, with stand-ins for declared scope values', async () => {
     const CurrentUser = new Token<{ name: string }>('CurrentUser');
     const engine = new FakeEngine();
     const built: string[] = [];
-    const app = new Application(engine, { validateScoped: true })
+    const app = new Application(engine, { checks: { scoped: true } })
       .declareScopeValue(CurrentUser)
       .declareScopeValue(CurrentUser);
     app.container

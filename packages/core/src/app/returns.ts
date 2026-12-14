@@ -3,7 +3,7 @@ import type { HttpError, Reply, responded } from './http.js';
 /*
  * Types that check what a route's handler returns against the schemas its
  * `responses` document, at compile time: the type side of
- * `ApplicationOptions.validateResponses`, which checks at run time.
+ * `ApplicationOptions.checks.responses`, which checks at run time.
  */
 
 /**

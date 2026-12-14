@@ -110,9 +110,9 @@ export class Application<E extends HttpEngine = HttpEngine>
     >;
     this.container = options.container ?? new Container();
     this.#stopTimeout = options.stopTimeout;
-    this.#validateScoped = options.validateScoped === true;
+    this.#validateScoped = options.checks?.scoped === true;
     this.#validateResponses = checkResponseValidation(
-      options.validateResponses ?? 'off',
+      options.checks?.responses ?? 'off',
     );
     this.#configSource = options.config ?? process.env;
     this.log = options.log ?? defaultLogger();
@@ -417,7 +417,7 @@ export class Application<E extends HttpEngine = HttpEngine>
   /**
    * Read the configuration, validate the container (with the engine's
    * request and response keys and the declared keys as scope values, and
-   * the scoped services too with `validateScoped`), check that every handler
+   * the scoped services too with `checks.scoped`), check that every handler
    * and interceptor key is registered, hand the routes to the engine, run
    * the start hooks, start listening, log the address and run the ready
    * hooks. If any step fails, the app is stopped (its container disposed)
@@ -645,6 +645,6 @@ function answerWith(status: number): ExceptionHandler {
 function checkResponseValidation(mode: unknown): ResponseValidation {
   if (mode === 'off' || mode === 'warn' || mode === 'throw') return mode;
   throw new ApplicationError(
-    `validateResponses must be 'off', 'warn' or 'throw', not ${String(mode)}.`,
+    `checks.responses must be 'off', 'warn' or 'throw', not ${String(mode)}.`,
   );
 }

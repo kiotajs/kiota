@@ -171,7 +171,7 @@ try {
 Put the interceptor on the app, or on the group of routes whose handlers need the value, rather than on each route: a
 handler that asks for the user on a route without the interceptor fails on every request with `NotRegisteredError`,
 which `start` can't see coming, since the value only exists while a request runs. `app.declareScopeValue(key)` names
-the key, so that `start` with [`validateScoped`](lifecycle.md#check-scoped-services-at-start) can check the scoped
+the key, so that `start` with [`checks.scoped`](lifecycle.md#check-scoped-services-at-start) can check the scoped
 services that need it. The handler must be `scoped` (or
 resolve the value from `call.scope`), since a singleton is built once, outside any request. Forget it, and `start` fails
 with a `NotRegisteredError` that says to make the handler scoped.
