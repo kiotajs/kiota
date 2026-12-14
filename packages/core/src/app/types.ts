@@ -377,7 +377,7 @@ export interface RouteInfo extends RouteDoc, RouteInput {
 export type Routes<
   Prefix extends string = '',
   E extends HttpEngine = HttpEngine,
-> = RoutesOf<RequestOf<E>, ResponseOf<E>, Prefix>;
+> = RoutesOf<RequestOf<E>, ResponseOf<E>, Prefix, E>;
 
 /**
  * `Routes`, typed by the engine's request and response objects instead of
@@ -387,10 +387,14 @@ export interface RoutesOf<
   Req = unknown,
   Res = unknown,
   Prefix extends string = '',
+  E extends HttpEngine = HttpEngine<Req, Res>,
 > {
   /**
    * The path prefix of these routes, such as `/admin/shops/:shopId` in a
    * group (the enclosing groups' prefixes included), or `''` for the app.
+   * A module sees `''` in its types, since its paths are relative to
+   * wherever it is installed; installed in a group, it reads the group's
+   * prefix here.
    */
   readonly prefix: Prefix;
   /**
@@ -400,6 +404,15 @@ export interface RoutesOf<
    * The app's own also run for requests no route matched, around the 404.
    */
   intercept(interceptor: InterceptorLike<Req, Res>): this;
+  /**
+   * Run a module now, to add its services, routes and interceptors. In a
+   * group, the module's routes and interceptors go into the group: they
+   * take its prefix, its documentation and its interceptors, such as one
+   * that puts an admin API's OpenAPI document behind authentication.
+   * Everything else the module adds (services, configuration, hooks,
+   * exception handlers) is the app's, wherever it is installed.
+   */
+  install(module: Module<E>): this;
   /**
    * Add a route. `path` uses the engine's syntax, such as `/users/:id`.
    * `options` can declare input schemas (`body`, `query`, `params`), which
@@ -479,7 +492,7 @@ export interface RoutesOf<
   group<Path extends string>(
     prefix: Path,
     define: (
-      group: RoutesOf<Req, Res, JoinPath<Prefix, NoInfer<Path>>>,
+      group: RoutesOf<Req, Res, JoinPath<Prefix, NoInfer<Path>>, E>,
     ) => void,
   ): this;
   /**
@@ -490,7 +503,7 @@ export interface RoutesOf<
     prefix: Path,
     options: GroupOptions,
     define: (
-      group: RoutesOf<Req, Res, JoinPath<Prefix, NoInfer<Path>>>,
+      group: RoutesOf<Req, Res, JoinPath<Prefix, NoInfer<Path>>, E>,
     ) => void,
   ): this;
 }
@@ -589,8 +602,6 @@ export interface ApplicationSetup<
   readonly engine: E;
   /** Where the app reports; services get it from the container as `Log`. */
   readonly log: Logger;
-  /** Run a module now, to add its services, routes and interceptors. */
-  install(module: Module<E>): this;
   /**
    * Register configuration under `key`, read from the app's config source
    * (`ApplicationOptions.config`, by default `process.env`) and checked

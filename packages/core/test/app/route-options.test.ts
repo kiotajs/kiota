@@ -385,7 +385,7 @@ describe('Group prefixes in route helpers', () => {
       RoutesOf<unknown, unknown, '/admin'>
     >();
     expectTypeOf<ShopRoutes>().toEqualTypeOf<
-      RoutesOf<TestRequest, TestResponse, '/shops/:shopId'>
+      RoutesOf<TestRequest, TestResponse, '/shops/:shopId', TestEngine>
     >();
 
     function settings(routes: Routes<`${string}/:shopId`>): void {

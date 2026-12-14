@@ -7,8 +7,8 @@ registers what one feature needs: services in `app.container`, routes and interc
 once. There is nothing else to it: no decorators, no module metadata.
 
 A plugin is a module with settings, so it is a function that takes the settings and returns a module. A module typed
-`Module` (the default `unknown` request and response) works on any engine; one typed `ExpressModule` can use Express's
-request and response types, and the `ExpressEngine` itself as `app.engine`, such as to add Express middleware to
+`Module` works on any engine; one typed `ExpressModule` (`Module<ExpressEngine>`) can use Express's request and response
+types, and the `ExpressEngine` itself as `app.engine`, such as to add Express middleware to
 `app.engine.app`.
 
 ```ts
@@ -54,6 +54,42 @@ try {
 Order matters only where it would anyway: interceptors run in the order they were added, and two modules registering the
 same key follow the container's [conflict policy](di/testing.md#conflict-policy). Pass your own container to use another
 policy: `new Application(engine, { container: new Container({ onConflict: 'keep-first' }) })`.
+
+## Modules in a group
+
+A group can install a module too: `group.install(module)`. The module's routes and interceptors then go into the group,
+so they take its prefix, its documentation (tags, responses) and its interceptors, and the module's own interceptors
+wrap only its group's routes. Everything else it adds (services, configuration, hooks, exception handlers) is the app's,
+as if it were installed on the app. The module's paths are relative to wherever it is installed; `app.prefix` reads the
+group's prefix.
+
+```ts
+import { Application, HttpError, type Module } from '@kiotajs/core';
+import { TestEngine } from '@kiotajs/testing';
+
+const health: Module = (app) => {
+  app.get('/health', () => ({ ok: true }));
+};
+
+const engine = new TestEngine();
+const app = new Application(engine).install(health).group('/admin', (admin) => {
+  admin
+    .intercept((call, next) => {
+      if (call.headers.get('authorization') !== 'Bearer staff') {
+        throw new HttpError(401);
+      }
+      return next.handle(call);
+    })
+    .install(health);
+});
+await app.start();
+try {
+  console.log((await engine.get('/health')).status); // 200
+  console.log((await engine.get('/admin/health')).status); // 401
+} finally {
+  await app.stop();
+}
+```
 
 [Application structure](application-structure.md) shows a complete module, with its handlers and test, laid out in
 files.

@@ -1,0 +1,103 @@
+import { describe, expect, expectTypeOf, it } from 'vitest';
+import {
+  Application,
+  ApplicationError,
+  Token,
+  type Module,
+} from '../../src/index.js';
+import type { TestEngine } from '@kiotajs/testing';
+import { FakeEngine } from './fake-engine.js';
+
+const Greeting = new Token<string>('Greeting');
+
+/** Adds a route, a nested group and an interceptor, and app-wide parts. */
+const greetings: Module = (app) => {
+  app.container.value(Greeting, 'hello');
+  app
+    .onStart(() => undefined)
+    .intercept(async (call, next) => `[${String(await next.handle(call))}]`)
+    .get('/hi', ({ scope }) => scope.get(Greeting))
+    .group('/more', (more) => more.get('/', () => 'more'));
+};
+
+describe('Modules installed in a group', () => {
+  it('put their routes and interceptors in the group', async () => {
+    const engine = new FakeEngine();
+    const prefixes: string[] = [];
+    await using app = new Application(engine)
+      .group('/api', { tags: ['api'] }, (api) => {
+        api
+          .intercept(
+            async (call, next) => `api ${String(await next.handle(call))}`,
+          )
+          .install((setup) => prefixes.push(setup.prefix))
+          .install(greetings);
+      })
+      .get('/outside', () => 'outside');
+    await app.start();
+
+    expect(prefixes).toEqual(['/api']);
+    expect((await engine.send('GET', '/api/hi')).body).toBe('api [hello]');
+    expect((await engine.send('GET', '/api/more')).body).toBe('api [more]');
+    // The module's interceptor stays in the group.
+    expect((await engine.send('GET', '/outside')).body).toBe('outside');
+    expect(app.routes().map(({ path, tags }) => [path, tags])).toEqual([
+      ['/api/hi', ['api']],
+      ['/api/more', ['api']],
+      ['/outside', undefined],
+    ]);
+  });
+
+  it('add everything else to the app', async () => {
+    const engine = new FakeEngine();
+    const events: string[] = [];
+    class Oops extends Error {}
+    await using app = new Application(engine);
+    app
+      .group('/g', (g) =>
+        g.install((setup) => {
+          expect(setup.container).toBe(app.container);
+          expect(setup.engine).toBe(engine);
+          expect(setup.log).toBe(app.log);
+          const chained = setup
+            .onStart(() => events.push('start'))
+            .onResponse((call) => events.push(`response ${call.path}`))
+            .exception(Oops, 418)
+            .get('/oops', () => {
+              throw new Oops();
+            });
+          expect(chained).toBe(setup);
+          expect(setup.routes().map((route) => route.path)).toEqual([
+            '/g/oops',
+          ]);
+        }),
+      )
+      .get('/top', () => {
+        throw new Oops();
+      });
+    await app.start();
+
+    expect((await engine.send('GET', '/top')).status).toBe(418);
+    expect((await engine.send('GET', '/g/oops')).status).toBe(418);
+    expect(events).toEqual(['start', 'response /top', 'response /g/oops']);
+  });
+
+  it('type the group with the app’s engine', () => {
+    const typed: Module<TestEngine> = (app) => {
+      expectTypeOf(app.engine).toEqualTypeOf<TestEngine>();
+    };
+    new Application(new FakeEngine() as TestEngine).group('/g', (g) =>
+      g.install(typed),
+    );
+  });
+
+  it('refuse a module once the app has started', async () => {
+    let later: ((module: Module) => void) | undefined;
+    const app = new Application(new FakeEngine()).group('/g', (g) => {
+      later = (module) => g.install(module);
+    });
+    await app.start();
+    expect(() => later?.(() => undefined)).toThrow(ApplicationError);
+    await app.stop();
+  });
+});

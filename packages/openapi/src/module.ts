@@ -1,10 +1,4 @@
-import type {
-  HttpEngine,
-  InterceptorLike,
-  Module,
-  RequestOf,
-  ResponseOf,
-} from '@kiotajs/core';
+import type { HttpEngine, Module } from '@kiotajs/core';
 import {
   buildOpenApi,
   type OpenApiDocument,
@@ -12,21 +6,14 @@ import {
 } from './document.js';
 
 /** Options for the `openapi` module. */
-export interface OpenApiModuleOptions<
-  E extends HttpEngine = HttpEngine,
-> extends OpenApiOptions {
+export interface OpenApiModuleOptions extends OpenApiOptions {
   /**
    * The path the document is served at, as JSON. Defaults to
    * `/openapi.json`; `false` serves nothing (read it with `onBuild`). The
-   * route is `hidden`, so the document doesn't describe itself.
+   * route is `hidden`, so the document doesn't describe itself. In a
+   * group, the path is under the group's prefix.
    */
   readonly path?: string | false;
-  /**
-   * Interceptors for the document's route only, such as one that requires
-   * a staff token for an admin API's document. They run inside the app's
-   * own interceptors (and those of groups, which the route is not in).
-   */
-  readonly intercept?: readonly InterceptorLike<RequestOf<E>, ResponseOf<E>>[];
   /** Called with the document once it is built, as the app starts. */
   readonly onBuild?: (document: OpenApiDocument) => unknown;
 }
@@ -40,35 +27,40 @@ export interface OpenApiModuleOptions<
  * otherwise hide the document's own route. Problems, such as a
  * schema that can't be converted, are logged as warnings with `app.log`
  * unless `onWarning` is given. Install it once per document, with
- * `prefix` (or `include`) and a `path` each, to serve several, and
- * `intercept` to put a document behind authentication.
+ * `prefix` (or `include`) and a `path` each, to serve several.
+ *
+ * Installed in a group (`group.install(openapi(...))`), its route is the
+ * group's: under the group's prefix, behind the group's interceptors (such
+ * as authentication for an admin API's document), and it describes the
+ * routes under that prefix unless `prefix` says otherwise.
  */
 export function openapi<E extends HttpEngine = HttpEngine>(
-  options: OpenApiModuleOptions<E>,
+  options: OpenApiModuleOptions,
 ): Module<E> {
   return (app) => {
     let document: OpenApiDocument | undefined;
-    const { path = '/openapi.json', onBuild, intercept, ...build } = options;
-    const own = path === false ? undefined : path;
+    const { path = '/openapi.json', onBuild, ...build } = options;
+    // Typed `''`: a module's paths are relative to wherever it is
+    // installed, but in a group it reads the group's prefix.
+    const at: string = app.prefix;
+    const prefix = build.prefix ?? (at === '' ? undefined : at);
     app.onStart(async () => {
-      document = buildOpenApi(
-        app.routes().filter((route) => route.path !== own),
-        {
-          ...build,
-          onWarning:
-            build.onWarning ??
-            ((message) => {
-              app.log.warn(`OpenAPI: ${message}`);
-            }),
-        },
-      );
+      // Its own route is `hidden`, so it is left out.
+      document = buildOpenApi(app.routes(), {
+        ...build,
+        ...(prefix === undefined ? {} : { prefix }),
+        onWarning:
+          build.onWarning ??
+          ((message) => {
+            app.log.warn(`OpenAPI: ${message}`);
+          }),
+      });
       await onBuild?.(document);
     });
-    if (own !== undefined) {
-      app.get(own, () => document, {
+    if (path !== false) {
+      app.get(path, () => document, {
         hidden: true,
         summary: 'This OpenAPI document',
-        ...(intercept === undefined ? {} : { intercept }),
       });
     }
   };

@@ -127,13 +127,61 @@ export class Application<E extends HttpEngine = HttpEngine>
       (action) => {
         this.#assertConfiguring(action);
       },
+      (module, group) => {
+        (module as Module<E>)(this.#setupFor(group));
+      },
     );
   }
 
   install(module: Module<E>): this {
-    this.#assertConfiguring('install a module');
-    module(this);
+    this.#root.install(module as never);
     return this;
+  }
+
+  /**
+   * The app as a module installed in `group` sees it: routes and
+   * interceptors go into the group, everything else to the app.
+   */
+  #setupFor(
+    group: RouteGroup<RequestOf<E>, ResponseOf<E>>,
+  ): ApplicationSetup<E> {
+    if (group === this.#root) return this;
+    // Each member forwards its arguments, as `ApplicationSetup` types
+    // them, to the group or the app, and returns the setup for chaining.
+    type Method = (...args: never[]) => unknown;
+    const to =
+      (target: object, name: string) =>
+      (...args: never[]): unknown => {
+        (Reflect.get(target, name) as Method).apply(target, args);
+        return setup;
+      };
+    const own = (name: string) => to(group, name);
+    const app = (name: string) => to(this, name);
+    const setup = {
+      prefix: group.prefix,
+      container: this.container,
+      engine: this.engine,
+      log: this.log,
+      routes: () => this.routes(),
+      install: own('install'),
+      intercept: own('intercept'),
+      route: own('route'),
+      get: own('get'),
+      post: own('post'),
+      put: own('put'),
+      patch: own('patch'),
+      delete: own('delete'),
+      group: own('group'),
+      config: app('config'),
+      declareScopeValue: app('declareScopeValue'),
+      onStart: app('onStart'),
+      onReady: app('onReady'),
+      onStopping: app('onStopping'),
+      onStop: app('onStop'),
+      onResponse: app('onResponse'),
+      exception: app('exception'),
+    };
+    return setup as unknown as ApplicationSetup<E>;
   }
 
   intercept(interceptor: InterceptorLike<RequestOf<E>, ResponseOf<E>>): this {
@@ -241,14 +289,24 @@ export class Application<E extends HttpEngine = HttpEngine>
   group<Path extends string>(
     prefix: Path,
     define: (
-      group: RoutesOf<RequestOf<E>, ResponseOf<E>, JoinPath<'', NoInfer<Path>>>,
+      group: RoutesOf<
+        RequestOf<E>,
+        ResponseOf<E>,
+        JoinPath<'', NoInfer<Path>>,
+        E
+      >,
     ) => void,
   ): this;
   group<Path extends string>(
     prefix: Path,
     options: GroupOptions,
     define: (
-      group: RoutesOf<RequestOf<E>, ResponseOf<E>, JoinPath<'', NoInfer<Path>>>,
+      group: RoutesOf<
+        RequestOf<E>,
+        ResponseOf<E>,
+        JoinPath<'', NoInfer<Path>>,
+        E
+      >,
     ) => void,
   ): this;
   group(

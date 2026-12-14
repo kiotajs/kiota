@@ -1,6 +1,6 @@
 import { Token, type Container, type Key } from '../di/index.js';
 import { describeKey } from '../di/token.js';
-import type { HttpMethod } from './engine.js';
+import type { HttpEngine, HttpMethod } from './engine.js';
 import { ApplicationError } from './errors.js';
 import { HttpError } from './http.js';
 import { injectedKeys } from './inject.js';
@@ -9,6 +9,7 @@ import type {
   GroupOptions,
   HandlerLike,
   InterceptorLike,
+  Module,
   RouteDoc,
   RouteInfo,
   RouteInput,
@@ -138,6 +139,12 @@ function defined<T extends object>(value: T): Partial<T> {
   ) as Partial<T>;
 }
 
+/** Runs a module installed in `group`, with the group's routes. */
+export type Installer<Req, Res> = (
+  module: (setup: never) => void,
+  group: RouteGroup<Req, Res>,
+) => void;
+
 function joinPath(prefix: string, path: string): string {
   const head = prefix.replace(/\/+$/, '');
   if (path === '/' || path === '') return head === '' ? '/' : head;
@@ -152,6 +159,7 @@ export class RouteGroup<Req, Res> implements RoutesOf<Req, Res, string> {
   readonly #doc: GroupOptions;
   readonly #add: (route: Route<Req, Res>) => void;
   readonly #assertConfiguring: (action: string) => void;
+  readonly #install: Installer<Req, Res>;
 
   constructor(
     prefix: string,
@@ -159,12 +167,23 @@ export class RouteGroup<Req, Res> implements RoutesOf<Req, Res, string> {
     doc: GroupOptions,
     add: (route: Route<Req, Res>) => void,
     assertConfiguring: (action: string) => void,
+    install: Installer<Req, Res>,
   ) {
     this.prefix = prefix;
     this.#outer = outer;
     this.#doc = doc;
     this.#add = add;
     this.#assertConfiguring = assertConfiguring;
+    this.#install = install;
+  }
+
+  install(module: Module<HttpEngine<Req, Res>>): this {
+    this.#assertConfiguring('install a module');
+    if (typeof module !== 'function') {
+      throw new ApplicationError('install needs a module: a function.');
+    }
+    this.#install(module, this);
+    return this;
   }
 
   /**
@@ -307,6 +326,7 @@ export class RouteGroup<Req, Res> implements RoutesOf<Req, Res, string> {
       mergeDoc(this.#doc, options),
       this.#add,
       this.#assertConfiguring,
+      this.#install,
     );
     define(group);
     return this;
