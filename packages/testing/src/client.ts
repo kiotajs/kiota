@@ -14,12 +14,6 @@ export interface Startable {
 export interface TestClientOptions {
   /** Defaults to `127.0.0.1`, so tests never listen on a public interface. */
   readonly host?: string;
-  /**
-   * Headers sent with every request, such as `{ authorization: 'Bearer t' }`,
-   * as an object, a `Headers` or a list of pairs. A request's own headers
-   * replace these, by name.
-   */
-  readonly headers?: ConstructorParameters<typeof Headers>[0];
 }
 
 /**
@@ -41,9 +35,10 @@ export interface TestRequestInit extends RequestInit {
 /** Options for `TestClient.with`. */
 export interface TestClientDefaults {
   /**
-   * Headers the derived client sends with every request, over the ones
-   * this client sends: a header named here replaces this client's, by
-   * name.
+   * Headers the derived client sends with every request, such as
+   * `{ authorization: 'Bearer t' }`, as an object, a `Headers` or a list of
+   * pairs, over the ones this client sends: a header named here replaces
+   * this client's, by name, and a request's own headers replace both.
    */
   readonly headers?: ConstructorParameters<typeof Headers>[0];
 }
@@ -100,7 +95,7 @@ export async function testClient(
   const { port } = await app.start({ host, port: 0 });
   const url = addressUrl({ host, port });
   const close = (): Promise<void> => app.stop();
-  return client(url, new Headers(options.headers), close);
+  return client(url, new Headers(), close);
 }
 
 function client(

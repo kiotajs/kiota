@@ -23,10 +23,10 @@ npm install --save-dev @kiotajs/testing
 
 The client has `request(path, init?)`, which takes `fetch` options plus `json` (sent as a JSON body), and a shortcut per
 method: `get`, `post`, `put`, `patch` and `delete`. Each returns the `fetch` `Response`, whose `json<T>()` takes the type
-you expect the body to have (it is parsed, not checked; `unknown` without one). `options.headers` sets headers for every
-request, as an object, a `Headers` or a list of pairs, such as a token; a request's own headers replace them by name.
-`client.with({ headers })` returns a client for the same app with more default headers, replacing the first client's
-by name, such as an admin's token beside an anonymous client. The clients share the app, so close one of them, once.
+you expect the body to have (it is parsed, not checked; `unknown` without one). `client.with({ headers })` returns a client for
+the same app that sends `headers` with every request, as an object, a `Headers` or a list of pairs, such as an admin's
+token beside an anonymous client. Calling `with` again adds more, replacing the earlier ones by name, and a request's
+own headers replace them all. The clients share the app, so close one of them, once.
 Most examples in these docs use the client.
 
 ```ts
