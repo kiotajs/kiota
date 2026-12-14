@@ -277,6 +277,7 @@ import { testClient } from '@kiotajs/testing';
 
 const lines: string[] = [];
 const log: Logger = {
+  trace: () => undefined,
   debug: () => undefined,
   info: (message) => lines.push(message),
   warn: (message) => lines.push(`warn: ${message}`),

@@ -61,6 +61,20 @@ describe('testLogger', () => {
     expect(log.lines()).toEqual(['info: quiet', 'warn: loud']);
   });
 
+  it('records trace, and prints it with console.debug, never console.trace', () => {
+    const debug = vi
+      .spyOn(console, 'debug')
+      .mockImplementation(() => undefined);
+    const trace = vi
+      .spyOn(console, 'trace')
+      .mockImplementation(() => undefined);
+    const log = testLogger({ print: 'trace' });
+    log.trace('matched', { route: '/' });
+    expect(log.lines('trace')).toEqual(['trace: matched']);
+    expect(debug).toHaveBeenCalledWith('matched', { route: '/' });
+    expect(trace).not.toHaveBeenCalled();
+  });
+
   it('refuses an unknown print level', () => {
     expect(() => testLogger({ print: 'loud' as 'warn' })).toThrow(TypeError);
   });

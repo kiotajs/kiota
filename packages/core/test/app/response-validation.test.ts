@@ -19,6 +19,7 @@ function recordingLog(): Logger & { readonly warnings: string[] } {
   const ignore = (): void => undefined;
   return {
     warnings,
+    trace: ignore,
     debug: ignore,
     info: ignore,
     error: ignore,
@@ -100,6 +101,7 @@ describe('Response validation', () => {
     await using app = new Application(engine, {
       checks: { responses: 'throw' },
       log: {
+        trace: ignore,
         debug: ignore,
         info: ignore,
         warn: ignore,
@@ -249,6 +251,7 @@ describe('Response validation', () => {
     await using app = new Application(engine, {
       checks: { responses: 'throw' },
       log: {
+        trace: ignore,
         debug: ignore,
         info: ignore,
         warn: ignore,

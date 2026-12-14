@@ -43,6 +43,7 @@ const greeter: ExpressModule = (app) => {
 function recordErrors(errors: unknown[]): Logger {
   const ignore = (): void => undefined;
   return {
+    trace: ignore,
     debug: ignore,
     info: ignore,
     warn: ignore,

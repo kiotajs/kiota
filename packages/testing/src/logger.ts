@@ -1,7 +1,7 @@
 import type { Logger } from '@kiotajs/core';
 
 /** A logger method's name, from least to most severe. */
-export type LogLevel = 'debug' | 'info' | 'warn' | 'error';
+export type LogLevel = 'trace' | 'debug' | 'info' | 'warn' | 'error';
 
 /** One call to a `TestLogger`. */
 export interface LogEntry {
@@ -31,7 +31,7 @@ export interface TestLogger extends Logger {
   clear(): void;
 }
 
-const levels: readonly LogLevel[] = ['debug', 'info', 'warn', 'error'];
+const levels: readonly LogLevel[] = ['trace', 'debug', 'info', 'warn', 'error'];
 
 /**
  * A logger that records each call, to pass as `ApplicationOptions.log` and
@@ -57,10 +57,13 @@ export function testLogger(options: TestLoggerOptions = {}): TestLogger {
     (level: LogLevel) =>
     (message: string, ...data: unknown[]): void => {
       entries.push({ level, message, data });
-      if (levels.indexOf(level) >= from) console[level](message, ...data);
+      // console.trace prints a stack trace, so trace prints as debug.
+      if (levels.indexOf(level) >= from)
+        console[level === 'trace' ? 'debug' : level](message, ...data);
     };
   return {
     entries,
+    trace: record('trace'),
     debug: record('debug'),
     info: record('info'),
     warn: record('warn'),
