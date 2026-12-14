@@ -643,8 +643,15 @@ function answerWith(status: number): ExceptionHandler {
 
 /** `mode`, if it is a `ResponseValidation`. */
 function checkResponseValidation(mode: unknown): ResponseValidation {
-  if (mode === 'off' || mode === 'warn' || mode === 'throw') return mode;
+  if (
+    mode === 'off' ||
+    mode === 'strip' ||
+    mode === 'warn' ||
+    mode === 'throw'
+  ) {
+    return mode;
+  }
   throw new ApplicationError(
-    `checks.responses must be 'off', 'warn' or 'throw', not ${String(mode)}.`,
+    `checks.responses must be 'off', 'strip', 'warn' or 'throw', not ${String(mode)}.`,
   );
 }

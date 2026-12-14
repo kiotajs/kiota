@@ -138,10 +138,18 @@ returned, too.
   catch-all such as `exception(Error, 500)`. A body the check can't handle (one `JSON.stringify` throws on, such as a
   `BigInt`) fails the request too. Use it in tests, since the `500` tells the client about your schemas.
 - `'warn'` logs the mismatch to [`app.log`](logging.md) and sends the body as it is. It never fails a request: a body
-  the check can't handle is logged too. Use it in production, to drop unlisted fields without failing requests; each checked response then
-  costs a JSON round trip and a schema parse, so measure it on hot routes:
-  `checks: { responses: process.env.NODE_ENV === 'test' ? 'throw' : 'warn' }`.
+  the check can't handle is logged too. Each checked response costs a walk to its JSON form and a schema parse.
+- `'strip'` only drops the fields the schema doesn't list, without checking anything else: a wrong type goes out as it
+  is. It trims by the schema's JSON Schema (as [`@kiotajs/openapi`](openapi.md) documents it), built once per schema,
+  so it costs one walk over the body. A schema without JSON Schema (Standard JSON Schema, which Zod 4 has) is checked as
+  with `'warn'` instead, and the log says so once. Use it in production, as the leak guard:
+  `checks: { responses: process.env.NODE_ENV === 'test' ? 'throw' : 'strip' }`.
 - `'off'`, the default, checks nothing.
+
+What `'strip'` keeps follows the JSON Schema: an object keeps the fields its `properties` list, and the others only when
+`additionalProperties` allows them (as for `z.looseObject` and `z.record`); arrays, tuples, `$ref`s and intersections
+are followed, and an object under a union keeps the fields any branch lists. A value the schema says nothing about,
+such as a `Date` under a string schema, goes out as it is.
 
 ```ts
 import { z } from 'zod';

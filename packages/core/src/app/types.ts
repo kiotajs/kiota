@@ -756,12 +756,14 @@ export interface ApplicationChecks {
    * for the status: `'warn'` logs a mismatch to `log` and sends the body
    * anyway; `'throw'` fails the request with `ResponseValidationError`, as
    * if the handler had thrown it (a 500 unless an exception handler maps
-   * it). The body is checked as the client gets it, after JSON conversion,
-   * so a `Date` is checked as its ISO string. A body that passes is sent
-   * as the schema returns it, so fields a `z.object` doesn't list are
-   * dropped and can't leak. Defaults to `'off'`; use `'throw'` in tests and
-   * `'warn'` in production, such as
-   * `process.env.NODE_ENV === 'test' ? 'throw' : 'warn'`.
+   * it). The body is checked as the client gets it, in its JSON form, so a
+   * `Date` is checked as its ISO string. A body that passes is sent as the
+   * schema returns it, so fields a `z.object` doesn't list are dropped and
+   * can't leak. `'strip'` only drops those fields, by the schema's JSON
+   * Schema, without checking: the cheap leak guard for production.
+   * Defaults to `'off'`; use `'throw'` in tests and `'strip'` in
+   * production, such as
+   * `process.env.NODE_ENV === 'test' ? 'throw' : 'strip'`.
    */
   readonly responses?: ResponseValidation;
 }

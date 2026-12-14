@@ -1,14 +1,17 @@
 import { HttpError, isReply, Reply } from './http.js';
 import type { Logger } from './log.js';
+import { projector, toJsonValue, type Projector } from './project.js';
 import { check, type StandardSchema, type ValidationIssue } from './schema.js';
 import type { ResponseDoc, RouteResponses } from './types.js';
 
 /**
- * Whether the app checks what it sends against the route's `responses`
- * schemas: `'off'` (the default), `'warn'` (log and send anyway) or
- * `'throw'` (fail the request with `ResponseValidationError`).
+ * What the app does with what it sends against the route's `responses`
+ * schemas: `'off'` (the default) nothing; `'strip'` drops the fields the
+ * schema doesn't list, without checking; `'warn'` checks, logs a mismatch
+ * and sends anyway; `'throw'` checks and fails the request with
+ * `ResponseValidationError`.
  */
-export type ResponseValidation = 'off' | 'warn' | 'throw';
+export type ResponseValidation = 'off' | 'strip' | 'warn' | 'throw';
 
 /**
  * A response didn't match the schema its route documents for its status,
@@ -57,12 +60,16 @@ export class ResponseValidationError extends Error {
 /**
  * Checks what a route returned against the schema its `responses` give
  * for the status it goes out with. The body is checked as the client gets
- * it: a JSON value goes through `JSON.stringify` first, so a `Date` is
- * checked as its ISO string. Strings are checked as they are; binary
+ * it, as the JSON value `JSON.stringify` would send, so a `Date` is
+ * checked as its ISO string. With `'strip'`, it is only trimmed to the
+ * fields the schema's JSON Schema lists, not checked. Strings are checked as they are; binary
  * bodies, streams and empty bodies are not checked, nor is a status the
  * route doesn't document with a schema.
  */
 export class ResponseChecker {
+  /** Each schema's projector, or `null` for one without JSON Schema. */
+  readonly #projectors = new WeakMap<StandardSchema, Projector | null>();
+
   constructor(
     private readonly mode: ResponseValidation,
     private readonly log: Logger,
@@ -87,16 +94,21 @@ export class ResponseChecker {
     if (this.mode === 'off' || responses === undefined) return value;
     const schema = schemaOf(responses[status]);
     if (schema === undefined) return value;
+    if (this.mode === 'strip') {
+      const project = this.#projector(schema, route, status);
+      if (project !== undefined) {
+        const body = isReply(value) ? value.body : value;
+        if (unchecked(body)) return value;
+        return sending(value, project(body));
+      }
+      // No JSON Schema to trim by: check it as `'warn'` does.
+    }
     let issues: readonly ValidationIssue[];
     try {
       const sent = asSent(isReply(value) ? value.body : value);
       if (sent === skip) return value;
       const result = await check(sent, schema);
-      if (!('issues' in result)) {
-        return isReply(value)
-          ? new Reply(value.status, result.value, value.headers)
-          : result.value;
-      }
+      if (!('issues' in result)) return sending(value, result.value);
       issues = result.issues;
     } catch (error) {
       // The check itself failed (a body JSON can't hold, a schema that
@@ -113,23 +125,71 @@ export class ResponseChecker {
     this.log.warn(error.message);
     return value;
   }
+
+  /**
+   * The projector for `schema`, built once from its JSON Schema, or
+   * `undefined` when it has none (warned about once).
+   */
+  #projector(
+    schema: StandardSchema,
+    route: string,
+    status: number,
+  ): Projector | undefined {
+    const known = this.#projectors.get(schema);
+    if (known !== undefined) return known ?? undefined;
+    let built: Projector | null = null;
+    try {
+      const json = (schema as JsonSchemaSource)[
+        '~standard'
+      ].jsonSchema?.input?.({ target: 'draft-2020-12' });
+      if (json !== undefined) built = projector(json);
+    } catch {
+      // Treated as having none.
+    }
+    if (built === null) {
+      this.log.warn(
+        `${route} ${String(status)}: its schema has no JSON Schema to strip by, so its responses are checked as with 'warn'.`,
+      );
+    }
+    this.#projectors.set(schema, built);
+    return built ?? undefined;
+  }
+}
+
+/** The Standard JSON Schema members, which `StandardSchema` leaves out. */
+interface JsonSchemaSource {
+  readonly '~standard': {
+    readonly jsonSchema?: {
+      readonly input?: (options: {
+        readonly target: string;
+      }) => Readonly<Record<string, unknown>>;
+    };
+  };
+}
+
+/** `value` with `body` in its place, a `Reply`'s status and headers kept. */
+function sending(value: unknown, body: unknown): unknown {
+  return isReply(value) ? new Reply(value.status, body, value.headers) : body;
 }
 
 const skip = Symbol('skip');
 
 /** The body as the client gets it, or `skip` for one that isn't checked. */
 function asSent(body: unknown): unknown {
-  if (body === undefined) return skip;
+  if (unchecked(body)) return skip;
   if (typeof body === 'string') return body;
-  if (
+  const json = toJsonValue(body);
+  return json === undefined ? skip : json;
+}
+
+/** Whether `body` is sent as it is: nothing, bytes or a stream. */
+function unchecked(body: unknown): boolean {
+  return (
+    body === undefined ||
     ArrayBuffer.isView(body) ||
     body instanceof ArrayBuffer ||
     isStream(body)
-  ) {
-    return skip;
-  }
-  const json = JSON.stringify(body) as string | undefined;
-  return json === undefined ? skip : (JSON.parse(json) as unknown);
+  );
 }
 
 function isStream(body: unknown): boolean {
