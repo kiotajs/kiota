@@ -737,8 +737,11 @@ export interface ApplicationOptions {
    * anyway; `'throw'` fails the request with `ResponseValidationError`, as
    * if the handler had thrown it (a 500 unless an exception handler maps
    * it). The body is checked as the client gets it, after JSON conversion,
-   * so a `Date` is checked as its ISO string. Defaults to `'off'`; turn it
-   * on in tests, such as `process.env.NODE_ENV === 'test' ? 'throw' : 'off'`.
+   * so a `Date` is checked as its ISO string. A body that passes is sent
+   * as the schema returns it, so fields a `z.object` doesn't list are
+   * dropped and can't leak. Defaults to `'off'`; use `'throw'` in tests and
+   * `'warn'` in production, such as
+   * `process.env.NODE_ENV === 'test' ? 'throw' : 'warn'`.
    */
   readonly validateResponses?: ResponseValidation;
 }
