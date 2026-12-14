@@ -279,7 +279,7 @@ export interface RouteInput {
 /**
  * One response a route can send, for documentation: its body's schema, or
  * an object with a description, a schema, a content type and headers.
- * With `ApplicationOptions.validateResponses`, the body is checked against
+ * With `ApplicationOptions.checks.responses`, the body is checked against
  * its schema.
  */
 export type ResponseDoc =
@@ -625,7 +625,7 @@ export interface ApplicationSetup<
    * `call.scope.value`, such as the signed-in user, as the module that adds
    * the interceptor knows it. `start` then counts the key as provided by
    * every request scope: an alias to it isn't reported as pointing at
-   * nothing, and with `ApplicationOptions.validateScoped` the scoped
+   * nothing, and with `ApplicationOptions.checks.scoped` the scoped
    * services that need it are checked with a stand-in for it. The engine's
    * request and response keys are always counted. Declaring a key twice is
    * harmless.
@@ -733,6 +733,15 @@ export interface ApplicationOptions {
    */
   readonly log?: Logger;
   /**
+   * Extra checks, off by default, that catch mistakes the types can't:
+   * turn them on in tests, and `responses` in production too.
+   */
+  readonly checks?: ApplicationChecks;
+}
+
+/** `ApplicationOptions.checks`. */
+export interface ApplicationChecks {
+  /**
    * Also check the scoped services as the app starts: build each once, in
    * a throwaway scope disposed right after, with a stand-in for the
    * engine's request and response and for each `declareScopeValue` key.
@@ -741,7 +750,7 @@ export interface ApplicationOptions {
    * default, since building a scoped service may have side effects, such
    * as opening a connection.
    */
-  readonly validateScoped?: boolean;
+  readonly scoped?: boolean;
   /**
    * Check what each route sends against the schema its `responses` give
    * for the status: `'warn'` logs a mismatch to `log` and sends the body
@@ -754,5 +763,5 @@ export interface ApplicationOptions {
    * `'warn'` in production, such as
    * `process.env.NODE_ENV === 'test' ? 'throw' : 'warn'`.
    */
-  readonly validateResponses?: ResponseValidation;
+  readonly responses?: ResponseValidation;
 }

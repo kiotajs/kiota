@@ -12,7 +12,7 @@ export type ResponseValidation = 'off' | 'warn' | 'throw';
 
 /**
  * A response didn't match the schema its route documents for its status,
- * with `validateResponses: 'throw'`. It fails the request as an error the
+ * with `checks: { responses: 'throw' }`. It fails the request as an error the
  * handler threw, and is logged. Unless a handler for
  * `ResponseValidationError` answers it, it is answered with a `500` whose
  * Problem Details say what didn't match (`detail`, and each issue under

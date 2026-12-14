@@ -33,6 +33,7 @@ export type { HttpErrorOptions } from './http.js';
 export type { RequestView } from './request.js';
 export type { Params, PathParams } from './params.js';
 export type {
+  ApplicationChecks,
   ApplicationOptions,
   ApplicationSetup,
   Call,

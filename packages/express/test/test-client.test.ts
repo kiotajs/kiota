@@ -61,7 +61,9 @@ describe('testClient options and responses', () => {
         authorization: headers.get('authorization'),
         tenant: headers.get('x-tenant'),
       }));
-    const anonymous = await testClient(app, { headers: { 'x-tenant': 'one' } });
+    const anonymous = (await testClient(app)).with({
+      headers: { 'x-tenant': 'one' },
+    });
     const admin = anonymous.with({
       headers: { authorization: 'Bearer staff' },
     });
@@ -101,7 +103,7 @@ describe('testClient options and responses', () => {
         type: headers.get('content-type'),
       }),
     );
-    await using client = await testClient(app, {
+    await using client = (await testClient(app)).with({
       headers: new Headers({ authorization: 'Bearer a', 'x-tenant': 'one' }),
     });
 

@@ -12,7 +12,7 @@ down gracefully, and the hooks a module can run along the way.
    afterwards they throw `ApplicationError`.
 2. **`start(options?)`** reads the [configuration](configuration.md), validates the container (building every singleton,
    see [validation](di/validation.md#validation-at-startup), and the scoped services too with
-   [`validateScoped`](#check-scoped-services-at-start)), checks that every handler and interceptor service is
+   [`checks.scoped`](#check-scoped-services-at-start)), checks that every handler and interceptor service is
    registered, hands the routes to the engine (which refuses a path it can't serve), runs the start hooks, starts the engine, logs the address (`Listening on http://...`) and runs the ready hooks. It resolves to
    the address the engine listens on. If any step fails, the app stops and `start` rethrows, so a bad config, a bad path
    or a taken port fails at boot, not on the first request.
@@ -49,7 +49,7 @@ process.once('SIGTERM', () => {
 `start` builds every singleton, but scoped services only exist inside a request, so a broken scoped factory fails on the
 first request that needs it. Services that join a [unit of work](recipes.md#one-transaction-across-several-services) or
 take the signed-in user are scoped, so the more an app relies on them, the less `start` checks. Turn on
-`validateScoped` to build each scoped service once as the app starts, in a throwaway scope disposed right after:
+`checks.scoped` to build each scoped service once as the app starts, in a throwaway scope disposed right after:
 
 ```ts
 import { Application, Token, ValidationError } from '@kiotajs/core';
@@ -67,7 +67,7 @@ class Profile {
   ) {}
 }
 
-const app = new Application(new TestEngine(), { validateScoped: true })
+const app = new Application(new TestEngine(), { checks: { scoped: true } })
   // An interceptor puts the user in each request's scope (see Interceptors).
   .declareScopeValue(CurrentUser);
 app.container.factory(

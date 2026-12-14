@@ -64,7 +64,7 @@ rules.
 
 A route's `responses` ([Describe routes](routing.md#describe-routes)) document what it sends, for tools such as
 [OpenAPI](openapi.md). kiota checks handlers against them in two ways, so they don't drift from the code: at compile
-time, from the handler's return type, and, with `validateResponses`, at run time, from the body it sends.
+time, from the handler's return type, and, with `checks.responses`, at run time, from the body it sends.
 
 ### At compile time
 
@@ -124,7 +124,7 @@ instead, make the response schemas strict (`z.strictObject`).
 
 ### At run time
 
-Turn on `validateResponses` and the app checks each response against the schema documented for the status it is sent
+Turn on `checks.responses` and the app checks each response against the schema documented for the status it is sent
 with. A body that passes is sent as the schema returns it, as Fastify does with its response schemas: a `z.object`
 drops the fields it doesn't list, so an internal field (a password hash, a cost price) can't leak into a response
 whose schema leaves it out. A `z.looseObject` keeps them. Interceptors around the handler see the body the schema
@@ -139,7 +139,7 @@ returned, too.
   `BigInt`) fails the request too. Use it in tests, since the `500` tells the client about your schemas.
 - `'warn'` logs the mismatch to [`app.log`](logging.md) and sends the body as it is. It never fails a request: a body
   the check can't handle is logged too. Use it in production, to drop unlisted fields without failing requests:
-  `validateResponses: process.env.NODE_ENV === 'test' ? 'throw' : 'warn'`.
+  `checks: { responses: process.env.NODE_ENV === 'test' ? 'throw' : 'warn' }`.
 - `'off'`, the default, checks nothing.
 
 ```ts
@@ -154,7 +154,7 @@ const Order = z.object({ id: z.string(), placedAt: z.iso.datetime() });
 const fromCache = (): unknown => ({ id: 42 });
 
 const engine = new TestEngine();
-const app = new Application(engine, { validateResponses: 'throw' })
+const app = new Application(engine, { checks: { responses: 'throw' } })
   // A Date is checked as the string JSON makes of it, so this passes.
   .get('/orders/o1', () => ({ id: 'o1', placedAt: new Date() }), {
     responses: { 200: Order },
