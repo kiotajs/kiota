@@ -134,8 +134,8 @@ describe('Response validation', () => {
     await app.start();
     const { status, body } = await engine.send('GET', '/');
     expect(status).toBe(200);
-    // Sent as returned: the check doesn't change the body.
-    expect(body).toEqual({ id: 'o1', placedAt: new Date(0) });
+    // Sent as the schema returned it: as JSON, as the client gets it.
+    expect(body).toEqual({ id: 'o1', placedAt: new Date(0).toISOString() });
   });
 
   it('checks against the status the response is sent with', async () => {
@@ -286,6 +286,57 @@ describe('Response validation', () => {
     expect(log.warnings).toEqual([
       expect.stringMatching(/^GET \/ sent 200, which doesn't match its schema/),
     ]);
+  });
+
+  it('sends what the schema returns, so unknown fields are dropped', async () => {
+    const engine = new FakeEngine();
+    const User = z.object({ id: z.string(), name: z.string() });
+    const seen: unknown[] = [];
+    await using app = new Application(engine, { validateResponses: 'warn' })
+      .intercept(async (call, next) => {
+        const value = await next.handle(call);
+        seen.push(value);
+        return value;
+      })
+      .get('/me', () => ({ id: 'u1', name: 'Ada', passwordHash: 'x' }), {
+        responses: { 200: User },
+      })
+      .get(
+        '/new',
+        () =>
+          reply(
+            201,
+            { id: 'u2', name: 'Lin', token: 't' },
+            { location: '/u2' },
+          ),
+        { responses: { 201: User } },
+      );
+    await app.start();
+
+    expect((await engine.send('GET', '/me')).body).toEqual({
+      id: 'u1',
+      name: 'Ada',
+    });
+    expect(seen).toEqual([{ id: 'u1', name: 'Ada' }]);
+    expect(await engine.send('GET', '/new')).toMatchObject({
+      status: 201,
+      headers: { location: '/u2' },
+      body: { id: 'u2', name: 'Lin' },
+    });
+  });
+
+  it('keeps unknown fields a loose schema lets through', async () => {
+    const engine = new FakeEngine();
+    await using app = new Application(engine, {
+      validateResponses: 'throw',
+    }).get('/', () => ({ id: 'o1', note: 'kept' }), {
+      responses: { 200: z.looseObject({ id: z.string() }) },
+    });
+    await app.start();
+    expect((await engine.send('GET', '/')).body).toEqual({
+      id: 'o1',
+      note: 'kept',
+    });
   });
 
   it('lets interceptors see a mismatch as the handler’s error', async () => {

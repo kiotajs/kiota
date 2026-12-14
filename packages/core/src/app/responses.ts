@@ -1,4 +1,4 @@
-import { HttpError, isReply, type Reply } from './http.js';
+import { HttpError, isReply, Reply } from './http.js';
 import type { Logger } from './log.js';
 import { check, type StandardSchema, type ValidationIssue } from './schema.js';
 import type { ResponseDoc, RouteResponses } from './types.js';
@@ -72,21 +72,31 @@ export class ResponseChecker {
     return this.mode !== 'off';
   }
 
+  /**
+   * Check `value`, about to be sent with `status`, and return what to send:
+   * with a body that passes, the schema's output in its place (so a schema
+   * that drops unknown fields, such as `z.object`, drops them from the
+   * response); otherwise `value` itself, in warn mode.
+   */
   async check(
     value: unknown,
     status: number,
     responses: RouteResponses | undefined,
     route: string,
-  ): Promise<void> {
-    if (this.mode === 'off' || responses === undefined) return;
+  ): Promise<unknown> {
+    if (this.mode === 'off' || responses === undefined) return value;
     const schema = schemaOf(responses[status]);
-    if (schema === undefined) return;
+    if (schema === undefined) return value;
     let issues: readonly ValidationIssue[];
     try {
       const sent = asSent(isReply(value) ? value.body : value);
-      if (sent === skip) return;
+      if (sent === skip) return value;
       const result = await check(sent, schema);
-      if (!('issues' in result)) return;
+      if (!('issues' in result)) {
+        return isReply(value)
+          ? new Reply(value.status, result.value, value.headers)
+          : result.value;
+      }
       issues = result.issues;
     } catch (error) {
       // The check itself failed (a body JSON can't hold, a schema that
@@ -96,11 +106,12 @@ export class ResponseChecker {
         `${route} sent ${String(status)}; its body could not be checked:`,
         error,
       );
-      return;
+      return value;
     }
     const error = new ResponseValidationError(route, status, issues);
     if (this.mode === 'throw') throw error;
     this.log.warn(error.message);
+    return value;
   }
 }
 

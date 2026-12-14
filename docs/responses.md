@@ -119,13 +119,16 @@ route doesn't document with a schema, its groups' `responses`, binary bodies, st
 `HttpError`s. The run-time check covers them.
 
 The check lets a body carry fields its schema doesn't list, as TypeScript lets an object have more properties than its
-type names, and as `z.object` strips them at run time. To catch those, make the response schemas strict
-(`z.strictObject`) and turn on the run-time check in tests: an extra field then fails the test.
+type names. With the run-time check on, they are dropped before the body is sent (below); to make them fail a test
+instead, make the response schemas strict (`z.strictObject`).
 
 ### At run time
 
 Turn on `validateResponses` and the app checks each response against the schema documented for the status it is sent
-with:
+with. A body that passes is sent as the schema returns it, as Fastify does with its response schemas: a `z.object`
+drops the fields it doesn't list, so an internal field (a password hash, a cost price) can't leak into a response
+whose schema leaves it out. A `z.looseObject` keeps them. Interceptors around the handler see the body the schema
+returned, too.
 
 - `'throw'` fails the request with `ResponseValidationError`, as if the handler had thrown it: interceptors see it
   thrown from `next.handle` (so a transaction interceptor rolls back), it is in the log and in `onResponse`'s
@@ -133,10 +136,10 @@ with:
   the route, and each issue under `errors` (as a `400` lists them), so a failing test shows why. Like an `HttpError`, it
   goes only to an [exception handler](errors.md#exception-handlers) for `ResponseValidationError` itself, never to a
   catch-all such as `exception(Error, 500)`. A body the check can't handle (one `JSON.stringify` throws on, such as a
-  `BigInt`) fails the request too. Use it in tests, since the `500` tells the client about your schemas:
-  `validateResponses: process.env.NODE_ENV === 'test' ? 'throw' : 'off'`.
-- `'warn'` logs the mismatch to [`app.log`](logging.md) and sends the body anyway. It never fails a request: a body the
-  check can't handle is logged too.
+  `BigInt`) fails the request too. Use it in tests, since the `500` tells the client about your schemas.
+- `'warn'` logs the mismatch to [`app.log`](logging.md) and sends the body as it is. It never fails a request: a body
+  the check can't handle is logged too. Use it in production, to drop unlisted fields without failing requests:
+  `validateResponses: process.env.NODE_ENV === 'test' ? 'throw' : 'warn'`.
 - `'off'`, the default, checks nothing.
 
 ```ts

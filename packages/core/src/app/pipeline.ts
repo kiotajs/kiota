@@ -115,8 +115,7 @@ export class RequestPipeline<Req, Res> {
         );
         // Inside the chain, so interceptors see a mismatch as the handler's
         // error (a transaction interceptor rolls back).
-        await this.#checkResponse(value, current, input);
-        return value;
+        return this.#checkResponse(value, current, input);
       }
       let called = false;
       const next: RequestHandler<Req, Res> = {
@@ -202,21 +201,22 @@ export class RequestPipeline<Req, Res> {
 
   /**
    * With response validation on, check what is about to be sent against
-   * the route's `responses` schema for its status.
+   * the route's `responses` schema for its status, and return what to send
+   * (the schema's output, when the body passes).
    */
   async #checkResponse(
     value: unknown,
     call: Call<Req, Res>,
     input: RouteInput | RouteInfo,
-  ): Promise<void> {
-    if (!this.#responses.enabled || !('method' in input)) return;
-    if (value === undefined || value === responded) return;
+  ): Promise<unknown> {
+    if (!this.#responses.enabled || !('method' in input)) return value;
+    if (value === undefined || value === responded) return value;
     // Answered through `call.response` already: the value is never sent.
-    if (this.#engine.headersSent(call.response)) return;
+    if (this.#engine.headersSent(call.response)) return value;
     const status =
       (isReply(value) ? value.status : undefined) ??
       this.#engine.statusCode(call.response);
-    await this.#responses.check(
+    return this.#responses.check(
       value,
       status,
       input.responses,
@@ -304,7 +304,7 @@ export class RequestPipeline<Req, Res> {
         ) {
           value = new Reply(error.status, value);
         }
-        await this.#checkResponse(value, call, input);
+        value = await this.#checkResponse(value, call, input);
       } catch (next) {
         if (next instanceof ResponseValidationError) thrown.error = next;
         return this.#recover(next, call, input, thrown, used);

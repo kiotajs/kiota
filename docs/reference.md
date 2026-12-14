@@ -14,7 +14,7 @@ engine](engines.md) covers `HttpEngine` and the types around it.
 | `config`            | `ConfigSources`              | `process.env`   | Where `app.config` reads configuration from: one source, or a list merged in order. |
 | `log`               | `Logger`                     | `console`       | Where the app and engine report; `app.log`, and `Log` in the container.             |
 | `validateScoped`    | `boolean`                    | `false`         | Also build each scoped service once on start, in a throwaway scope with stand-ins.  |
-| `validateResponses` | `'off' \| 'warn' \| 'throw'` | `'off'`         | Check each response against the route's `responses` schema for its status.          |
+| `validateResponses` | `'off' \| 'warn' \| 'throw'` | `'off'`         | Check each response against its `responses` schema; send the schema's output.       |
 
 ## `Application<E>`
 
