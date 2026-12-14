@@ -1,4 +1,10 @@
-import type { InterceptorLike, Module } from '@kiotajs/core';
+import type {
+  HttpEngine,
+  InterceptorLike,
+  Module,
+  RequestOf,
+  ResponseOf,
+} from '@kiotajs/core';
 import {
   buildOpenApi,
   type OpenApiDocument,
@@ -7,8 +13,7 @@ import {
 
 /** Options for the `openapi` module. */
 export interface OpenApiModuleOptions<
-  Req = unknown,
-  Res = unknown,
+  E extends HttpEngine = HttpEngine,
 > extends OpenApiOptions {
   /**
    * The path the document is served at, as JSON. Defaults to
@@ -21,7 +26,7 @@ export interface OpenApiModuleOptions<
    * a staff token for an admin API's document. They run inside the app's
    * own interceptors (and those of groups, which the route is not in).
    */
-  readonly intercept?: readonly InterceptorLike<Req, Res>[];
+  readonly intercept?: readonly InterceptorLike<RequestOf<E>, ResponseOf<E>>[];
   /** Called with the document once it is built, as the app starts. */
   readonly onBuild?: (document: OpenApiDocument) => unknown;
 }
@@ -38,9 +43,9 @@ export interface OpenApiModuleOptions<
  * `prefix` (or `include`) and a `path` each, to serve several, and
  * `intercept` to put a document behind authentication.
  */
-export function openapi<Req = unknown, Res = unknown>(
-  options: OpenApiModuleOptions<Req, Res>,
-): Module<Req, Res> {
+export function openapi<E extends HttpEngine = HttpEngine>(
+  options: OpenApiModuleOptions<E>,
+): Module<E> {
   return (app) => {
     let document: OpenApiDocument | undefined;
     const { path = '/openapi.json', onBuild, intercept, ...build } = options;

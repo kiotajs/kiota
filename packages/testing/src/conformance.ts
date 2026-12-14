@@ -74,10 +74,10 @@ export function engineChecks<Req, Res>(
 
   /** Start an app on a new engine, run `body`, then stop the app. */
   const withApp = async (
-    setup: (app: Application<Req, Res>) => void,
+    setup: (app: Application<HttpEngine<Req, Res>>) => void,
     body: (
       request: (r: ConformanceRequest) => Promise<ConformanceResponse>,
-      app: Application<Req, Res>,
+      app: Application<HttpEngine<Req, Res>>,
     ) => Promise<void>,
   ): Promise<void> => {
     const engine = harness.create();

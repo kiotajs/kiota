@@ -13,7 +13,7 @@ import type {
   RouteInfo,
   RouteInput,
   RouteOptions,
-  Routes,
+  RoutesOf,
   RouteHandler,
 } from './types.js';
 
@@ -145,7 +145,7 @@ function joinPath(prefix: string, path: string): string {
 }
 
 /** The app's routes, or a group's. */
-export class RouteGroup<Req, Res> implements Routes<Req, Res, string> {
+export class RouteGroup<Req, Res> implements RoutesOf<Req, Res, string> {
   readonly prefix: string;
   readonly #interceptors: InterceptorLike<Req, Res>[] = [];
   readonly #outer: readonly (readonly InterceptorLike<Req, Res>[])[];
@@ -286,8 +286,9 @@ export class RouteGroup<Req, Res> implements Routes<Req, Res, string> {
 
   group(
     prefix: string,
-    optionsOrDefine: GroupOptions | ((group: Routes<Req, Res, string>) => void),
-    maybeDefine?: (group: Routes<Req, Res, string>) => void,
+    optionsOrDefine:
+      GroupOptions | ((group: RoutesOf<Req, Res, string>) => void),
+    maybeDefine?: (group: RoutesOf<Req, Res, string>) => void,
   ): this {
     this.#assertConfiguring('add a group');
     const [options, define] =

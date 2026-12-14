@@ -2,11 +2,7 @@ import { Validator } from '@seriousme/openapi-schema-validator';
 import { describe, expect, it } from 'vitest';
 import { z } from 'zod';
 import { Application, type RouteInfo } from '@kiotajs/core';
-import {
-  TestEngine,
-  type TestRequest,
-  type TestResponse,
-} from '@kiotajs/testing';
+import { TestEngine } from '@kiotajs/testing';
 import { buildOpenApi, type OpenApiDocument } from '../src/index.js';
 
 const info = { title: 'Shop', version: '1.0.0' };
@@ -20,7 +16,7 @@ async function assertValid(document: OpenApiDocument): Promise<void> {
 }
 
 function build(
-  define: (app: Application<TestRequest, TestResponse>) => void,
+  define: (app: Application<TestEngine>) => void,
   options: Partial<Parameters<typeof buildOpenApi>[1]> = {},
 ): { document: OpenApiDocument; warnings: string[] } {
   const app = new Application(new TestEngine());

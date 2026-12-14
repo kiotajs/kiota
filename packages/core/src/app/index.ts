@@ -64,7 +64,7 @@ export type {
   RouteParams,
   RouteResponses,
   Routes,
-  RoutesAt,
+  RoutesOf,
   SchemaOutput,
 } from './types.js';
 export type {
@@ -72,6 +72,8 @@ export type {
   EngineRoute,
   EngineStartOptions,
   HttpEngine,
+  RequestOf,
+  ResponseOf,
   HttpMethod,
   ListenOptions,
   StopOptions,

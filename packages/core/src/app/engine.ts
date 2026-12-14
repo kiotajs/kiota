@@ -7,6 +7,24 @@ import type { RequestView } from './request.js';
 export type HttpMethod =
   'GET' | 'POST' | 'PUT' | 'PATCH' | 'DELETE' | 'HEAD' | 'OPTIONS';
 
+/**
+ * The request object of the engine `E`, such as Express's `Request` for an
+ * `ExpressEngine`: what `call.request` is in its handlers.
+ */
+export type RequestOf<E> = E extends { readBody(request: infer Q): unknown }
+  ? Q
+  : unknown;
+
+/**
+ * The response object of the engine `E`, such as Express's `Response` for
+ * an `ExpressEngine`: what `call.response` is in its handlers.
+ */
+export type ResponseOf<E> = E extends {
+  headersSent(response: infer S): boolean;
+}
+  ? S
+  : unknown;
+
 /** Where and how an engine listens. */
 export interface ListenOptions {
   /** Defaults to `0`: any free port. Read the one chosen from the returned address. */
@@ -75,7 +93,7 @@ export interface EngineRoute<Req, Res> {
  * request's scope holds them under the `request` and `response` keys, so
  * scoped services can depend on them.
  */
-export interface HttpEngine<Req, Res> {
+export interface HttpEngine<Req = unknown, Res = unknown> {
   /** The key each request's scope holds the request under. */
   readonly request: Key<Req>;
   /** The key each request's scope holds the response under. */

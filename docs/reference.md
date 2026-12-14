@@ -16,12 +16,12 @@ engine](engines.md) covers `HttpEngine` and the types around it.
 | `validateScoped`    | `boolean`                    | `false`                               | Also build each scoped service once on start, in a throwaway scope with stand-ins.  |
 | `validateResponses` | `'off' \| 'warn' \| 'throw'` | `'off'`                               | Check each response against the route's `responses` schema for its status.          |
 
-## `Application<Req, Res>`
+## `Application<E>`
 
 | Member                                         | Returns                  | Description                                                                                                                                                   |
 | ---------------------------------------------- | ------------------------ | ------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | `container`                                    | `Container`              | The app's container: register services here.                                                                                                                  |
-| `engine`                                       | `HttpEngine<Req, Res>`   | The engine serving the app.                                                                                                                                   |
+| `engine`                                       | `E`                      | The engine serving the app.                                                                                                                                   |
 | `log`                                          | `Logger`                 | The app's logger, also in the container as `Log`.                                                                                                             |
 | `install(module)`                              | `this`                   | Run a module.                                                                                                                                                 |
 | `route(method, path, handler, options?)`       | `this`                   | Add a route; `handler` is a function, a `RequestHandler` or `service(key)`. `options`: `intercept`, input (`body`, `query`, `params`), documentation.         |
@@ -34,7 +34,7 @@ engine](engines.md) covers `HttpEngine` and the types around it.
 | `onResponse(hook)`                             | `this`                   | Run `hook(call, { status, error?, duration })` once each request is answered.                                                                                 |
 | `config(key)`, `config(key, schema, options?)` | `this`                   | Read and check configuration on start, and register it, frozen, under a `ConfigKey`, or under `key` with `schema`; `options.section` reads one top-level key. |
 | `declareScopeValue(key)`                       | `this`                   | Name a key an interceptor puts in each request's scope, so that `start` counts it as provided.                                                                |
-| `onStart(hook)`                                | `this`                   | Run `hook` on start, once config is read and the routes are with the engine, before it listens.                                                              |
+| `onStart(hook)`                                | `this`                   | Run `hook` on start, once config is read and the routes are with the engine, before it listens.                                                               |
 | `onReady(hook)`                                | `this`                   | Run `hook(address)` once the engine listens.                                                                                                                  |
 | `onStopping(hook)`                             | `this`                   | Run `hook` as stop begins, before the engine stops (requests are still served).                                                                               |
 | `onStop(hook)`                                 | `this`                   | Run `hook` on stop, after the engine stops and before the container is disposed.                                                                              |
@@ -49,8 +49,8 @@ engine](engines.md) covers `HttpEngine` and the types around it.
 | `app`  | `Express` | `express().use(express.json())` | The Express app to serve the application on. |
 
 `ExpressEngine` also has `app`, the Express app. `ExpressRequest` and `ExpressResponse` are the tokens for the current
-request and response, `ExpressModule` is `Module<express.Request, express.Response, ExpressEngine>` (so `app.engine` is the `ExpressEngine`), and `ExpressRoutes<Prefix>` is
-`Routes<express.Request, express.Response, Prefix>`.
+request and response, `ExpressModule` is `Module<ExpressEngine>` (so `app.engine` is the `ExpressEngine`), and `ExpressRoutes<Prefix>` is
+`Routes<Prefix, ExpressEngine>`.
 
 ## `@kiotajs/openapi`
 
@@ -83,8 +83,8 @@ See [OpenAPI](openapi.md).
 | `HandlerFunction`, `InterceptorFunction`                                     | `(call) => R` (`unknown` unless typed) and `(call, next) => unknown`: the two as functions.                                                                                                                                                                                                                          |
 | `service(key)`                                                               | A handler or interceptor resolved from each request's scope under `key`.                                                                                                                                                                                                                                             |
 | `inject(keys, fn)`                                                           | A function handler or interceptor that gets the services `keys` name, resolved from each request's scope, before its own arguments: `inject([Products], (products, call) => ...)`. `start` checks the keys are registered.                                                                                           |
-| `Module<Req, Res, Engine?>`                                                  | `(app) => void`, where `app` is an `ApplicationSetup` (`app.engine` typed as `Engine`): registers a feature's services, routes and interceptors.                                                                                                                                                                     |
-| `RoutesAt<Prefix, Req?, Res?>`                                               | `Routes<Req, Res, Prefix>`, prefix first: the argument of a function that adds a group's routes from another file.                                                                                                                                                                                                   |
+| `Module<E?>`                                                                 | `(app) => void`, where `app` is an `ApplicationSetup<E>` (`app.engine` typed as `E`, any engine by default): registers a feature's services, routes and interceptors.                                                                                                                                                |
+| `Routes<Prefix?, E?>`                                                        | The routes of the app or a group under `Prefix` on engine `E` (any by default): the argument of a function that adds a group's routes from another file. `RoutesOf<Req, Res, Prefix>` is the same, by request and response types.                                                                                    |
 | `reply(status, body?, headers?)`                                             | A `Reply<Status, Body>`: a response with a status and headers, on any engine.                                                                                                                                                                                                                                        |
 | `responded`                                                                  | Returned by a handler that responds itself later through `call.response`: nothing is sent for it.                                                                                                                                                                                                                    |
 | `HttpError`                                                                  | `new HttpError(status, detail?, { title?, extensions?, cause?, headers? })`, answered as Problem Details.                                                                                                                                                                                                            |

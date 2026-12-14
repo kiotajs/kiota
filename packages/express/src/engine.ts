@@ -38,21 +38,20 @@ export const ExpressResponse: Token<Response> = new Token<Response>(
 );
 
 /**
- * A module that uses Express's request and response types, and the
- * `ExpressEngine` itself as `app.engine`, such as to add middleware to
- * `app.engine.app`.
+ * `Module<ExpressEngine>`: a module that uses Express's request and
+ * response types, and the `ExpressEngine` itself as `app.engine`, such as
+ * to add middleware to `app.engine.app`.
  */
-export type ExpressModule = Module<Request, Response, ExpressEngine>;
+export type ExpressModule = Module<ExpressEngine>;
 
 /**
- * Routes under `Prefix`, with Express's request and response types: the
- * type of a function that adds a group's routes from a file of its own,
- * such as `ExpressRoutes<'/admin'>`.
+ * `Routes<Prefix, ExpressEngine>`: routes under `Prefix`, with Express's
+ * request and response types, such as the argument of a function that adds
+ * a group's routes from a file of its own, `ExpressRoutes<'/admin'>`.
  */
 export type ExpressRoutes<Prefix extends string = ''> = Routes<
-  Request,
-  Response,
-  Prefix
+  Prefix,
+  ExpressEngine
 >;
 
 /** Options for `new ExpressEngine(options)`. */
