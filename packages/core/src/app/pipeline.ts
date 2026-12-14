@@ -4,7 +4,7 @@ import type { HttpEngine } from './engine.js';
 import { ApplicationError } from './errors.js';
 import type { ExceptionHandlers } from './exceptions.js';
 import { HttpError, Reply, isReply, responded } from './http.js';
-import { levelEnabled, type Logger } from './log.js';
+import { RequestLog, RequestLogger, levelEnabled, type Logger } from './log.js';
 import { readParam, readQuery, type RequestView } from './request.js';
 import { ResponseValidationError, type ResponseChecker } from './responses.js';
 import { ServiceRef } from './service.js';
@@ -19,6 +19,9 @@ import type {
   RouteInfo,
   RouteInput,
 } from './types.js';
+
+/** The headers `call.setHeader` set, by lower-case name: the name as given and the value. */
+type CallHeaders = Map<string, readonly [string, string]>;
 
 /** Writes a trace line about one request, when tracing is on. */
 type Trace = ((message: string, ...data: unknown[]) => void) | undefined;
@@ -59,11 +62,14 @@ export class RequestPipeline<Req, Res> {
     response: Res,
     input: RouteInput | RouteInfo = {},
   ): Promise<void> {
+    const log = new RequestLogger(this.#log);
     await using scope = this.#container
       .createScope()
       .value(this.#engine.request, request)
-      .value(this.#engine.response, response);
-    const call = this.#call(request, response, scope, input);
+      .value(this.#engine.response, response)
+      .value(RequestLog, log);
+    const headers: CallHeaders = new Map();
+    const call = this.#call(request, response, scope, input, log, headers);
     const started = performance.now();
     // Checked once per request: when trace is off, no message is built.
     const trace = this.#tracer(call);
@@ -74,7 +80,15 @@ export class RequestPipeline<Req, Res> {
     );
     const thrown: { error?: unknown } = {};
     try {
-      await this.#answer(handler, interceptors, call, thrown, input, trace);
+      await this.#answer(
+        handler,
+        interceptors,
+        call,
+        headers,
+        thrown,
+        input,
+        trace,
+      );
     } catch (error) {
       // Not answered: the engine reports the error its own way.
       trace?.(`${describe(error)} not answered; left to the engine`, error);
@@ -93,7 +107,7 @@ export class RequestPipeline<Req, Res> {
       !(thrown.error instanceof HttpError) &&
       status >= 500
     ) {
-      this.#log.error('A request failed:', thrown.error);
+      call.log.error('A request failed:', thrown.error);
     }
     trace?.(
       `responded ${String(status)} in ${(performance.now() - started).toFixed(1)}ms`,
@@ -107,7 +121,7 @@ export class RequestPipeline<Req, Res> {
    * never changes how the request is answered.
    */
   #tracer(call: Call<Req, Res>): Trace {
-    const log = this.#log;
+    const log = call.log;
     if (!safely(() => levelEnabled(log, 'trace'))) return undefined;
     return (message, ...data) => {
       safely(() => {
@@ -124,6 +138,7 @@ export class RequestPipeline<Req, Res> {
     handler: HandlerLike<Req, Res>,
     interceptors: readonly InterceptorLike<Req, Res>[],
     call: Call<Req, Res>,
+    headers: CallHeaders,
     thrown: { error?: unknown },
     input: RouteInput | RouteInfo,
     trace: Trace,
@@ -190,13 +205,42 @@ export class RequestPipeline<Req, Res> {
       if (this.#engine.headersSent(response)) return;
       const status =
         this.#engine.statusCode(response) === 200 ? 204 : undefined;
-      await this.#engine.respond(response, new Reply(status, undefined));
+      await this.#engine.respond(
+        response,
+        this.#withHeaders(new Reply(status, undefined), headers, response),
+      );
       return;
     }
     await this.#engine.respond(
       response,
-      isReply(value) ? value : new Reply(undefined, value),
+      this.#withHeaders(
+        isReply(value) ? value : new Reply(undefined, value),
+        headers,
+        response,
+      ),
     );
+  }
+
+  /**
+   * `reply` with the headers `call.setHeader` set, under the ones it has of
+   * the same name (whatever their case) and the ones the engine's response
+   * already has: `reply` itself when none were set.
+   */
+  #withHeaders(reply: Reply, headers: CallHeaders, response: Res): Reply {
+    if (headers.size === 0) return reply;
+    const own = new Set(
+      Object.keys(reply.headers).map((name) => name.toLowerCase()),
+    );
+    const merged: Record<string, string> = {};
+    for (const [lower, [name, value]] of headers) {
+      if (own.has(lower)) continue;
+      if (this.#engine.hasHeader?.(response, name) === true) continue;
+      merged[name] = value;
+    }
+    return new Reply(reply.status, reply.body, {
+      ...merged,
+      ...reply.headers,
+    });
   }
 
   /**
@@ -260,6 +304,8 @@ export class RequestPipeline<Req, Res> {
     response: Res,
     scope: Scope,
     input: RouteInput,
+    log: RequestLogger,
+    headers: CallHeaders,
   ): Call<Req, Res> {
     const engine = this.#engine;
     let body: Promise<unknown> | undefined;
@@ -271,6 +317,14 @@ export class RequestPipeline<Req, Res> {
       request,
       response,
       scope,
+      log,
+      setHeader: (name: string, value: string) => {
+        checkHeader(name, value);
+        headers.set(name.toLowerCase(), [name, value]);
+      },
+      addLogFields: (fields) => {
+        log.add(fields);
+      },
       get method() {
         return read().method;
       },
@@ -354,6 +408,33 @@ export class RequestPipeline<Req, Res> {
       return error.toReply();
     }
     throw error;
+  }
+}
+
+/** A header name: an HTTP token (RFC 9110). */
+const HEADER_NAME = /^[!#$%&'*+.^_`|~0-9A-Za-z-]+$/;
+/** What a header value can't hold, as Node.js refuses it: controls (tab aside) and characters above U+00FF. */
+const BAD_VALUE = /[^\t\x20-\x7e\x80-\xff]/;
+/** Headers that describe the body's framing: only the engine sets them. */
+const FRAMING = new Set(['content-length', 'transfer-encoding']);
+
+/**
+ * Throw for a header the engine would refuse, so it fails where it was set
+ * (and is answered like any error there) rather than as the response goes
+ * out; and for the framing headers, which `setHeader` would put on every
+ * response whatever its body.
+ */
+export function checkHeader(name: string, value: string): void {
+  if (!HEADER_NAME.test(name)) {
+    throw new TypeError(`Invalid header name: ${JSON.stringify(name)}.`);
+  }
+  if (FRAMING.has(name.toLowerCase())) {
+    throw new TypeError(
+      `call.setHeader can't set ${name}: the engine sets it for each body.`,
+    );
+  }
+  if (typeof value !== 'string' || BAD_VALUE.test(value)) {
+    throw new TypeError(`Invalid value for the header ${name}.`);
   }
 }
 

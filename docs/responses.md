@@ -14,6 +14,46 @@ sends it, keeping any status or headers the handler set on `call.response`. To s
 return `reply(status, body?, headers?)`: `reply(201, user)`, `reply(204)`. A handler that throws an `HttpError` answers
 with that error (see [Handling errors](errors.md)).
 
+## Headers on every response
+
+A header that belongs on every response, whatever answers it, such as a request id or a CORS header, is hard to add
+with `reply`: errors are answered outside the interceptors and the handler, by an exception handler, an `HttpError`'s
+Problem Details or the 404. `call.setHeader(name, value)` sets it for the request instead, from an interceptor or a
+handler, and the app adds it to whatever response it sends:
+
+```ts
+import { Application, HttpError } from '@kiotajs/core';
+import { TestEngine } from '@kiotajs/testing';
+
+const engine = new TestEngine();
+const app = new Application(engine)
+  .intercept((call, next) => {
+    call.setHeader('cache-control', 'no-store');
+    return next.handle(call);
+  })
+  .get('/me', () => ({ name: 'Ada' }))
+  .get('/secret', () => {
+    throw new HttpError(403);
+  });
+try {
+  await app.start();
+  console.log((await engine.get('/me')).headers); // { 'cache-control': 'no-store' }
+  console.log((await engine.get('/secret')).headers['cache-control']); // no-store
+  console.log((await engine.get('/nowhere')).headers['cache-control']); // no-store
+} finally {
+  await app.stop();
+}
+```
+
+Setting a name again replaces its value; names ignore case. A header the response sets itself wins: a `reply`'s
+`headers`, an `HttpError`'s `headers`, Problem Details' `content-type`, or one the handler set on `call.response` (on
+an engine with `hasHeader`, such as Express and `TestEngine`). A name or value the engine couldn't send, such as one
+with a line break or a character beyond Latin-1, throws where it is set, and so do `content-length` and
+`transfer-encoding`, which the engine sets for each body. A `content-type` set this way goes on every response that
+doesn't set its own, JSON ones included, so set it only where that is what you want. The headers aren't sent by a handler that responds itself
+through `call.response`, nor with an error the app leaves to the engine (its `500`); set them on `call.response`
+there.
+
 ## Respond yourself
 
 A handler can respond itself through `call.response`. When it has done so by the time it returns, it can return

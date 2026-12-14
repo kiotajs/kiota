@@ -10,19 +10,20 @@ An engine implements `HttpEngine<Req, Res>`, where `Req` and `Res` are its serve
 The application calls `route` and `fallback` as it starts, before the engine's `start`, and the rest per request or on
 shutdown:
 
-| Member                | What the application uses it for                                                                                                                                       |
-| --------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `request`, `response` | The keys each request's scope holds the request and response under.                                                                                                    |
-| `route(route)`        | Called for each route on `start`. Call `route.handle(req, res)` for each matching request; throw for a path it can't serve.                                            |
-| `fallback(handle)`    | Called once on `start`. Call `handle(req, res)` for each request nothing else answered.                                                                                |
-| `readBody(req)`       | Return the parsed body (or `undefined`), for `call.receive`. Called at most once a request.                                                                            |
-| `readRequest(req)`    | Return a `RequestView` (method, path, params, query, headers), for the call. Called at most once a request.                                                            |
-| `respond(res, reply)` | Send a `Reply` (status, headers, body), unless a response was already sent. Not called when a handler responds itself.                                                 |
-| `headersSent(res)`    | Whether the response has begun. The app won't answer errors after that.                                                                                                |
-| `statusCode(res)`     | The response's status as sent, for `onResponse` hooks.                                                                                                                 |
-| `finished(res)`       | Resolve once the response is complete or its connection closed (at once if already complete).                                                                          |
-| `start(options)`      | Listen on `options.port` and `options.host`; resolve to the address. Report to `options.log` (see below).                                                              |
-| `stop(options)`       | Stop listening, close keep-alive connections as their requests end, and resolve once requests in flight are done; after `options.timeout` ms, close their connections. |
+| Member                 | What the application uses it for                                                                                                                                       |
+| ---------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `request`, `response`  | The keys each request's scope holds the request and response under.                                                                                                    |
+| `route(route)`         | Called for each route on `start`. Call `route.handle(req, res)` for each matching request; throw for a path it can't serve.                                            |
+| `fallback(handle)`     | Called once on `start`. Call `handle(req, res)` for each request nothing else answered.                                                                                |
+| `readBody(req)`        | Return the parsed body (or `undefined`), for `call.receive`. Called at most once a request.                                                                            |
+| `readRequest(req)`     | Return a `RequestView` (method, path, params, query, headers), for the call. Called at most once a request.                                                            |
+| `respond(res, reply)`  | Send a `Reply` (status, headers, body), unless a response was already sent. Not called when a handler responds itself.                                                 |
+| `headersSent(res)`     | Whether the response has begun. The app won't answer errors after that.                                                                                                |
+| `hasHeader(res, name)` | Optional: whether the response already has the header (any case), so `call.setHeader` doesn't replace it.                                                              |
+| `statusCode(res)`      | The response's status as sent, for `onResponse` hooks.                                                                                                                 |
+| `finished(res)`        | Resolve once the response is complete or its connection closed (at once if already complete).                                                                          |
+| `start(options)`       | Listen on `options.port` and `options.host`; resolve to the address. Report to `options.log` (see below).                                                              |
+| `stop(options)`        | Stop listening, close keep-alive connections as their requests end, and resolve once requests in flight are done; after `options.timeout` ms, close their connections. |
 
 `route.handle` and the fallback's `handle` run the whole request on the application's side, scope included, and reject
 when it fails. That can happen after the response was sent, when the request's scope fails to dispose: then report the

@@ -22,7 +22,13 @@ import {
 import { ApplicationError } from './errors.js';
 import { ExceptionHandlers } from './exceptions.js';
 import { HttpError } from './http.js';
-import { Log, consoleLogger, levelEnabled, type Logger } from './log.js';
+import {
+  Log,
+  RequestLog,
+  consoleLogger,
+  levelEnabled,
+  type Logger,
+} from './log.js';
 import { routeKey, shadows } from './paths.js';
 import { RequestPipeline } from './pipeline.js';
 import { ResponseChecker, type ResponseValidation } from './responses.js';
@@ -446,6 +452,7 @@ export class Application<E extends HttpEngine = HttpEngine>
     const scopeValues = [
       this.#engine.request,
       this.#engine.response,
+      RequestLog,
       ...this.#scopeValues,
     ];
     await this.container.validate({

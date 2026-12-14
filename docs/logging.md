@@ -15,6 +15,52 @@ why. Pass `log` to `new Application` to use another: a [`testLogger()`](testing.
 them quiet and check what was logged, or an object wrapping a logging library. Most libraries, such as pino, have a
 `trace` level; in one that doesn't, map it to the closest level below `debug`, or drop it.
 
+## A logger per request
+
+Each request has its own logger, `call.log`: the app's, with the fields added by `call.addLogFields(fields)` on every
+line, such as `{ requestId: 'abc' }` from an interceptor. The app writes its own lines about the request there too, its
+trace lines and the failure of one answered with a `5xx`, so they carry the same fields. Scoped services get the same
+logger from the request's scope under `RequestLog`; a singleton, which outlives requests, can't depend on it, and
+`start` says so.
+
+```ts
+import { Application, RequestLog, type Logger } from '@kiotajs/core';
+import { TestEngine, testLogger } from '@kiotajs/testing';
+
+class Orders {
+  constructor(private readonly log: Logger) {}
+  place(): number {
+    this.log.info('Order placed');
+    return 1;
+  }
+}
+
+const log = testLogger();
+const engine = new TestEngine();
+const app = new Application(engine, { log })
+  .intercept((call, next) => {
+    call.addLogFields({ user: call.headers.get('x-user') });
+    return next.handle(call);
+  })
+  .post('/orders', ({ scope }) => ({ id: scope.get(Orders).place() }));
+app.container.factory(Orders, (r) => new Orders(r.get(RequestLog)), {
+  lifetime: 'scoped',
+});
+try {
+  await app.start();
+  await engine.post('/orders', { headers: { 'x-user': 'ada' } });
+  console.log(log.entries.at(-1)); // { level: 'info', message: 'Order placed', data: [ { user: 'ada' } ] }
+} finally {
+  await app.stop();
+}
+```
+
+The fields go through the logger's `child(fields)` when it has one, as pino's does, so they become the library's own
+fields; otherwise they are passed as the last data of each call, after the message's own, as above. `withLogFields(log,
+fields)` does the same for any logger. Adding a field again replaces it, and lines written before a field was added
+don't have it. Errors the engine reports itself, such as one no handler answered, go to the app's logger, without the
+fields.
+
 ## Tracing
 
 At `trace`, the app also says what it does, in the spirit of Ktor's routing and status-page traces:

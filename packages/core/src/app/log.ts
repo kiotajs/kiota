@@ -31,10 +31,108 @@ export interface Logger {
   error(message: string, ...data: unknown[]): void;
   /** Whether a message at `level` would be written. */
   isLevelEnabled?(level: LogLevel): boolean;
+  /**
+   * A logger that writes like this one, with `fields` on every line, such
+   * as `{ requestId: 'abc' }`: what `call.addLogFields` uses (pino's has
+   * the same name). Without it, `withLogFields` passes the fields as the
+   * last data of each call.
+   */
+  child?(fields: LogFields): Logger;
 }
+
+/** Named values to put on every line of a logger, such as `{ requestId: 'abc' }`. */
+export type LogFields = Readonly<Record<string, unknown>>;
 
 /** The application's logger (`app.log`), in its container, for services to depend on. */
 export const Log = new Token<Logger>('kiota.Log');
+
+/**
+ * The request's logger, `call.log`, in each request's scope, for scoped
+ * services to depend on: the app's logger with the fields added by
+ * `call.addLogFields`, such as a request id, on every line.
+ */
+export const RequestLog = new Token<Logger>('kiota.RequestLog');
+
+/**
+ * `log` with `fields` on every line: `log.child(fields)` when it has
+ * `child`, otherwise a logger passing `fields` as the last data of each
+ * call, after the message's own.
+ */
+export function withLogFields(log: Logger, fields: LogFields): Logger {
+  return log.child !== undefined
+    ? log.child(fields)
+    : appendFields(log, fields);
+}
+
+/**
+ * A logger passing `fields` as the last data of each call to `log`, read
+ * when each line is written: one over a `RequestLogger` keeps writing the
+ * fields added to it later.
+ */
+export function appendFields(log: Logger, fields: LogFields): Logger {
+  const to =
+    (level: LogLevel) =>
+    (message: string, ...data: unknown[]): void => {
+      log[level](message, ...data, fields);
+    };
+  return {
+    trace: to('trace'),
+    debug: to('debug'),
+    info: to('info'),
+    warn: to('warn'),
+    error: to('error'),
+    isLevelEnabled: (level) => levelEnabled(log, level),
+    child: (more) => appendFields(log, { ...fields, ...more }),
+  };
+}
+
+/**
+ * A request's logger: the app's, with the fields added so far. One object
+ * for the whole request, so the one in the request's scope (`RequestLog`)
+ * writes the fields added after it was resolved too.
+ */
+export class RequestLogger implements Logger {
+  readonly #base: Logger;
+  #fields: LogFields = {};
+  #current: Logger;
+
+  constructor(base: Logger) {
+    this.#base = base;
+    this.#current = base;
+  }
+
+  /** Put `fields` on every line from now on, replacing any of the same name. */
+  add(fields: LogFields): void {
+    this.#fields = { ...this.#fields, ...fields };
+    this.#current = withLogFields(this.#base, this.#fields);
+  }
+
+  trace(message: string, ...data: unknown[]): void {
+    this.#current.trace(message, ...data);
+  }
+  debug(message: string, ...data: unknown[]): void {
+    this.#current.debug(message, ...data);
+  }
+  info(message: string, ...data: unknown[]): void {
+    this.#current.info(message, ...data);
+  }
+  warn(message: string, ...data: unknown[]): void {
+    this.#current.warn(message, ...data);
+  }
+  error(message: string, ...data: unknown[]): void {
+    this.#current.error(message, ...data);
+  }
+  isLevelEnabled(level: LogLevel): boolean {
+    return levelEnabled(this.#current, level);
+  }
+  /**
+   * A logger with `fields` too, that keeps writing the fields added to
+   * this one later: it writes through this logger, adding `fields` as data.
+   */
+  child(fields: LogFields): Logger {
+    return appendFields(this, fields);
+  }
+}
 
 /** Options for `consoleLogger`. */
 export interface ConsoleLoggerOptions {

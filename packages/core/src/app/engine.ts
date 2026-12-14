@@ -122,6 +122,13 @@ export interface HttpEngine<Req = unknown, Res = unknown> {
    * can't be answered, so the application rethrows it from `handle`.
    */
   headersSent(response: Res): boolean;
+  /**
+   * Whether the response already has the header `name` (any case), set on
+   * the engine's response object by a handler or the server's own
+   * middleware. The application doesn't replace such a header with one
+   * from `call.setHeader`. Optional: without it, `call.setHeader` wins.
+   */
+  hasHeader?(response: Res, name: string): boolean;
   /** The response's status, as sent (or set so far), for `onResponse` hooks. */
   statusCode(response: Res): number;
   /**
