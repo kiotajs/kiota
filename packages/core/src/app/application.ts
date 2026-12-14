@@ -15,6 +15,8 @@ import {
   type HttpEngine,
   type HttpMethod,
   type ListenOptions,
+  type RequestOf,
+  type ResponseOf,
   type StopOptions,
 } from './engine.js';
 import { ApplicationError } from './errors.js';
@@ -44,7 +46,7 @@ import type {
   ResponseHook,
   RouteInfo,
   RouteOptions,
-  Routes,
+  RoutesOf,
   RouteHandler,
 } from './types.js';
 
@@ -66,28 +68,25 @@ type State = 'configuring' | 'starting' | 'started' | 'stopped';
  *   .install(users);
  * await app.start({ port: 3000 });
  */
-export class Application<
-  Req = unknown,
-  Res = unknown,
-  Engine extends HttpEngine<Req, Res> = HttpEngine<Req, Res>,
->
-  implements ApplicationSetup<Req, Res, Engine>, AsyncDisposable
+export class Application<E extends HttpEngine = HttpEngine>
+  implements ApplicationSetup<E>, AsyncDisposable
 {
   // The setup members are documented on `ApplicationSetup` and `Routes`,
   // which editors show for these members too.
   readonly container: Container;
-  readonly engine: Engine;
+  readonly engine: E;
+  /** `engine`, typed by its request and response objects. */
+  readonly #engine: HttpEngine<RequestOf<E>, ResponseOf<E>>;
   readonly log: Logger;
   readonly prefix = '';
-  readonly #routes: Route<Req, Res>[] = [];
-  readonly #root: RouteGroup<Req, Res>;
-  readonly #onConfigured: LifecycleHook[] = [];
+  readonly #routes: Route<RequestOf<E>, ResponseOf<E>>[] = [];
+  readonly #root: RouteGroup<RequestOf<E>, ResponseOf<E>>;
   readonly #onStart: LifecycleHook[] = [];
   readonly #onStop: LifecycleHook[] = [];
   readonly #onReady: ReadyHook[] = [];
   readonly #onStopping: LifecycleHook[] = [];
-  readonly #onResponse: ResponseHook<Req, Res>[] = [];
-  readonly #exceptions = new ExceptionHandlers<Req, Res>();
+  readonly #onResponse: ResponseHook<RequestOf<E>, ResponseOf<E>>[] = [];
+  readonly #exceptions = new ExceptionHandlers<RequestOf<E>, ResponseOf<E>>();
   readonly #stopTimeout: number | undefined;
   readonly #configSource: ConfigSources;
   readonly #config: ConfigEntry[] = [];
@@ -102,11 +101,13 @@ export class Application<
   #starting: Promise<unknown> | undefined;
   #stopping: Promise<void> | undefined;
 
-  constructor(
-    engine: Engine & HttpEngine<Req, Res>,
-    options: ApplicationOptions = {},
-  ) {
+  constructor(engine: E, options: ApplicationOptions = {}) {
     this.engine = engine;
+    // What `RequestOf` and `ResponseOf` read off any engine.
+    this.#engine = engine as HttpEngine as HttpEngine<
+      RequestOf<E>,
+      ResponseOf<E>
+    >;
     this.container = options.container ?? new Container();
     this.#stopTimeout = options.stopTimeout;
     this.#validateScoped = options.validateScoped === true;
@@ -116,7 +117,7 @@ export class Application<
     this.#configSource = options.config ?? process.env;
     this.log = options.log ?? defaultLogger();
     this.container.value(Log, this.log);
-    this.#root = new RouteGroup<Req, Res>(
+    this.#root = new RouteGroup<RequestOf<E>, ResponseOf<E>>(
       '',
       [],
       {},
@@ -129,38 +130,49 @@ export class Application<
     );
   }
 
-  install(module: Module<Req, Res, Engine>): this {
+  install(module: Module<E>): this {
     this.#assertConfiguring('install a module');
     module(this);
     return this;
   }
 
-  intercept(interceptor: InterceptorLike<Req, Res>): this {
+  intercept(interceptor: InterceptorLike<RequestOf<E>, ResponseOf<E>>): this {
     this.#root.intercept(interceptor);
     return this;
   }
 
   route<
     Path extends string,
-    const O extends RouteOptions<Req, Res> = RouteOptions<Req, Res>,
+    const O extends RouteOptions<RequestOf<E>, ResponseOf<E>> = RouteOptions<
+      RequestOf<E>,
+      ResponseOf<E>
+    >,
     R = unknown,
   >(
     method: HttpMethod,
     path: Path,
-    handler: RouteHandler<Req, Res, '', Path, O, R>,
+    handler: RouteHandler<RequestOf<E>, ResponseOf<E>, '', Path, O, R>,
     options?: O,
   ): this {
-    this.#root.route(method, path, handler as HandlerLike<Req, Res>, options);
+    this.#root.route(
+      method,
+      path,
+      handler as HandlerLike<RequestOf<E>, ResponseOf<E>>,
+      options,
+    );
     return this;
   }
 
   get<
     Path extends string,
-    const O extends RouteOptions<Req, Res> = RouteOptions<Req, Res>,
+    const O extends RouteOptions<RequestOf<E>, ResponseOf<E>> = RouteOptions<
+      RequestOf<E>,
+      ResponseOf<E>
+    >,
     R = unknown,
   >(
     path: Path,
-    handler: RouteHandler<Req, Res, '', Path, O, R>,
+    handler: RouteHandler<RequestOf<E>, ResponseOf<E>, '', Path, O, R>,
     options?: O,
   ): this {
     return this.route('GET', path, handler, options);
@@ -168,11 +180,14 @@ export class Application<
 
   post<
     Path extends string,
-    const O extends RouteOptions<Req, Res> = RouteOptions<Req, Res>,
+    const O extends RouteOptions<RequestOf<E>, ResponseOf<E>> = RouteOptions<
+      RequestOf<E>,
+      ResponseOf<E>
+    >,
     R = unknown,
   >(
     path: Path,
-    handler: RouteHandler<Req, Res, '', Path, O, R>,
+    handler: RouteHandler<RequestOf<E>, ResponseOf<E>, '', Path, O, R>,
     options?: O,
   ): this {
     return this.route('POST', path, handler, options);
@@ -180,11 +195,14 @@ export class Application<
 
   put<
     Path extends string,
-    const O extends RouteOptions<Req, Res> = RouteOptions<Req, Res>,
+    const O extends RouteOptions<RequestOf<E>, ResponseOf<E>> = RouteOptions<
+      RequestOf<E>,
+      ResponseOf<E>
+    >,
     R = unknown,
   >(
     path: Path,
-    handler: RouteHandler<Req, Res, '', Path, O, R>,
+    handler: RouteHandler<RequestOf<E>, ResponseOf<E>, '', Path, O, R>,
     options?: O,
   ): this {
     return this.route('PUT', path, handler, options);
@@ -192,11 +210,14 @@ export class Application<
 
   patch<
     Path extends string,
-    const O extends RouteOptions<Req, Res> = RouteOptions<Req, Res>,
+    const O extends RouteOptions<RequestOf<E>, ResponseOf<E>> = RouteOptions<
+      RequestOf<E>,
+      ResponseOf<E>
+    >,
     R = unknown,
   >(
     path: Path,
-    handler: RouteHandler<Req, Res, '', Path, O, R>,
+    handler: RouteHandler<RequestOf<E>, ResponseOf<E>, '', Path, O, R>,
     options?: O,
   ): this {
     return this.route('PATCH', path, handler, options);
@@ -204,11 +225,14 @@ export class Application<
 
   delete<
     Path extends string,
-    const O extends RouteOptions<Req, Res> = RouteOptions<Req, Res>,
+    const O extends RouteOptions<RequestOf<E>, ResponseOf<E>> = RouteOptions<
+      RequestOf<E>,
+      ResponseOf<E>
+    >,
     R = unknown,
   >(
     path: Path,
-    handler: RouteHandler<Req, Res, '', Path, O, R>,
+    handler: RouteHandler<RequestOf<E>, ResponseOf<E>, '', Path, O, R>,
     options?: O,
   ): this {
     return this.route('DELETE', path, handler, options);
@@ -216,12 +240,16 @@ export class Application<
 
   group<Path extends string>(
     prefix: Path,
-    define: (group: Routes<Req, Res, JoinPath<'', NoInfer<Path>>>) => void,
+    define: (
+      group: RoutesOf<RequestOf<E>, ResponseOf<E>, JoinPath<'', NoInfer<Path>>>,
+    ) => void,
   ): this;
   group<Path extends string>(
     prefix: Path,
     options: GroupOptions,
-    define: (group: Routes<Req, Res, JoinPath<'', NoInfer<Path>>>) => void,
+    define: (
+      group: RoutesOf<RequestOf<E>, ResponseOf<E>, JoinPath<'', NoInfer<Path>>>,
+    ) => void,
   ): this;
   group(
     prefix: string,
@@ -229,7 +257,9 @@ export class Application<
     optionsOrDefine: GroupOptions | ((group: never) => void),
     define?: (group: never) => void,
   ): this {
-    type Define = (group: Routes<Req, Res, string>) => void;
+    type Define = (
+      group: RoutesOf<RequestOf<E>, ResponseOf<E>, string>,
+    ) => void;
     this.#root.group(
       prefix,
       optionsOrDefine as GroupOptions | Define,
@@ -279,12 +309,6 @@ export class Application<
     return this;
   }
 
-  onConfigured(hook: LifecycleHook): this {
-    this.#assertConfiguring('add a configured hook');
-    this.#onConfigured.push(hook);
-    return this;
-  }
-
   onStart(hook: LifecycleHook): this {
     this.#assertConfiguring('add a start hook');
     this.#onStart.push(hook);
@@ -309,20 +333,20 @@ export class Application<
     return this;
   }
 
-  onResponse(hook: ResponseHook<Req, Res>): this {
+  onResponse(hook: ResponseHook<RequestOf<E>, ResponseOf<E>>): this {
     this.#assertConfiguring('add a response hook');
     this.#onResponse.push(hook);
     return this;
   }
 
-  exception<E>(
-    type: AbstractConstructor<E>,
-    handler: ExceptionHandler<E, Req, Res>,
+  exception<Err>(
+    type: AbstractConstructor<Err>,
+    handler: ExceptionHandler<Err, RequestOf<E>, ResponseOf<E>>,
   ): this;
   exception(type: AbstractConstructor<unknown>, status: number): this;
-  exception<E>(
-    type: AbstractConstructor<E>,
-    handler: ExceptionHandler<E, Req, Res> | number,
+  exception<Err>(
+    type: AbstractConstructor<Err>,
+    handler: ExceptionHandler<Err, RequestOf<E>, ResponseOf<E>> | number,
   ): this {
     this.#assertConfiguring('add an exception handler');
     this.#exceptions.add(
@@ -336,9 +360,8 @@ export class Application<
    * Read the configuration, validate the container (with the engine's
    * request and response keys and the declared keys as scope values, and
    * the scoped services too with `validateScoped`), check that every handler
-   * and interceptor key is registered, run the configured hooks, hand the
-   * routes to the engine, run the start hooks, start listening, log the
-   * address and run the ready
+   * and interceptor key is registered, hand the routes to the engine, run
+   * the start hooks, start listening, log the address and run the ready
    * hooks. If any step fails, the app is stopped (its container disposed)
    * and the error is rethrown. An app starts once.
    */
@@ -362,8 +385,8 @@ export class Application<
     );
     for (const [key, value] of config) this.container.value(key, value);
     const scopeValues = [
-      this.engine.request,
-      this.engine.response,
+      this.#engine.request,
+      this.#engine.response,
       ...this.#scopeValues,
     ];
     await this.container.validate({
@@ -377,11 +400,8 @@ export class Application<
       this.container,
       scopeValues,
     );
-    // Before the routes, so the engine can set up middleware that must come
-    // first from the configuration just read.
-    for (const hook of this.#onConfigured) await hook();
     const pipeline = new RequestPipeline(
-      this.engine,
+      this.#engine,
       this.container,
       this.#exceptions,
       this.#onResponse,
@@ -390,7 +410,7 @@ export class Application<
     );
     for (const route of this.#routes) {
       const interceptors = route.interceptors.flat();
-      this.engine.route({
+      this.#engine.route({
         method: route.method,
         path: route.path,
         handle: (request, response) =>
@@ -404,14 +424,14 @@ export class Application<
       });
     }
     // Unmatched requests go through the app's own interceptors to a 404.
-    this.engine.fallback((request, response) =>
+    this.#engine.fallback((request, response) =>
       pipeline.handle(notFound, appInterceptors, request, response),
     );
     // Start hooks run once the engine has accepted every route, so a path it
     // refuses fails `start` before they have any effect; nothing listens yet.
     this.#hooksStarted = true;
     for (const hook of this.#onStart) await hook();
-    const address = await this.engine.start({ ...options, log: this.log });
+    const address = await this.#engine.start({ ...options, log: this.log });
     this.#state = 'started';
     this.log.info(`Listening on ${addressUrl(address)}`);
     for (const hook of this.#onReady) await hook(address);
@@ -462,7 +482,7 @@ export class Application<
         try {
           // Async, so a synchronous throw also arrives after `#stopping` is set.
           await (async () => {
-            await this.engine.stop(timeout === undefined ? {} : { timeout });
+            await this.#engine.stop(timeout === undefined ? {} : { timeout });
           })();
         } catch (error) {
           // Requests may still be running: keep the container, and let a
@@ -505,7 +525,7 @@ export class Application<
    * the order they were added, and paths compare as Express matches them:
    * ignoring case, one trailing slash and the names of parameters.
    */
-  #addRoute(route: Route<Req, Res>): void {
+  #addRoute(route: Route<RequestOf<E>, ResponseOf<E>>): void {
     const key = routeKey(route);
     if (this.#routes.some((other) => routeKey(other) === key)) {
       throw new ApplicationError(

@@ -45,9 +45,9 @@ describe('Application log', () => {
     expect(lines).toEqual(['info: Listening on http://[::]:3000']);
   });
 
-  it('defaults to a quiet logger under NODE_ENV=test', () => {
+  it('defaults to console, under NODE_ENV=test too', () => {
     const app = new Application(new FakeEngine());
-    expect(app.log).not.toBe(console);
+    expect(app.log).toBe(console);
   });
 
   it('refuses a container that already holds a Log', () => {

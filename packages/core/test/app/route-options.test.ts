@@ -9,9 +9,9 @@ import {
   type RequestHandler,
   type RouteResponses,
   type Routes,
-  type RoutesAt,
+  type RoutesOf,
 } from '../../src/index.js';
-import type { TestRequest, TestResponse } from '@kiotajs/testing';
+import type { TestEngine, TestRequest, TestResponse } from '@kiotajs/testing';
 import { FakeEngine } from './fake-engine.js';
 
 const Item = z.object({ name: z.string(), quantity: z.number() });
@@ -336,7 +336,7 @@ describe('app.routes()', () => {
 });
 
 describe('Group prefixes in route helpers', () => {
-  type ShopRoutes = Routes<TestRequest, TestResponse, '/shops/:shopId'>;
+  type ShopRoutes = Routes<'/shops/:shopId', TestEngine>;
 
   it('types a helper with its full prefix', async () => {
     function shopOrders(shops: ShopRoutes): void {
@@ -380,15 +380,15 @@ describe('Group prefixes in route helpers', () => {
     expect((await engine.send('GET', '/api/v1/ping')).body).toBe('pong');
   });
 
-  it('has RoutesAt, with the prefix first', async () => {
-    expectTypeOf<RoutesAt<'/admin'>>().toEqualTypeOf<
-      Routes<unknown, unknown, '/admin'>
+  it('types a helper for any engine with the prefix alone', async () => {
+    expectTypeOf<Routes<'/admin'>>().toEqualTypeOf<
+      RoutesOf<unknown, unknown, '/admin'>
     >();
-    expectTypeOf<
-      RoutesAt<'/shops/:shopId', TestRequest, TestResponse>
-    >().toEqualTypeOf<ShopRoutes>();
+    expectTypeOf<ShopRoutes>().toEqualTypeOf<
+      RoutesOf<TestRequest, TestResponse, '/shops/:shopId'>
+    >();
 
-    function settings(routes: RoutesAt<`${string}/:shopId`>): void {
+    function settings(routes: Routes<`${string}/:shopId`>): void {
       routes.get('/settings', ({ params }) => params.shopId);
     }
     const engine = new FakeEngine();
@@ -405,9 +405,7 @@ describe('Group prefixes in route helpers', () => {
   });
 
   it('types a reusable helper with a prefix pattern', async () => {
-    function settings(
-      routes: Routes<TestRequest, TestResponse, `${string}/:shopId`>,
-    ): void {
+    function settings(routes: Routes<`${string}/:shopId`, TestEngine>): void {
       routes.get('/settings', ({ params }) => {
         expectTypeOf(params.shopId).toEqualTypeOf<string>();
         return params.shopId;
@@ -431,7 +429,7 @@ describe('Group prefixes in route helpers', () => {
       shops.get('/', () => 'shop');
     };
     const nested = (
-      shops: Routes<TestRequest, TestResponse, '/admin/shops/:shopId'>,
+      shops: Routes<'/admin/shops/:shopId', TestEngine>,
     ): void => {
       shops.get('/info', () => 'admin shop');
     };

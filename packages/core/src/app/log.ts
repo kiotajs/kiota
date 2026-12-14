@@ -16,17 +16,11 @@ export interface Logger {
 /** The application's logger (`app.log`), in its container, for services to depend on. */
 export const Log = new Token<Logger>('kiota.Log');
 
-const silent: Logger = {
-  debug: () => undefined,
-  info: () => undefined,
-  warn: () => undefined,
-  error: () => undefined,
-};
-
 /**
- * `console`, or nothing when `NODE_ENV` is `test`, so test runs stay quiet.
- * Read when the application is created.
+ * The logger an application uses when given none: `console`, under tests
+ * too, so a request that fails with a `500` says why. Pass `testLogger()`
+ * (@kiotajs/testing) to record instead.
  */
 export function defaultLogger(): Logger {
-  return process.env.NODE_ENV === 'test' ? silent : console;
+  return console;
 }

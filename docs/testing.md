@@ -124,7 +124,7 @@ Express middleware, real HTTP.
 
 ## Checking the log
 
-The app's logger is quiet when `NODE_ENV` is `test`, so a request that fails with a `500` says nothing. Pass a
+The app logs to `console` by default, in tests too. Pass a
 `testLogger()` as the app's `log` to keep what it logs: `log.lines()` returns each message as `level: message` (or only
 those of one level, `log.lines('error')`), and `log.entries` holds the data passed with each, such as the error a
 request failed with. `log.clear()` forgets them. With `{ print: 'warn' }` it also writes warnings and errors to the

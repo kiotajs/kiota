@@ -9,7 +9,7 @@ import {
   type Call,
   type JsonOf,
   type RequestHandler,
-  type RoutesAt,
+  type Routes,
 } from '../../src/index.js';
 import { FakeEngine } from './fake-engine.js';
 
@@ -117,7 +117,7 @@ describe('Typed handler returns', () => {
   });
 
   it('checks handler objects and routes added from another file', () => {
-    function orders(routes: RoutesAt<'/admin'>): void {
+    function orders(routes: Routes<'/admin'>): void {
       routes
         .get('/orders/:id', () => row, { responses: { 200: Order } })
         // @ts-expect-error: the body is a string

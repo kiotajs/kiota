@@ -7,10 +7,12 @@ import {
   reply,
   responded,
   service,
+  type HttpEngine,
   type Logger,
   type Module,
   type RequestHandler,
   type Routes,
+  type RoutesOf,
   Token,
 } from '@kiotajs/core';
 import {
@@ -48,7 +50,7 @@ function recordErrors(errors: unknown[]): Logger {
   };
 }
 
-async function serve(app: Application<express.Request, express.Response>) {
+async function serve(app: Application<ExpressEngine>) {
   const { port } = await app.start({ host: '127.0.0.1' });
   return (path: string, init?: RequestInit) =>
     fetch(`http://127.0.0.1:${String(port)}${path}`, init);
@@ -913,7 +915,10 @@ describe('Handlers that respond later', () => {
 describe('ExpressRoutes', () => {
   it('types a route helper with Express types and a prefix', async () => {
     expectTypeOf<ExpressRoutes<'/admin'>>().toEqualTypeOf<
-      Routes<express.Request, express.Response, '/admin'>
+      Routes<'/admin', ExpressEngine>
+    >();
+    expectTypeOf<ExpressRoutes<'/admin'>>().toEqualTypeOf<
+      RoutesOf<express.Request, express.Response, '/admin'>
     >();
     function shops(routes: ExpressRoutes<'/admin/shops/:shopId'>): void {
       routes.get('/', ({ params, request }) => {
@@ -955,9 +960,37 @@ describe('ExpressModule', () => {
     expect((await client.get('/generic')).status).toBe(200);
   });
 
+  it('runs middleware a start hook adds before every route', async () => {
+    const engine = new ExpressEngine({ app: express() });
+    const app = new Application(engine)
+      .get('/', () => 'ok')
+      .onStart(() => {
+        engine.app.use((_request, response, next) => {
+          response.set('x-started', 'yes');
+          next();
+        });
+      });
+    await using client = await testClient(app);
+    const response = await client.get('/');
+    expect(await response.text()).toBe('ok');
+    expect(response.headers.get('x-started')).toBe('yes');
+  });
+
+  it('keeps the routing settings of the app it is given', async () => {
+    const given = express();
+    given.enable('case sensitive routing');
+    const app = new Application(new ExpressEngine({ app: given })).get(
+      '/Users',
+      () => 'ok',
+    );
+    await using client = await testClient(app);
+    expect((await client.get('/Users')).status).toBe(200);
+    expect((await client.get('/users')).status).toBe(404);
+  });
+
   it("can't be installed on an app typed for another engine", () => {
     const module: ExpressModule = () => undefined;
-    const app = new Application<express.Request, express.Response>(
+    const app = new Application<HttpEngine<express.Request, express.Response>>(
       new ExpressEngine(),
     );
     // @ts-expect-error: the app only knows it has an HttpEngine.

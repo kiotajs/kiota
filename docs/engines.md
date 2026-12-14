@@ -77,6 +77,7 @@ throws a `ConformanceError` that names what differed.
 | ------------------------------------------- | ------------------------------------------------------------------------------------------------------ |
 | `HttpEngine<Req, Res>`                      | What an engine implements: the table above.                                                            |
 | `EngineRoute<Req, Res>`                     | `{ method, path, handle(req, res) }`, a route as the engine receives it.                               |
+| `RequestOf<E>`, `ResponseOf<E>`             | The request and response objects of engine `E`, such as Express's for an `ExpressEngine`.              |
 | `RequestView`                               | `{ method, path, params, query, headers }`, what `readRequest` returns.                                |
 | `HttpMethod`                                | `'GET' \| 'POST' \| 'PUT' \| 'PATCH' \| 'DELETE' \| 'HEAD' \| 'OPTIONS'`                               |
 | `Reply`                                     | `{ status, body, headers }`: a response, as `respond` receives it. `reply(...)` makes one.             |

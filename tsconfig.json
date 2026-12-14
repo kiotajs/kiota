@@ -5,7 +5,5 @@
     "customConditions": ["@kiotajs/source"],
     "rootDir": "."
   },
-  "include": ["packages/*/src", "packages/*/test", "test", "*.config.ts"],
-  // Compiled on its own: it turns on a program-wide type setting.
-  "exclude": ["packages/core/test/strict-returns"]
+  "include": ["packages/*/src", "packages/*/test", "test", "*.config.ts"]
 }

@@ -189,9 +189,9 @@ same Express response.
 ### Origins from configuration
 
 The allowed origins usually differ per environment, so they belong in [configuration](configuration.md). The
-configuration is only read as the app starts, while the middleware must be added before the routes, so add it in an
-`onConfigured` hook: it runs once the configuration is read and the container validated, before the routes go to the
-engine. An `ExpressModule` can do it, keeping the setting and its middleware together: its `app.engine` is the
+configuration is only read as the app starts, so add the middleware in an `onStart` hook: it runs once the
+configuration is read, and `ExpressEngine` mounts the routes only as it starts listening, after the start hooks, so the
+middleware still runs before them. An `ExpressModule` can do it, keeping the setting and its middleware together: its `app.engine` is the
 `ExpressEngine`, so it reaches the Express app as `app.engine.app`.
 
 ```ts
@@ -209,7 +209,7 @@ const CorsSettings = new ConfigKey(
 );
 
 const corsFromConfig: ExpressModule = (app) => {
-  app.config(CorsSettings).onConfigured(() => {
+  app.config(CorsSettings).onStart(() => {
     const { CORS_ORIGINS } = app.container.get(CorsSettings);
     app.engine.app.use(cors({ origin: CORS_ORIGINS }));
   });

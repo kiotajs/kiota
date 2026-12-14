@@ -12,7 +12,13 @@ import type {
   ConfigSchema,
   ConfigSources,
 } from './config.js';
-import type { EngineAddress, HttpEngine, HttpMethod } from './engine.js';
+import type {
+  EngineAddress,
+  HttpEngine,
+  HttpMethod,
+  RequestOf,
+  ResponseOf,
+} from './engine.js';
 import type { CheckReturn } from './returns.js';
 import type { Logger } from './log.js';
 import type { Params, PathParams } from './params.js';
@@ -360,9 +366,24 @@ export interface RouteInfo extends RouteDoc, RouteInput {
 /**
  * Adds routes and interceptors: the application itself, or one of its
  * groups. `Prefix` is the group's path prefix, whose parameters its routes'
- * handlers see too.
+ * handlers see too. `E` is the engine, whose request and response objects
+ * the handlers get as `call.request` and `call.response`; leave it out for
+ * routes that work on any engine.
+ *
+ * Type a function that adds a group's routes from a file of its own with
+ * the group's prefix, `Routes<'/admin'>`, or with a pattern, such as
+ * ``Routes<`${string}/:shopId`>``, to fit any prefix that ends that way.
  */
-export interface Routes<
+export type Routes<
+  Prefix extends string = '',
+  E extends HttpEngine = HttpEngine,
+> = RoutesOf<RequestOf<E>, ResponseOf<E>, Prefix>;
+
+/**
+ * `Routes`, typed by the engine's request and response objects instead of
+ * the engine: what the application and its groups implement.
+ */
+export interface RoutesOf<
   Req = unknown,
   Res = unknown,
   Prefix extends string = '',
@@ -450,14 +471,16 @@ export interface Routes<
    * Add routes under a path prefix, such as `/api`, with interceptors of
    * their own: `define` receives the group. Groups nest. A helper that
    * adds a group's routes from another file can be typed with the prefix,
-   * `Routes<Req, Res, '/shops/:shopId'>`, so its handlers see the
-   * prefix's parameters; or with a pattern, such as
-   * `` Routes<Req, Res, `${string}/:shopId`> ``, to fit any prefix that
-   * ends that way.
+   * `Routes<'/shops/:shopId'>`, so its handlers see the prefix's
+   * parameters; or with a pattern, such as
+   * `` Routes<`${string}/:shopId`> ``, to fit any prefix that ends that
+   * way.
    */
   group<Path extends string>(
     prefix: Path,
-    define: (group: Routes<Req, Res, JoinPath<Prefix, NoInfer<Path>>>) => void,
+    define: (
+      group: RoutesOf<Req, Res, JoinPath<Prefix, NoInfer<Path>>>,
+    ) => void,
   ): this;
   /**
    * Add routes under a path prefix, passing `options` (tags, responses...)
@@ -466,23 +489,11 @@ export interface Routes<
   group<Path extends string>(
     prefix: Path,
     options: GroupOptions,
-    define: (group: Routes<Req, Res, JoinPath<Prefix, NoInfer<Path>>>) => void,
+    define: (
+      group: RoutesOf<Req, Res, JoinPath<Prefix, NoInfer<Path>>>,
+    ) => void,
   ): this;
 }
-
-/**
- * `Routes` under a prefix, with the prefix first: the type of a function
- * that adds a group's routes from a file of its own, such as
- * `RoutesAt<'/admin'>` or ``RoutesAt<`${string}/:shopId`>``. `Req` and
- * `Res` default to `unknown`, for helpers that only read the request
- * through `Call`; `ExpressRoutes` (@kiotajs/express) fills them in for
- * Express.
- */
-export type RoutesAt<
-  Prefix extends string,
-  Req = unknown,
-  Res = unknown,
-> = Routes<Req, Res, Prefix>;
 
 /**
  * `Path` under the prefix `Prefix`, joined as routes are: `/shops/:id`
@@ -559,10 +570,8 @@ export type ExceptionHandler<E = unknown, Req = unknown, Res = unknown> = (
  * nothing to start or stop it.
  */
 export interface ApplicationSetup<
-  Req = unknown,
-  Res = unknown,
-  Engine extends HttpEngine<Req, Res> = HttpEngine<Req, Res>,
-> extends Routes<Req, Res> {
+  E extends HttpEngine = HttpEngine,
+> extends Routes<'', E> {
   /**
    * The routes added so far, in order, with their full paths, input
    * schemas and documentation (merged with their groups'), for tools that
@@ -577,11 +586,11 @@ export interface ApplicationSetup<
    * `ExpressModule`, the `ExpressEngine`, so a module can add Express
    * middleware to `app.engine.app`.
    */
-  readonly engine: Engine;
+  readonly engine: E;
   /** Where the app reports; services get it from the container as `Log`. */
   readonly log: Logger;
   /** Run a module now, to add its services, routes and interceptors. */
-  install(module: Module<Req, Res, Engine>): this;
+  install(module: Module<E>): this;
   /**
    * Register configuration under `key`, read from the app's config source
    * (`ApplicationOptions.config`, by default `process.env`) and checked
@@ -612,17 +621,12 @@ export interface ApplicationSetup<
    */
   declareScopeValue(key: Key): this;
   /**
-   * Run `hook` as the app starts, once the configuration is read and the
-   * container validated, before the routes go to the engine: set up the
-   * engine from configuration, such as Express middleware whose options
-   * (CORS origins, say) come from `app.config`, which must run before the
-   * routes. Hooks run in the order they were added and may be async; if
-   * one fails, the app doesn't start.
-   */
-  onConfigured(hook: LifecycleHook): this;
-  /**
-   * Run `hook` as the app starts: after the container is validated, before
-   * the engine listens, so no request arrives before it is done. Hooks run
+   * Run `hook` as the app starts: once the configuration is read, the
+   * container validated and the routes handed to the engine, before the
+   * engine listens, so no request arrives before it is done. Set up the
+   * engine from configuration here, such as Express middleware whose
+   * options (CORS origins, say) come from `app.config`: `ExpressEngine`
+   * mounts the routes as it starts listening, after these hooks. Hooks run
    * in the order they were added; if one fails, the app doesn't start.
    */
   onStart(hook: LifecycleHook): this;
@@ -655,7 +659,7 @@ export interface ApplicationSetup<
    * request's scope is disposed, in the order added; an error it throws
    * goes to the engine.
    */
-  onResponse(hook: ResponseHook<Req, Res>): this;
+  onResponse(hook: ResponseHook<RequestOf<E>, ResponseOf<E>>): this;
   /**
    * Answer errors of class `type` (and its subclasses) with `handler`. The
    * most specific class registered wins. An `HttpError` goes only to a
@@ -665,9 +669,9 @@ export interface ApplicationSetup<
    * keep their Problem Details, and a plain value it returns is sent with
    * the error's status.
    */
-  exception<E>(
-    type: AbstractConstructor<E>,
-    handler: ExceptionHandler<E, Req, Res>,
+  exception<Err>(
+    type: AbstractConstructor<Err>,
+    handler: ExceptionHandler<Err, RequestOf<E>, ResponseOf<E>>,
   ): this;
   /**
    * Answer errors of class `type` (and its subclasses) with `status`, an
@@ -685,15 +689,13 @@ export interface ApplicationSetup<
  * interceptors of one feature. A plugin with settings is a function that
  * takes them and returns a module.
  *
- * Write a `Module` (with `unknown` request and response) to use it on any
- * engine, or one for an engine's types, such as `ExpressModule`, to use them
- * and the engine itself (`app.engine`).
+ * Write a `Module` to use it on any engine, or one for an engine, such as
+ * `Module<ExpressEngine>` (`ExpressModule`), to use its request and
+ * response types and the engine itself (`app.engine`).
  */
-export type Module<
-  Req = unknown,
-  Res = unknown,
-  Engine extends HttpEngine<Req, Res> = HttpEngine<Req, Res>,
-> = (app: ApplicationSetup<Req, Res, Engine>) => void;
+export type Module<E extends HttpEngine = HttpEngine> = (
+  app: ApplicationSetup<E>,
+) => void;
 
 /** Options for `new Application(engine, options)`. */
 export interface ApplicationOptions {
@@ -715,8 +717,8 @@ export interface ApplicationOptions {
   /**
    * Where the app and its engine report: the address they listen on, and
    * errors no one else can answer. It is `app.log`, and the container holds
-   * it under the `Log` key. Defaults to `console`, quiet when `NODE_ENV` is
-   * `test`.
+   * it under the `Log` key. Defaults to `console`, in tests too; pass
+   * `testLogger()` (@kiotajs/testing) to record what a test logs.
    */
   readonly log?: Logger;
   /**

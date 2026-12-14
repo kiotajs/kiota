@@ -9,9 +9,9 @@ answer: for Express, one no error
 handler answered (the client got a `500`) and one after the response was complete, such as a scoped service failing to
 dispose. The container holds the logger under the `Log` key, so services can depend on it.
 
-It defaults to `console`, quiet when `NODE_ENV` is `test`, as under Vitest, as Express itself is (a test checks what was
-logged with [`testLogger()`](testing.md#checking-the-log)). Pass `log` to
-`new Application` to use another: `console` itself to see everything in tests, or an object wrapping a logging library.
+It defaults to `console`, in tests too, so a request that fails with a `500` says why. Pass `log` to `new Application`
+to use another: a [`testLogger()`](testing.md#checking-the-log) in tests, to keep them quiet and check what was logged,
+or an object wrapping a logging library.
 
 ```ts
 import { Application, Log, type Logger } from '@kiotajs/core';
