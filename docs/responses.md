@@ -138,7 +138,8 @@ returned, too.
   catch-all such as `exception(Error, 500)`. A body the check can't handle (one `JSON.stringify` throws on, such as a
   `BigInt`) fails the request too. Use it in tests, since the `500` tells the client about your schemas.
 - `'warn'` logs the mismatch to [`app.log`](logging.md) and sends the body as it is. It never fails a request: a body
-  the check can't handle is logged too. Use it in production, to drop unlisted fields without failing requests:
+  the check can't handle is logged too. Use it in production, to drop unlisted fields without failing requests; each checked response then
+  costs a JSON round trip and a schema parse, so measure it on hot routes:
   `checks: { responses: process.env.NODE_ENV === 'test' ? 'throw' : 'warn' }`.
 - `'off'`, the default, checks nothing.
 

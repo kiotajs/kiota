@@ -30,7 +30,10 @@ describe('Modules installed in a group', () => {
           .intercept(
             async (call, next) => `api ${String(await next.handle(call))}`,
           )
-          .install((setup) => prefixes.push(setup.prefix))
+          .install((setup) => {
+            expectTypeOf(setup.prefix).toEqualTypeOf<string>();
+            prefixes.push(setup.prefix);
+          })
           .install(greetings);
       })
       .get('/outside', () => 'outside');

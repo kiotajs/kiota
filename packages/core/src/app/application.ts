@@ -78,7 +78,7 @@ export class Application<E extends HttpEngine = HttpEngine>
   /** `engine`, typed by its request and response objects. */
   readonly #engine: HttpEngine<RequestOf<E>, ResponseOf<E>>;
   readonly log: Logger;
-  readonly prefix = '';
+  readonly prefix: string = '';
   readonly #routes: Route<RequestOf<E>, ResponseOf<E>>[] = [];
   readonly #root: RouteGroup<RequestOf<E>, ResponseOf<E>>;
   readonly #onStart: LifecycleHook[] = [];
@@ -180,7 +180,7 @@ export class Application<E extends HttpEngine = HttpEngine>
       onStop: app('onStop'),
       onResponse: app('onResponse'),
       exception: app('exception'),
-    };
+    } satisfies Record<keyof ApplicationSetup<E>, unknown>;
     return setup as unknown as ApplicationSetup<E>;
   }
 
