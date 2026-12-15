@@ -1,5 +1,6 @@
 import type { NextFunction, Request, RequestHandler, Response } from 'express';
 import {
+  HttpError,
   responded,
   type Call,
   type InterceptorFunction,
@@ -15,7 +16,12 @@ import {
  * - `next()` goes on to the next interceptor and the handler;
  * - `next(error)`, a throw or a rejected promise is an error of the route,
  *   answered by the app's exception handlers, or as Problem Details for an
- *   `HttpError`, like any other;
+ *   `HttpError`, like any other. An Express-style client error, one with a
+ *   `4xx` `status` or `statusCode` (such as `express.json()`'s for a
+ *   malformed body), becomes an `HttpError` with that status, its message
+ *   as `detail` only when marked `expose`, its string `headers` and the
+ *   error as `cause`: so a catch-all `.exception(Error, 500)` doesn't turn
+ *   it into a `500`;
  * - answering without calling `next` (such as a rate limiter's `429`)
  *   answers the request: the handler doesn't run, and nothing more is sent.
  *
@@ -72,7 +78,7 @@ function run(
         } else if (error !== undefined && error !== null) {
           // Passed on as given, as Express passes it to its error handlers.
           // eslint-disable-next-line @typescript-eslint/prefer-promise-reject-errors
-          reject(error);
+          reject(clientError(error) ?? error);
         } else {
           run(handlers, index + 1, call, next).then(resolve, reject);
         }
@@ -99,5 +105,47 @@ function isPromise(value: unknown): value is PromiseLike<unknown> {
     typeof value === 'object' &&
     value !== null &&
     typeof (value as { then?: unknown }).then === 'function'
+  );
+}
+
+/**
+ * `error` as an `HttpError` when it is an Express-style client error (a
+ * `4xx` `status` or `statusCode`), as `ExpressEngine` answers those;
+ * otherwise `undefined`.
+ */
+function clientError(error: unknown): HttpError | undefined {
+  if (
+    error instanceof HttpError ||
+    typeof error !== 'object' ||
+    error === null
+  ) {
+    return undefined;
+  }
+  const { status, statusCode, expose, message, headers } = error as {
+    status?: unknown;
+    statusCode?: unknown;
+    expose?: unknown;
+    message?: unknown;
+    headers?: unknown;
+  };
+  const given = typeof status === 'number' ? status : statusCode;
+  if (
+    typeof given !== 'number' ||
+    !Number.isInteger(given) ||
+    given < 400 ||
+    given > 499
+  ) {
+    return undefined;
+  }
+  const strings: Record<string, string> = {};
+  if (typeof headers === 'object' && headers !== null) {
+    for (const [name, value] of Object.entries(headers)) {
+      if (typeof value === 'string') strings[name] = value;
+    }
+  }
+  return new HttpError(
+    given,
+    expose === true && typeof message === 'string' ? message : undefined,
+    { cause: error, headers: strings },
   );
 }

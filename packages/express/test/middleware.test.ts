@@ -1,4 +1,4 @@
-import type { RequestHandler } from 'express';
+import express, { type RequestHandler } from 'express';
 import { describe, expect, expectTypeOf, it } from 'vitest';
 import {
   Application,
@@ -126,6 +126,24 @@ describe('middleware', () => {
       detail: 'Too many requests',
     });
     expect((await client.get('/mapped')).status).toBe(503);
+  });
+
+  it('answers an Express client error with its status, past a catch-all handler', async () => {
+    await using client = await testClient(
+      new Application(new ExpressEngine({ app: express() }))
+        .post('/notes', ({ request }) => request.body as unknown, {
+          intercept: [middleware(express.json())],
+        })
+        .exception(Error, 500),
+    );
+    const response = await client.post('/notes', {
+      body: '{ not json',
+      headers: { 'content-type': 'application/json' },
+    });
+    expect(response.status).toBe(400);
+    expect(await response.json()).toMatchObject({ status: 400 });
+    const ok = await client.post('/notes', { json: { a: 1 } });
+    expect(await ok.json()).toEqual({ a: 1 });
   });
 
   it('treats a throw or a rejected promise as next(error)', async () => {

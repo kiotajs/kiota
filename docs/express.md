@@ -58,7 +58,9 @@ interceptor's place with the route's `req` and `res`:
 
 - `next()` goes on to the next interceptor and the handler.
 - `next(error)`, a throw or a rejected promise is an error of the route: the app's [exception handlers](errors.md) answer
-  it, and an `HttpError` is sent as Problem Details, as anywhere else.
+  it, and an `HttpError` is sent as Problem Details, as anywhere else. An Express-style client error, one with a `4xx` `status` or
+  `statusCode` such as `express.json()`'s for a malformed body, becomes an `HttpError` with that status (its message as
+  `detail` only when marked `expose`), so a catch-all `.exception(Error, 500)` doesn't turn it into a `500`.
 - Answering without calling `next`, such as a rate limiter's `429`, answers the request: the handler doesn't run, and
   `onResponse` sees the status sent.
 
