@@ -358,9 +358,15 @@ export class Application<E extends HttpEngine = HttpEngine>
         section: key.section,
       });
     }
-    if (this.#config.some((entry) => entry.key === key)) {
+    const existing = this.#config.find((entry) => entry.key === key);
+    if (existing !== undefined) {
+      // Modules that share a setting can each ask for it: the same key,
+      // schema and section a second time is the same configuration.
+      if (existing.schema === schema && existing.section === options.section) {
+        return this;
+      }
       throw new ApplicationError(
-        `Configuration for ${describeKey(key)} is already registered.`,
+        `Configuration for ${describeKey(key)} is already registered, with another schema or section.`,
       );
     }
     this.#config.push({ key, schema, section: options.section });

@@ -58,6 +58,7 @@ export type {
   ParamName,
   ParseQuery,
   Receive,
+  SecurityRequirement,
   RequestHandler,
   ResponseDoc,
   ResponseHook,

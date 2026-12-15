@@ -93,3 +93,73 @@ try {
 
 [Application structure](application-structure.md) shows a complete module, with its handlers and test, laid out in
 files.
+
+## Contributions from several modules
+
+When several modules each add to one list, such as subscribers to events, plugins for a registry or checks for a
+health endpoint, register each entry with `{ multi: true }` under one key, and read them all with `getAll`, in the order
+the modules were installed. The module that uses the list needs no setup of its own for it, and the container holds
+the list, so there is nothing to keep beside the app.
+
+```ts
+import { Application, Token, type ApplicationSetup } from '@kiotajs/core';
+import { TestEngine } from '@kiotajs/testing';
+
+interface Subscriber {
+  readonly event: string;
+  handle(data: unknown): Promise<void>;
+}
+const Subscribers = new Token<Subscriber>('Subscribers');
+
+class EventBus {
+  constructor(private readonly subscribers: readonly Subscriber[]) {}
+  async publish(event: string, data: unknown): Promise<void> {
+    for (const subscriber of this.subscribers) {
+      if (subscriber.event === event) await subscriber.handle(data);
+    }
+  }
+}
+
+const sent: string[] = [];
+const app = new Application(new TestEngine())
+  .install((app: ApplicationSetup) => {
+    app.container.factory(EventBus, (r) => new EventBus(r.getAll(Subscribers)));
+  })
+  .install((app) => {
+    app.container.value(
+      Subscribers,
+      {
+        event: 'order.placed',
+        handle: async () => {
+          sent.push('email');
+        },
+      },
+      { multi: true },
+    );
+  })
+  .install((app) => {
+    app.container.value(
+      Subscribers,
+      {
+        event: 'order.placed',
+        handle: async () => {
+          sent.push('sms');
+        },
+      },
+      { multi: true },
+    );
+  });
+try {
+  await app.start();
+  await app.container.get(EventBus).publish('order.placed', { id: 'o1' });
+  console.log(sent); // ['email', 'sms']
+} finally {
+  await app.stop();
+}
+```
+
+An entry can be a `factory` too, so it gets its own dependencies. See [Registering services](di/registration.md) for
+the other options.
+
+A module function's parameter is `ApplicationSetup` (or `ApplicationSetup<ExpressEngine>`), for helpers that take the
+app a module was given.

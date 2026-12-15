@@ -81,9 +81,13 @@ For each route, unless it is `hidden`:
   defaults to the status text, such as `Not Found`. An error status (`4xx`, `5xx`) without a schema is documented as
   Problem Details (`application/problem+json`), as `HttpError` sends it. A route that declares input also gets the
   `400` its schemas answer with, which lists each problem under `errors`, unless it documents a `400` itself.
+- **Security**, from `security`, a route's or its group's: `[{ bearerAuth: [] }]`, each entry a set of schemes that
+  together let a request in. `[]` marks a public route under a document or group that requires something, such as a
+  login route. Declare the schemes in `document.components.securitySchemes`. It documents only: an interceptor does the
+  checking.
 - **Everything else** in its options: `summary`, `description`, `tags`, `operationId` and `deprecated`. Entries of
   `extensions` whose names start with `x-` are copied onto the operation, and an `openapi` entry is merged into it as
-  it is, for what kiota has no option for, such as `security`.
+  it is, for what kiota has no option for, such as `callbacks`.
 
 Schemas are converted with [Standard JSON Schema](https://standardschema.dev) (`schema['~standard'].jsonSchema`), which
 Zod 4 implements: input schemas as what they accept, response schemas as what they produce. A schema with an id (Zod's

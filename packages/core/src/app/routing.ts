@@ -81,9 +81,17 @@ function assertInput(options: RouteInput): void {
 /** Throw unless the documentation in `options` has the shapes it should. */
 function assertDoc(options: RouteDoc, of: string): void {
   // Unknown: plain JavaScript can pass anything.
-  const { tags, responses, extensions }: Record<string, unknown> = {
+  const { tags, security, responses, extensions }: Record<string, unknown> = {
     ...options,
   };
+  if (
+    security !== undefined &&
+    !(Array.isArray(security) && security.every(isRequirement))
+  ) {
+    throw new ApplicationError(
+      `${of} security must be an array of objects whose values are arrays of strings, such as [{ bearerAuth: [] }].`,
+    );
+  }
   if (
     tags !== undefined &&
     !(
@@ -103,6 +111,20 @@ function assertDoc(options: RouteDoc, of: string): void {
   }
 }
 
+/** A security requirement: an object of arrays of strings. */
+function isRequirement(value: unknown): boolean {
+  return (
+    typeof value === 'object' &&
+    value !== null &&
+    !Array.isArray(value) &&
+    Object.values(value).every(
+      (scopes: unknown) =>
+        Array.isArray(scopes) &&
+        scopes.every((scope: unknown) => typeof scope === 'string'),
+    )
+  );
+}
+
 /** `group`'s documentation passed on to its routes, then `own` on top. */
 function mergeDoc(group: GroupOptions, own: RouteDoc): RouteDoc {
   const tags = [...new Set([...(group.tags ?? []), ...(own.tags ?? [])])];
@@ -111,6 +133,21 @@ function mergeDoc(group: GroupOptions, own: RouteDoc): RouteDoc {
     ...(tags.length > 0 ? { tags: Object.freeze(tags) } : {}),
     ...pick({ ...group, ...defined(own) }, ['deprecated', 'hidden']),
   };
+  const security = own.security ?? group.security;
+  if (security !== undefined) {
+    doc.security = Object.freeze(
+      security.map((requirement) =>
+        Object.freeze(
+          Object.fromEntries(
+            Object.entries(requirement).map(([name, scopes]) => [
+              name,
+              Object.freeze([...scopes]),
+            ]),
+          ),
+        ),
+      ),
+    );
+  }
   if (group.responses !== undefined || own.responses !== undefined) {
     doc.responses = Object.freeze({ ...group.responses, ...own.responses });
   }

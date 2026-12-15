@@ -312,6 +312,16 @@ class OperationBuilder {
     }
     operation.responses = this.#responses();
     if (route.deprecated === true) operation.deprecated = true;
+    if (route.security !== undefined) {
+      operation.security = route.security.map((requirement) =>
+        Object.fromEntries(
+          Object.entries(requirement).map(([name, scopes]) => [
+            name,
+            [...scopes],
+          ]),
+        ),
+      );
+    }
     for (const [key, value] of Object.entries(route.extensions ?? {})) {
       if (key.startsWith('x-')) operation[key] = value;
     }
