@@ -1,5 +1,16 @@
 # @kiotajs/openapi
 
+## 0.8.0
+
+### Minor Changes
+
+- [#43](https://github.com/kiotajs/kiota/pull/43) [`2d434b4`](https://github.com/kiotajs/kiota/commit/2d434b47105eb518b9ce5cce29e607730b5b2b69) Thanks [@augusito](https://github.com/augusito)! - `app.config(key)` with a key already registered with the same schema and section now does nothing, so modules that share settings can each register them; another schema or section still throws. Routes and groups take a `security` option (OpenAPI security requirements, such as `[{ bearerAuth: [] }]`, or `[]` for a public route; a route's replaces its group's), which `@kiotajs/openapi` documents on each operation; `SecurityRequirement` is its type. The docs show typing an `inject` interceptor kept in a variable, and multi registrations for lists that several modules add to.
+
+### Patch Changes
+
+- Updated dependencies [[`63325b5`](https://github.com/kiotajs/kiota/commit/63325b51bb7bc8b9a7ce03b4563fcaed7982d292), [`e801f5a`](https://github.com/kiotajs/kiota/commit/e801f5aa6d7165fe569d14e688c2e60e5e0e0e56), [`343c4a3`](https://github.com/kiotajs/kiota/commit/343c4a3a1c7e70a4cb01d82007023dc9b9b0641e), [`97abaa6`](https://github.com/kiotajs/kiota/commit/97abaa6f54e2c6164b66cba35bfb99f0b5281aec), [`2d434b4`](https://github.com/kiotajs/kiota/commit/2d434b47105eb518b9ce5cce29e607730b5b2b69)]:
+  - @kiotajs/core@0.8.0
+
 ## 0.7.0
 
 ### Minor Changes
