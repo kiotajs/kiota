@@ -1,4 +1,9 @@
-export { ExpressEngine, ExpressRequest, ExpressResponse } from './engine.js';
+export {
+  ExpressEngine,
+  ExpressRequest,
+  ExpressResponse,
+  keepRawBody,
+} from './engine.js';
 export type {
   ExpressEngineOptions,
   ExpressModule,

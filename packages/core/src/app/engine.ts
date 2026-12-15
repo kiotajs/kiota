@@ -145,6 +145,15 @@ export interface HttpEngine<Req = unknown, Res = unknown> {
    */
   readBody(request: Req): unknown;
   /**
+   * The request body's bytes exactly as they arrived, such as for checking
+   * a webhook's signature, an empty array when it has none, or `undefined`
+   * when the engine didn't keep them. Optional: without it, `call.rawBody`
+   * rejects.
+   */
+  readRawBody?(
+    request: Req,
+  ): Uint8Array | undefined | Promise<Uint8Array | undefined>;
+  /**
    * The request's method, path, path parameters, query and headers, in
    * web-standard types, for the call's fields of the same names. Called at
    * most once a request, the first time one of them is read.

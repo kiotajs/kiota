@@ -197,6 +197,23 @@ export class ExpressEngine implements HttpEngine<Request, Response> {
   }
 
   /**
+   * The bytes a body parser kept with `keepRawBody` (the default app's JSON
+   * parser does), or the body itself when it is a `Buffer` (as from
+   * `express.raw()`); an empty `Buffer` for a request with no body.
+   */
+  readRawBody(request: Request): Buffer | undefined {
+    const kept = rawBodies.get(request);
+    if (kept !== undefined) return kept;
+    const body: unknown = request.body;
+    if (Buffer.isBuffer(body)) return body;
+    const length = request.headers['content-length'];
+    const hasBody =
+      request.headers['transfer-encoding'] !== undefined ||
+      (length !== undefined && length !== '0');
+    return hasBody ? undefined : Buffer.alloc(0);
+  }
+
+  /**
    * The request in web-standard types. A wildcard parameter, which Express
    * gives as an array of segments, is joined with `/`.
    */
@@ -417,9 +434,30 @@ function asBuffer(body: unknown): Buffer | undefined {
   return undefined;
 }
 
-/** The app an engine serves when given none: JSON bodies, no `X-Powered-By`. */
+const rawBodies = new WeakMap<IncomingMessage, Buffer>();
+
+/**
+ * A body parser's `verify` option that keeps the body's bytes for
+ * `call.rawBody`, such as to check a webhook's signature:
+ * `express.json({ verify: keepRawBody })`. It works with `express.json`,
+ * `express.urlencoded` and `express.text`. The default app's JSON parser
+ * has it already; add it to the parsers of an app you pass. The bytes are
+ * kept as long as the request is.
+ */
+export function keepRawBody(
+  request: IncomingMessage,
+  _response: ServerResponse,
+  bytes: Buffer,
+): void {
+  rawBodies.set(request, bytes);
+}
+
+/**
+ * The app an engine serves when given none: JSON bodies (their bytes kept
+ * for `call.rawBody`), no `X-Powered-By`.
+ */
 function defaultApp(): Express {
   const app = express();
   app.disable('x-powered-by');
-  return app.use(express.json());
+  return app.use(express.json({ verify: keepRawBody }));
 }

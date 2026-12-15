@@ -16,9 +16,9 @@ or an error handler.
 
 ## Options
 
-| Option | Type      | Default                                                 | Description                                  |
-| ------ | --------- | ------------------------------------------------------- | -------------------------------------------- |
-| `app`  | `Express` | `express().use(express.json())`, without `X-Powered-By` | The Express app to serve the application on. |
+| Option | Type      | Default                                                                        | Description                                  |
+| ------ | --------- | ------------------------------------------------------------------------------ | -------------------------------------------- |
+| `app`  | `Express` | `express().use(express.json({ verify: keepRawBody }))`, without `X-Powered-By` | The Express app to serve the application on. |
 
 `ExpressRequest` and `ExpressResponse` are the tokens for the current request and response, `ExpressModule` is
 `Module<ExpressEngine>`, a module whose `app.engine` is the `ExpressEngine` (so
@@ -37,6 +37,42 @@ headers the handler set.
 Express gives as an array of segments, joined with `/`. `call.query` is parsed from the URL, not from Express's
 `req.query`, so the `query parser` setting doesn't change it. `call.headers` holds `req.headers`, with a repeated header
 joined by `, ` as `Headers` does.
+
+## Raw request bodies
+
+`call.rawBody()` gives the body's bytes, typed `Uint8Array` and a `Buffer` at run time. The default app keeps them for the JSON bodies it parses, and a
+request with no body gives an empty `Buffer`. With an app you pass, add `keepRawBody` as the `verify` option of its body
+parsers (`express.json`, `express.urlencoded`, `express.text`), or use `express.raw()` on the paths that need the bytes,
+whose `Buffer` body `rawBody` returns as is. Otherwise `rawBody` rejects, as it does for a body no parser read.
+
+```ts
+import express from 'express';
+import { Application } from '@kiotajs/core';
+import { ExpressEngine, keepRawBody } from '@kiotajs/express';
+import { testClient } from '@kiotajs/testing';
+
+const engine = new ExpressEngine({
+  app: express()
+    .use(express.json({ verify: keepRawBody }))
+    .use(express.urlencoded({ verify: keepRawBody })),
+});
+const app = new Application(engine).post('/hooks', async ({ rawBody }) =>
+  new TextDecoder().decode(await rawBody()),
+);
+
+const client = await testClient(app);
+try {
+  const response = await client.post('/hooks', {
+    body: 'event=paid',
+    headers: { 'content-type': 'application/x-www-form-urlencoded' },
+  });
+  console.log(await response.text()); // event=paid
+} finally {
+  await client.close();
+}
+```
+
+The bytes are kept as long as the request is, next to the parsed body.
 
 ## HEAD and OPTIONS
 

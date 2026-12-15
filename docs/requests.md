@@ -153,6 +153,13 @@ try {
 }
 ```
 
+### The raw bytes
+
+`call.rawBody()` resolves to the body's bytes exactly as they arrived (a `Uint8Array`, empty when there is no body),
+whether or not `receive` read the body too. A webhook's signature covers those bytes, and not the parsed value, which
+can differ in spacing or key order. It rejects with an `ApplicationError` when the engine didn't keep them: see
+[Raw request bodies](express.md#raw-request-bodies) for Express, and the [webhook recipe](recipes.md#webhooks).
+
 ## Declare the input in the route options
 
 A route can declare its input instead of passing schemas in the handler: `body`, `query` and `params` in its options.
