@@ -80,6 +80,18 @@ export interface Call<
    */
   rawBody(this: void): Promise<Uint8Array>;
   /**
+   * Aborts when the client goes away before the response is complete, such
+   * as a closed browser tab or a client timeout, or when `stop` ends the
+   * request: pass it to slow work, such as `fetch(url, { signal })` or a
+   * database query that takes one, so the work stops with the request. Its
+   * `reason` is a `DOMException` named `AbortError`. An error that is that
+   * reason, as `fetch` and `signal.throwIfAborted()` reject with, ends the
+   * request quietly: nobody is there to answer, so it isn't logged as a
+   * failure or left to the engine. It never aborts on an engine that
+   * can't tell (see `HttpEngine.signal`).
+   */
+  readonly signal: AbortSignal;
+  /**
    * The path parameter `name`, such as `id` in `/users/:id`, as a string.
    * With `schema` (the kinds `receive` takes, such as `z.coerce.number()`),
    * it resolves to the checked value instead. A missing parameter, or one

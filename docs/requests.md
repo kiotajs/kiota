@@ -214,6 +214,46 @@ TypeScript reads the schemas before it types the handler, except when the option
 parameters aren't typed: then it types the handler first, without them. Give such an interceptor typed parameters
 (`(call: Call, next: RequestHandler) => ...`), or define it apart.
 
+## When the client goes away
+
+`call.signal` is an `AbortSignal` that aborts when the client goes away before the response is complete: it closed the
+connection (a closed tab, a client timeout), or `stop` closed it after its `timeout`. Pass it to slow work that takes a
+signal, such as `fetch` or a database driver, so the work stops with the request instead of running on for nobody:
+
+```ts
+import { Application } from '@kiotajs/core';
+import { TestEngine } from '@kiotajs/testing';
+
+const engine = new TestEngine();
+const app = new Application(engine).get('/report', async ({ signal }) => {
+  // Stands in for slow work that takes a signal, such as
+  // fetch(url, { signal }): it rejects with signal.reason on abort.
+  await new Promise((resolve, reject) => {
+    // A signal aborted already fires no 'abort' event: check it first.
+    signal.throwIfAborted();
+    const timer = setTimeout(resolve, 60_000);
+    signal.addEventListener('abort', () => {
+      clearTimeout(timer);
+      reject(signal.reason as Error);
+    });
+  });
+  return 'report';
+});
+
+await app.start();
+const client = new AbortController();
+const pending = engine.get('/report', { signal: client.signal });
+client.abort(); // the client leaves: the handler's work stops
+console.log((await pending).sent); // false: there was nobody to answer
+await app.stop();
+```
+
+When the error that ends the request is the signal's `reason` (what `fetch` and `signal.throwIfAborted()` reject with),
+the app ends the request quietly: there is nobody to answer, so it isn't logged as a failure or left to the engine, and
+`onResponse` hooks get it as `error` with no `status`. Any other error is handled as usual. The signal never aborts once
+the response is complete, nor on an engine that can't tell (`HttpEngine.signal` is optional; Express and `TestEngine`
+have it). In unit tests, `testCall({ signal })` takes the signal to use.
+
 ## Details
 
 - The call asks the engine about the request (`readRequest`) the first time `method`, `path`, `params`, `query`,

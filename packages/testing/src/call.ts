@@ -89,6 +89,11 @@ export interface TestCallOptions<
    */
   readonly rawBody?: Uint8Array | string;
   /**
+   * `call.signal`: abort it to test how the code under test handles a
+   * client that goes away. Defaults to a signal that never aborts.
+   */
+  readonly signal?: AbortSignal;
+  /**
    * The input schemas of the route under test, as in its options, so that
    * `receive()` and `parseQuery()` with no argument check `body` and
    * `query` against them, as a request would. `params` is not checked:
@@ -190,6 +195,7 @@ export function testCall<
     response: options.response ?? ({} as Res),
     scope,
     log,
+    signal: options.signal ?? new AbortController().signal,
     addLogFields: (more) => {
       fields = { ...fields, ...more };
       current = withLogFields(base, fields);
