@@ -1,0 +1,71 @@
+import express from 'express';
+import { describe, expect, it } from 'vitest';
+import { Application } from '@kiotajs/core';
+import { testClient } from '@kiotajs/testing';
+import { ExpressEngine, keepRawBody } from '../src/index.js';
+
+const echo = (engine: ExpressEngine) =>
+  new Application(engine).post('/hooks', async ({ receive, rawBody }) => {
+    const bytes = await rawBody();
+    return {
+      parsed: await receive((body) => body),
+      raw: new TextDecoder().decode(bytes),
+      buffer: Buffer.isBuffer(bytes),
+    };
+  });
+
+describe('call.rawBody on Express', () => {
+  it('keeps the exact bytes of a JSON body in the default app', async () => {
+    await using client = await testClient(echo(new ExpressEngine()));
+    const sent = '{ "id" : 1,\n "ok": true }';
+    const response = await client.post('/hooks', {
+      body: sent,
+      headers: { 'content-type': 'application/json' },
+    });
+    expect(await response.json()).toEqual({
+      parsed: { id: 1, ok: true },
+      raw: sent,
+      buffer: true,
+    });
+  });
+
+  it('gives an empty Buffer for a request with no body', async () => {
+    await using client = await testClient(echo(new ExpressEngine()));
+    expect(await (await client.post('/hooks')).json()).toMatchObject({
+      raw: '',
+      buffer: true,
+    });
+  });
+
+  it('gives the body express.raw() parsed', async () => {
+    const app = express();
+    app.use('/hooks', express.raw({ type: () => true }));
+    await using client = await testClient(echo(new ExpressEngine({ app })));
+    const response = await client.post('/hooks', {
+      body: 'a=1&b=2',
+      headers: { 'content-type': 'application/x-www-form-urlencoded' },
+    });
+    expect(await response.json()).toMatchObject({ raw: 'a=1&b=2' });
+  });
+
+  it('keeps bytes for the parsers of a passed app with keepRawBody', async () => {
+    const app = express().use(express.urlencoded({ verify: keepRawBody }));
+    await using client = await testClient(echo(new ExpressEngine({ app })));
+    const response = await client.post('/hooks', {
+      body: 'a=1&b=2',
+      headers: { 'content-type': 'application/x-www-form-urlencoded' },
+    });
+    expect(await response.json()).toEqual({
+      parsed: { a: '1', b: '2' },
+      raw: 'a=1&b=2',
+      buffer: true,
+    });
+  });
+
+  it('fails the request when a passed app kept no bytes', async () => {
+    const app = express().use(express.json());
+    await using client = await testClient(echo(new ExpressEngine({ app })));
+    const response = await client.post('/hooks', { json: { id: 1 } });
+    expect(response.status).toBe(500);
+  });
+});

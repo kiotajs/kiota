@@ -9,6 +9,7 @@ import type {
   RequestView,
 } from '@kiotajs/core';
 import { Token } from '@kiotajs/core';
+import { rawBytes } from './bytes.js';
 
 /** A request as the test engine hands it to the application. */
 export interface TestRequest {
@@ -23,6 +24,8 @@ export interface TestRequest {
   readonly headers: Headers;
   /** The body, as an engine would have parsed it (a JSON value). */
   readonly body: unknown;
+  /** The body's bytes, for `call.rawBody`; see `TestEngineRequestOptions.rawBody`. */
+  readonly rawBody?: Uint8Array;
 }
 
 /**
@@ -44,6 +47,12 @@ export interface TestResponse {
 export interface TestEngineRequestOptions {
   /** The body, as a parsed value (what `call.receive` checks). */
   readonly body?: unknown;
+  /**
+   * The body's bytes, for `call.rawBody`: bytes, or a string sent as UTF-8.
+   * Defaults to `body` as sent: a string or bytes as they are, any other
+   * value as JSON text, none when there is no body.
+   */
+  readonly rawBody?: Uint8Array | string;
   /** The request headers: `{ 'x-user': 'ada' }` or a `Headers`. */
   readonly headers?: ConstructorParameters<typeof Headers>[0];
 }
@@ -136,6 +145,10 @@ export class TestEngine implements HttpEngine<TestRequest, TestResponse> {
 
   readBody(request: TestRequest): unknown {
     return request.body;
+  }
+
+  readRawBody(request: TestRequest): Uint8Array {
+    return request.rawBody ?? rawBytes(undefined, request.body);
   }
 
   readRequest(request: TestRequest): RequestView {
@@ -265,6 +278,7 @@ export class TestEngine implements HttpEngine<TestRequest, TestResponse> {
       query: new URLSearchParams(mark === -1 ? '' : url.slice(mark + 1)),
       headers: new Headers(options.headers),
       body: options.body,
+      rawBody: rawBytes(options.rawBody, options.body),
     };
     for (const route of this.#routes) {
       if (route.method !== method) continue;

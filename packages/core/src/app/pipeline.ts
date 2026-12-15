@@ -311,6 +311,7 @@ export class RequestPipeline<Req, Res> {
     let body: Promise<unknown> | undefined;
     let checkedBody: Promise<unknown> | undefined;
     let checkedQuery: Promise<unknown> | undefined;
+    let raw: Promise<Uint8Array> | undefined;
     let view: RequestView | undefined;
     const read = (): RequestView => (view ??= engine.readRequest(request));
     return {
@@ -347,6 +348,7 @@ export class RequestPipeline<Req, Res> {
         checkedBody ??= body.then((value) => validateBody(value, declared));
         return checkedBody;
       }) as Call<Req, Res>['receive'],
+      rawBody: () => (raw ??= readRawBody(engine, request)),
       param: ((name: string, schema?: Schema<unknown>) =>
         readParam(read(), name, schema)) as Call<Req, Res>['param'],
       parseQuery: (async (schema?: Schema<unknown>) => {
@@ -514,4 +516,20 @@ function safely<T>(work: () => T): T | undefined {
   } catch {
     return undefined;
   }
+}
+
+/** `call.rawBody`: the engine's bytes, or an `ApplicationError` when it kept none. */
+async function readRawBody<Req, Res>(
+  engine: HttpEngine<Req, Res>,
+  request: Req,
+): Promise<Uint8Array> {
+  const bytes = await engine.readRawBody?.(request);
+  if (bytes === undefined) {
+    throw new ApplicationError(
+      engine.readRawBody === undefined
+        ? 'call.rawBody: this engine gives no raw request bodies.'
+        : "call.rawBody: the engine didn't keep this request's body bytes (see its docs on raw bodies).",
+    );
+  }
+  return bytes;
 }

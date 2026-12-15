@@ -15,6 +15,7 @@ import {
   type RouteInput,
   type Schema,
 } from '@kiotajs/core';
+import { rawBytes } from './bytes.js';
 
 /** The schema `input` declares under `name`, as the app finds it for `method()`. */
 function declared(
@@ -82,6 +83,12 @@ export interface TestCallOptions<
   /** The body `call.receive` validates, as the engine would have parsed it. */
   readonly body?: unknown;
   /**
+   * The bytes `call.rawBody` returns: bytes, or a string as UTF-8. Defaults
+   * to `body` as a client would send it: a string or bytes as they are, any
+   * other value as JSON text, none when there is no body.
+   */
+  readonly rawBody?: Uint8Array | string;
+  /**
    * The input schemas of the route under test, as in its options, so that
    * `receive()` and `parseQuery()` with no argument check `body` and
    * `query` against them, as a request would. `params` is not checked:
@@ -148,6 +155,7 @@ export function testCall<
   // What `param` and `parseQuery` read, as from a request.
   const request = view as RequestView;
   const base = options.log ?? consoleLogger();
+  let raw: Promise<Uint8Array> | undefined;
   let fields: LogFields = {};
   let current = base;
   // One object, so one taken before `addLogFields` writes the fields too.
@@ -198,6 +206,9 @@ export function testCall<
         options.body,
         schema ?? declared(options.input, 'body', 'receive'),
       )) as TestCall<Req, Res, P, I>['receive'],
+    // One read per call, as a request's: the same bytes every time.
+    rawBody: () =>
+      (raw ??= Promise.resolve(rawBytes(options.rawBody, options.body))),
     param: ((name: string, schema?: Schema<unknown>) =>
       readParam(request, name, schema)) as TestCall<Req, Res, P, I>['param'],
     parseQuery: (async (schema?: Schema<unknown>) =>
