@@ -23,6 +23,11 @@ import type {
 /** The headers `call.setHeader` set, by lower-case name: the name as given and the value. */
 type CallHeaders = Map<string, readonly [string, string]>;
 
+/** What the pipeline needs to know of a call it made: its signal, once read. */
+interface CallState {
+  signal?: AbortSignal;
+}
+
 /** Writes a trace line about one request, when tracing is on. */
 type Trace = ((message: string, ...data: unknown[]) => void) | undefined;
 
@@ -69,7 +74,16 @@ export class RequestPipeline<Req, Res> {
       .value(this.#engine.response, response)
       .value(RequestLog, log);
     const headers: CallHeaders = new Map();
-    const call = this.#call(request, response, scope, input, log, headers);
+    const state: CallState = {};
+    const call = this.#call(
+      request,
+      response,
+      scope,
+      input,
+      log,
+      headers,
+      state,
+    );
     const started = performance.now();
     // Checked once per request: when trace is off, no message is built.
     const trace = this.#tracer(call);
@@ -90,6 +104,12 @@ export class RequestPipeline<Req, Res> {
         trace,
       );
     } catch (error) {
+      if (cancelled(error, state)) {
+        // The client is gone: nobody to answer, nothing for the engine to report.
+        trace?.('the client went away; the request ended unanswered', error);
+        await this.#notify(call, { status: undefined, error }, started);
+        return;
+      }
       // Not answered: the engine reports the error its own way.
       trace?.(`${describe(error)} not answered; left to the engine`, error);
       await this.#notify(call, { status: undefined, error }, started, error);
@@ -101,10 +121,12 @@ export class RequestPipeline<Req, Res> {
     const status = this.#engine.statusCode(response);
     // An error answered with a server error status, such as by
     // `exception(Error, 500)`, is still a fault to look into. One thrown as
-    // an `HttpError` was meant as the answer.
+    // an `HttpError` was meant as the answer, and one that is `call.signal`'s
+    // reason was the client leaving.
     if (
       'error' in thrown &&
       !(thrown.error instanceof HttpError) &&
+      !cancelled(thrown.error, state) &&
       status >= 500
     ) {
       call.log.error('A request failed:', thrown.error);
@@ -306,6 +328,7 @@ export class RequestPipeline<Req, Res> {
     input: RouteInput,
     log: RequestLogger,
     headers: CallHeaders,
+    state: CallState,
   ): Call<Req, Res> {
     const engine = this.#engine;
     let body: Promise<unknown> | undefined;
@@ -340,6 +363,10 @@ export class RequestPipeline<Req, Res> {
       },
       get headers() {
         return read().headers;
+      },
+      get signal() {
+        return (state.signal ??=
+          engine.signal?.(request, response) ?? new AbortController().signal);
       },
       receive: (async (schema?: Schema<unknown>) => {
         body ??= Promise.resolve(engine.readBody(request));
@@ -507,6 +534,15 @@ function describe(error: unknown): string {
   const name =
     error.name !== 'Error' ? error.name : error.constructor.name || error.name;
   return error instanceof HttpError ? `${name} ${String(error.status)}` : name;
+}
+
+/**
+ * Whether `error` is the reason `call.signal` aborted with, as `fetch` and
+ * `throwIfAborted()` reject: the request was cut short by the client.
+ */
+function cancelled(error: unknown, state: CallState): boolean {
+  const signal = state.signal;
+  return signal !== undefined && signal.aborted && error === signal.reason;
 }
 
 /** Run `work` and return what it returns, or `undefined` if it throws. */

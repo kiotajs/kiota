@@ -17,6 +17,7 @@ shutdown:
 | `fallback(handle)`     | Called once on `start`. Call `handle(req, res)` for each request nothing else answered.                                                                                |
 | `readBody(req)`        | Return the parsed body (or `undefined`), for `call.receive`. Called at most once a request.                                                                            |
 | `readRawBody(req)`     | Optional: the body's bytes as they arrived (empty for none), or `undefined` when not kept, for `call.rawBody`.                                                         |
+| `signal(req, res)`     | Optional: an `AbortSignal` that aborts (reason: an `AbortError`) when the connection closes before the response is complete, for `call.signal`.                        |
 | `readRequest(req)`     | Return a `RequestView` (method, path, params, query, headers), for the call. Called at most once a request.                                                            |
 | `respond(res, reply)`  | Send a `Reply` (status, headers, body), unless a response was already sent. Not called when a handler responds itself.                                                 |
 | `headersSent(res)`     | Whether the response has begun. The app won't answer errors after that.                                                                                                |

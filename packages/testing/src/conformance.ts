@@ -19,6 +19,11 @@ export interface ConformanceRequest {
   readonly headers?: Readonly<Record<string, string>>;
   /** Sent as a JSON body. */
   readonly json?: unknown;
+  /**
+   * Aborting it acts as a client that goes away: close the connection (as
+   * `fetch` does), and reject or resolve as you like.
+   */
+  readonly signal?: AbortSignal;
 }
 
 /** A response as a conformance check reads it. */
@@ -56,7 +61,7 @@ export interface EngineCheck {
  * The behaviours every `HttpEngine` must have, as checks to run with your
  * test runner: routing and fallback, the request in web-standard types,
  * bodies, replies, the response's state for hooks (`headersSent`,
- * `statusCode`, `finished`), errors the app leaves to the engine, and
+ * `statusCode`, `finished`), `call.signal`, errors the app leaves to the engine, and
  * stopping (waiting for requests, `timeout`). Each check starts an
  * application on a fresh engine and stops it.
  *
@@ -326,6 +331,63 @@ export function engineChecks<Req, Res>(
       ),
     ),
 
+    check(
+      'aborts call.signal when the client goes away, not after a response',
+      async () => {
+        const engine = harness.create();
+        // Optional: an engine without it has a call.signal that never aborts.
+        if (engine.signal === undefined) return;
+        let entered: () => void = () => undefined;
+        const inHandler = new Promise<void>((resolve) => {
+          entered = resolve;
+        });
+        let completed: AbortSignal | undefined;
+        let left: AbortSignal | undefined;
+        const app = new Application(engine, { config: {} })
+          .get('/quick', ({ signal }) => {
+            completed = signal;
+            return 'done';
+          })
+          .get('/hang', ({ signal }) => {
+            left = signal;
+            entered();
+            return new Promise((resolve) => {
+              signal.addEventListener('abort', () => {
+                resolve('aborted');
+              });
+            });
+          });
+        const address = await app.start({ host: '127.0.0.1', port: 0 });
+        try {
+          const quick = await send(engine, address, {
+            method: 'GET',
+            path: '/quick',
+          });
+          equal(quick.status, 200, 'GET /quick status');
+          await delay(20);
+          equal(completed?.aborted, false, 'signal after a complete response');
+          const client = new AbortController();
+          const pending = send(engine, address, {
+            method: 'GET',
+            path: '/hang',
+            signal: client.signal,
+          }).catch(() => undefined);
+          await inHandler;
+          client.abort();
+          await eventually(() => left?.aborted === true);
+          equal(left?.aborted, true, 'signal once the client went away');
+          equal(
+            (left?.reason as { name?: unknown } | undefined)?.name,
+            'AbortError',
+            "the signal's reason",
+          );
+          await pending;
+        } finally {
+          await app.stop({ timeout: 1000 });
+        }
+      },
+    ),
+
     check('waits for requests in flight when stopping', async () => {
       const engine = harness.create();
       let release: () => void = () => undefined;
@@ -411,6 +473,7 @@ async function defaultSend<Req, Res>(
     const response = await engine.call(request.method, request.path, {
       headers,
       body: request.json,
+      ...(request.signal === undefined ? {} : { signal: request.signal }),
     });
     return {
       status: response.status,
@@ -427,6 +490,7 @@ async function defaultSend<Req, Res>(
     method: request.method,
     headers,
     body: body ?? null,
+    signal: request.signal ?? null,
   });
   const text = await response.text();
   const type = response.headers.get('content-type') ?? '';

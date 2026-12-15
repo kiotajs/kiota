@@ -214,6 +214,21 @@ export class ExpressEngine implements HttpEngine<Request, Response> {
   }
 
   /**
+   * Aborts on the response's `close` when it wasn't complete: the client
+   * closed the connection, or `stop` did, before the whole response went
+   * out. Never aborts for a complete response.
+   */
+  signal(_request: Request, response: Response): AbortSignal {
+    if (response.writableFinished) return new AbortController().signal;
+    if (response.closed) return AbortSignal.abort(clientGone());
+    const controller = new AbortController();
+    response.once('close', () => {
+      if (!response.writableFinished) controller.abort(clientGone());
+    });
+    return controller.signal;
+  }
+
+  /**
    * The request in web-standard types. A wildcard parameter, which Express
    * gives as an array of segments, is joined with `/`.
    */
@@ -401,6 +416,14 @@ export class ExpressEngine implements HttpEngine<Request, Response> {
       server.closeIdleConnections();
     });
   }
+}
+
+/** `call.signal`'s reason when the connection closed before the response was complete. */
+function clientGone(): DOMException {
+  return new DOMException(
+    'The connection closed before the response was complete.',
+    'AbortError',
+  );
 }
 
 const noop: RequestHandler = (_request, _response, next) => {

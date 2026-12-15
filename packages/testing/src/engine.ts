@@ -26,6 +26,8 @@ export interface TestRequest {
   readonly body: unknown;
   /** The body's bytes, for `call.rawBody`; see `TestEngineRequestOptions.rawBody`. */
   readonly rawBody?: Uint8Array;
+  /** What `call.signal` follows; see `TestEngineRequestOptions.signal`. */
+  readonly signal?: AbortSignal;
 }
 
 /**
@@ -55,6 +57,12 @@ export interface TestEngineRequestOptions {
   readonly rawBody?: Uint8Array | string;
   /** The request headers: `{ 'x-user': 'ada' }` or a `Headers`. */
   readonly headers?: ConstructorParameters<typeof Headers>[0];
+  /**
+   * Abort it to act as a client that goes away: `call.signal` aborts with
+   * it, with its reason. The call still resolves once the app is done with
+   * the request. Without it, `call.signal` never aborts.
+   */
+  readonly signal?: AbortSignal;
 }
 
 /** The current request, in each request's scope, on a `TestEngine`. */
@@ -149,6 +157,11 @@ export class TestEngine implements HttpEngine<TestRequest, TestResponse> {
 
   readRawBody(request: TestRequest): Uint8Array {
     return request.rawBody ?? rawBytes(undefined, request.body);
+  }
+
+  /** `options.signal` of the call, or a signal that never aborts. */
+  signal(request: TestRequest): AbortSignal {
+    return request.signal ?? new AbortController().signal;
   }
 
   readRequest(request: TestRequest): RequestView {
@@ -279,6 +292,7 @@ export class TestEngine implements HttpEngine<TestRequest, TestResponse> {
       headers: new Headers(options.headers),
       body: options.body,
       rawBody: rawBytes(options.rawBody, options.body),
+      ...(options.signal === undefined ? {} : { signal: options.signal }),
     };
     for (const route of this.#routes) {
       if (route.method !== method) continue;

@@ -154,6 +154,16 @@ export interface HttpEngine<Req = unknown, Res = unknown> {
     request: Req,
   ): Uint8Array | undefined | Promise<Uint8Array | undefined>;
   /**
+   * A signal that aborts when the client goes away before the response is
+   * complete (it closed the connection, or `stop` closed it), for
+   * `call.signal`. Once the response is complete it never aborts. Abort it
+   * with a `DOMException` named `AbortError` as the reason. Called at most
+   * once a request, the first time `call.signal` is read, which may be
+   * after the client left: abort at once then. Optional: without it,
+   * `call.signal` never aborts.
+   */
+  signal?(request: Req, response: Res): AbortSignal;
+  /**
    * The request's method, path, path parameters, query and headers, in
    * web-standard types, for the call's fields of the same names. Called at
    * most once a request, the first time one of them is read.

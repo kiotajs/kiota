@@ -68,7 +68,7 @@ these docs use `finally`, and their examples run on Node.js 22 as they are.
 
 `new TestEngine()` takes the place of `ExpressEngine`: start the app on it, then send requests with `engine.call(method,
 path, options?)` or its shortcuts `get`, `post`, `put`, `patch` and `delete`. `options.body` is the body as a parsed
-value and `options.headers` the headers. Each resolves to the response the app made, `{ sent, status, headers, body }`,
+value and `options.headers` the headers; abort `options.signal` to act as a client that goes away (`call.signal` follows it). Each resolves to the response the app made, `{ sent, status, headers, body }`,
 with the body as the handler returned it, not encoded, so a test compares values. It needs no web framework, so it fits
 a [`Module`](modules.md) written for any engine, and an error the app doesn't answer rejects the call, so the
 test sees it rather than a `500`.
