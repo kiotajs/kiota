@@ -155,6 +155,7 @@ export function testCall<
   // What `param` and `parseQuery` read, as from a request.
   const request = view as RequestView;
   const base = options.log ?? consoleLogger();
+  let raw: Promise<Uint8Array> | undefined;
   let fields: LogFields = {};
   let current = base;
   // One object, so one taken before `addLogFields` writes the fields too.
@@ -205,7 +206,9 @@ export function testCall<
         options.body,
         schema ?? declared(options.input, 'body', 'receive'),
       )) as TestCall<Req, Res, P, I>['receive'],
-    rawBody: () => Promise.resolve(rawBytes(options.rawBody, options.body)),
+    // One read per call, as a request's: the same bytes every time.
+    rawBody: () =>
+      (raw ??= Promise.resolve(rawBytes(options.rawBody, options.body))),
     param: ((name: string, schema?: Schema<unknown>) =>
       readParam(request, name, schema)) as TestCall<Req, Res, P, I>['param'],
     parseQuery: (async (schema?: Schema<unknown>) =>

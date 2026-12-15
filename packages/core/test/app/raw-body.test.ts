@@ -80,6 +80,7 @@ describe('call.rawBody', () => {
   it('works on a testCall', async () => {
     const call = testCall({ body: { a: 1 }, rawBody: new Uint8Array([1, 2]) });
     expect([...(await call.rawBody())]).toEqual([1, 2]);
+    expect(await call.rawBody()).toBe(await call.rawBody());
     expect(text(await testCall({ body: { a: 1 } }).rawBody())).toBe('{"a":1}');
     expect((await testCall().rawBody()).length).toBe(0);
   });
