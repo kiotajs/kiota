@@ -50,7 +50,8 @@ engine](engines.md) covers `HttpEngine` and the types around it.
 
 `ExpressEngine` also has `app`, the Express app. `ExpressRequest` and `ExpressResponse` are the tokens for the current
 request and response, `ExpressModule` is `Module<ExpressEngine>` (so `app.engine` is the `ExpressEngine`), and `ExpressRoutes<Prefix>` is
-`Routes<Prefix, ExpressEngine>`.
+`Routes<Prefix, ExpressEngine>`. `middleware(...handlers)` makes Express middleware an interceptor, for a group or a
+route (see [On a group or a route](express.md#on-a-group-or-a-route)).
 
 ## `@kiotajs/openapi`
 
