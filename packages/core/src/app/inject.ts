@@ -31,6 +31,10 @@ const KEYS = new WeakMap<object, readonly Key[]>();
  *
  * A token or a class gives its service type; a string or symbol key gives
  * `unknown`, so name it with a `Token` to type it.
+ *
+ * Passed to a route or `intercept`, the function gets its call's (and
+ * `next`'s) types from there. Kept in a variable, it has nowhere to get
+ * them: type the variable, `const auth: InterceptorFunction = inject(...)`.
  */
 export function inject<
   const K extends readonly Key[],

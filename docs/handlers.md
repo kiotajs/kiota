@@ -270,6 +270,56 @@ scope that a module names with [`app.declareScopeValue`](interceptors.md#pass-on
 interceptor function takes `inject` too, with the services before `call` and `next`:
 `inject([Auth], (auth, call, next) => ...)`.
 
+Passed straight to `intercept`, a route's options or a route method, an `inject` function gets the types of `call` and
+`next` from where it goes. One kept in a variable of its own, such as an interceptor exported for several groups, has no
+such place, so `call` and `next` would be `unknown`: give the variable its type instead, and the parameters follow.
+
+```ts
+import {
+  Application,
+  HttpError,
+  Token,
+  inject,
+  type InterceptorFunction,
+} from '@kiotajs/core';
+import { TestEngine } from '@kiotajs/testing';
+
+const Role = new Token<'admin' | 'staff'>('Role');
+
+// The type of the variable types `call` and `next`.
+export const adminsOnly: InterceptorFunction = inject(
+  [Role],
+  (role, call, next) => {
+    if (role !== 'admin') throw new HttpError(403, 'Only admins can do this');
+    return next.handle(call);
+  },
+);
+
+const engine = new TestEngine();
+const app = new Application(engine)
+  .intercept((call, next) => {
+    call.scope.value(
+      Role,
+      call.headers.get('x-role') === 'admin' ? 'admin' : 'staff',
+    );
+    return next.handle(call);
+  })
+  .declareScopeValue(Role)
+  .get('/settings', () => 'secret', { intercept: [adminsOnly] });
+try {
+  await app.start();
+  console.log((await engine.get('/settings')).status); // 403
+  const admin = await engine.get('/settings', {
+    headers: { 'x-role': 'admin' },
+  });
+  console.log(admin.status); // 200
+} finally {
+  await app.stop();
+}
+```
+
+For an engine's own request types, name them: `InterceptorFunction<Request, Response>` with Express's.
+
 `inject` checks that the keys are registered, and container validation builds the singletons among them; what a scoped
 service's factory resolves is still found on the first request (see [the table below](#what-start-checks)). To call an
 `inject` handler in a unit test, give it a [`testCall`](testing.md) whose `container` has the services (or test

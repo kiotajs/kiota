@@ -178,11 +178,13 @@ try {
 ## Describe routes
 
 Route options can also carry documentation, which kiota keeps and changes nothing with: `summary`, `description`,
-`tags`, `operationId`, `deprecated`, `hidden` (leave it out of generated documents), `responses` by status (a schema, or
+`tags`, `operationId`, `deprecated`, `hidden` (leave it out of generated documents), `security` (OpenAPI security
+requirements, such as `[{ bearerAuth: [] }]`, or `[]` for a public route), `responses` by status (a schema, or
 `{ description, schema?, contentType?, headers? }`) and `extensions`, free-form entries for other tools.
 
-`app.group(prefix, options, define)` passes `tags`, `deprecated`, `hidden`, `responses` and `extensions` on to every
-route in the group: tags are added before the route's own, and the route's own values win.
+`app.group(prefix, options, define)` passes `tags`, `deprecated`, `hidden`, `security`, `responses` and `extensions` on
+to every route in the group: tags are added before the route's own, and the route's own values win (a route's
+`security` replaces the group's).
 
 `app.routes()` lists the routes added so far, with their full paths, [declared input](requests.md#declare-the-input-in-the-route-options)
 and merged documentation, never their handlers. Tools that describe the app, such as an OpenAPI generator, read it. A

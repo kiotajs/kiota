@@ -69,6 +69,10 @@ The settings are frozen: their plain objects and arrays, all the way down, are c
 service can't change what another sees. Class instances a schema makes, such as a `URL`, are kept as they are. For a key
 that isn't a `ConfigKey`, such as a string, pass the schema too: `app.config('mail', schema)`.
 
+Modules that need the same settings can each call `app.config(MailSettings)`: registering a key again with the same
+schema and section does nothing, so a module states what it reads without knowing who else does. Another schema or
+section for a key already registered throws an `ApplicationError`.
+
 ## Settings needed before the application
 
 For a setting needed before the app exists, such as the port to listen on, `readConfig(schema)` does the same check on

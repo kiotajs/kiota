@@ -125,11 +125,40 @@ describe('app.config', () => {
     expect(engine.events).not.toContain('engine start');
   });
 
-  it('refuses a second configuration for one key, and changes after start', async () => {
+  it('takes the same configuration twice, as modules that share it do', async () => {
+    const Shared = new ConfigKey('Shared', z.object({ REGION: z.string() }));
+    const read: string[] = [];
+    const one: Module = (app) => {
+      app.config(Shared).onStart(() => {
+        read.push(`one ${app.container.get(Shared).REGION}`);
+      });
+    };
+    const two: Module = (app) => {
+      app.config(Shared).onStart(() => {
+        read.push(`two ${app.container.get(Shared).REGION}`);
+      });
+    };
+    await using app = new Application(new FakeEngine(), {
+      config: { DATABASE_URL: 'postgres://db/app', REGION: 'eu' },
+    })
+      .install(one)
+      .install(two)
+      .install(database)
+      .config(DbConfig, Db);
+    await app.start();
+    expect(read).toEqual(['one eu', 'two eu']);
+  });
+
+  it('refuses another schema or section for one key, and changes after start', async () => {
     const app = new Application(new FakeEngine(), {
       config: { DATABASE_URL: 'postgres://db/app' },
     }).install(database);
-    expect(() => app.config(DbConfig, Db)).toThrow(ApplicationError);
+    expect(() => app.config(DbConfig, Db.extend({}))).toThrow(
+      /already registered, with another schema or section/,
+    );
+    expect(() => app.config(DbConfig, Db, { section: 'db' })).toThrow(
+      ApplicationError,
+    );
     await app.start();
     expect(() => app.config(new Token('Other'), Db)).toThrow(ApplicationError);
     await app.stop();

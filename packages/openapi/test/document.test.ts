@@ -547,6 +547,64 @@ describe('buildOpenApi', () => {
     await assertValid(document);
   });
 
+  it('documents security from groups and routes, the route winning', async () => {
+    const { document } = build(
+      (app) =>
+        app.group('/admin', (admin) => {
+          admin.post('/login', () => 'x', { security: [] });
+          admin.group(
+            '',
+            { security: [{ adminKey: [] }, { oauth: ['admin'] }] },
+            (signedIn) => {
+              signedIn.get('/orders', () => 'x');
+              signedIn.get('/me', () => 'x', { security: [{ session: [] }] });
+            },
+          );
+        }),
+      {
+        document: {
+          components: {
+            securitySchemes: {
+              adminKey: { type: 'http', scheme: 'bearer' },
+              session: { type: 'http', scheme: 'bearer' },
+              oauth: {
+                type: 'oauth2',
+                flows: {
+                  clientCredentials: {
+                    tokenUrl: 'https://auth.example.com/token',
+                    scopes: { admin: 'Admin' },
+                  },
+                },
+              },
+            },
+          },
+          security: [{ adminKey: [] }],
+        },
+      },
+    );
+    const paths = document.paths as Record<
+      string,
+      Record<string, { security?: unknown }>
+    >;
+    expect(paths['/admin/login']?.post?.security).toEqual([]);
+    expect(paths['/admin/orders']?.get?.security).toEqual([
+      { adminKey: [] },
+      { oauth: ['admin'] },
+    ]);
+    expect(paths['/admin/me']?.get?.security).toEqual([{ session: [] }]);
+    await assertValid(document);
+  });
+
+  it('refuses security that is not a list of requirements', () => {
+    const app = new Application(new TestEngine());
+    expect(() =>
+      app.get('/', () => 'x', { security: [{ key: 'x' }] as never }),
+    ).toThrow(/security must be an array of objects/);
+    expect(() =>
+      app.group('/g', { security: {} as never }, () => undefined),
+    ).toThrow(/security must be an array/);
+  });
+
   it('marks the body required unless the schema accepts none', () => {
     const Note = z.object({ text: z.string() });
     const { document } = build((app) =>

@@ -340,6 +340,9 @@ export interface RouteResponses {
   readonly default?: ResponseDoc;
 }
 
+/** One security requirement: scheme names, each with the scopes it needs (`[]` for none). */
+export type SecurityRequirement = Readonly<Record<string, readonly string[]>>;
+
 /**
  * What a route says about itself, for documentation such as an OpenAPI
  * document. kiota keeps it, merged with the route's groups, and returns it
@@ -361,6 +364,15 @@ export interface RouteDoc {
   /** The responses the route sends, by status. */
   readonly responses?: RouteResponses;
   /**
+   * The security requirements the route documents, as in OpenAPI: each
+   * entry names security schemes (with their scopes) that together let a
+   * request in, and any one entry is enough, such as
+   * `[{ bearerAuth: [] }]`. `[]` documents a route anyone can call, under a
+   * document or group that requires something. A route's replaces its
+   * group's. Documentation only: it checks nothing.
+   */
+  readonly security?: readonly SecurityRequirement[];
+  /**
    * Anything else for tools to read, such as OpenAPI `x-` fields or
    * security requirements. Group and route entries are merged, the
    * route's winning.
@@ -370,12 +382,12 @@ export interface RouteDoc {
 
 /**
  * What a group passes on to each of its routes: tags (added before the
- * route's own), `deprecated` and `hidden` (unless the route sets them), and
- * responses and extensions (merged, the route's winning).
+ * route's own), `deprecated`, `hidden` and `security` (unless the route
+ * sets them), and responses and extensions (merged, the route's winning).
  */
 export type GroupOptions = Pick<
   RouteDoc,
-  'tags' | 'deprecated' | 'hidden' | 'responses' | 'extensions'
+  'tags' | 'deprecated' | 'hidden' | 'security' | 'responses' | 'extensions'
 >;
 
 /** Options for one route, the last argument of `route`, `get` and the rest. */
@@ -647,7 +659,9 @@ export interface ApplicationSetup<
    *
    * Pass a `ConfigKey`, which carries its schema and section, or a key with
    * a schema; with `options.section`, the schema checks only that top-level
-   * key of the source, such as `'mail'`.
+   * key of the source, such as `'mail'`. Registering a key again with the
+   * same schema and section does nothing, so modules that share a setting
+   * can each register it; another schema or section throws.
    */
   config<T>(key: ConfigKey<T>): this;
   config<T>(
