@@ -220,7 +220,8 @@ export class ExpressEngine implements HttpEngine<Request, Response> {
    */
   signal(_request: Request, response: Response): AbortSignal {
     if (response.writableFinished) return new AbortController().signal;
-    if (response.closed) return AbortSignal.abort(clientGone());
+    // `destroyed`, not `closed`: Deno's Node compatibility has no `closed`.
+    if (response.destroyed) return AbortSignal.abort(clientGone());
     const controller = new AbortController();
     response.once('close', () => {
       if (!response.writableFinished) controller.abort(clientGone());
