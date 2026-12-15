@@ -3,7 +3,7 @@
 > **Packages:** `@kiotajs/core`, `@kiotajs/express`
 
 Short answers to common needs, built from what kiota already has: one database transaction across several services,
-CORS and security headers, access logs, request ids, and a readiness check.
+CORS and security headers, access logs, request ids, a readiness check, and webhooks.
 
 ## One transaction across several services
 
@@ -371,3 +371,72 @@ interceptors also run around the 404 of an unmatched request, so that has an id 
 A readiness endpoint that turns ready once the engine listens, and not ready as soon as the app begins to stop, is a
 pair of [lifecycle hooks](lifecycle.md#lifecycle-hooks): `onReady` and `onStopping`. [Lifecycle](lifecycle.md) has the
 complete recipe, with the wait that lets a load balancer stop sending traffic before the engine stops.
+
+## Webhooks
+
+A payment gateway or a code host signs each webhook with a shared secret: an HMAC of the body's bytes, sent in a header.
+Check it against `call.rawBody()`, the bytes as they arrived, not the parsed body, which can differ in spacing or key
+order. [Raw request bodies](express.md#raw-request-bodies) says when `ExpressEngine` keeps the bytes: its default app
+does for JSON. An interceptor on the webhook routes keeps the check in one place, and answers `401` when it fails.
+
+```ts
+import { createHmac, timingSafeEqual } from 'node:crypto';
+import { z } from 'zod';
+import {
+  Application,
+  HttpError,
+  type InterceptorFunction,
+} from '@kiotajs/core';
+import { ExpressEngine } from '@kiotajs/express';
+import { testClient } from '@kiotajs/testing';
+
+const secret = 'whsec_test';
+const sign = (bytes: Uint8Array) =>
+  createHmac('sha256', secret).update(bytes).digest('hex');
+
+const signed: InterceptorFunction = async (call, next) => {
+  const expected = Buffer.from(sign(await call.rawBody()));
+  const given = Buffer.from(call.headers.get('x-signature') ?? '');
+  if (given.length !== expected.length || !timingSafeEqual(given, expected)) {
+    throw new HttpError(401, 'Invalid signature');
+  }
+  return next.handle(call);
+};
+
+const app = new Application(new ExpressEngine()).group('/hooks', (hooks) => {
+  hooks.intercept(signed);
+  hooks.post(
+    '/payments',
+    async ({ receive }) => {
+      const event = await receive();
+      return { received: event.type };
+    },
+    { body: z.object({ type: z.string() }) },
+  );
+});
+
+const client = await testClient(app);
+try {
+  const body = '{"type": "charge.success"}';
+  const response = await client.post('/hooks/payments', {
+    body,
+    headers: {
+      'content-type': 'application/json',
+      'x-signature': sign(new TextEncoder().encode(body)),
+    },
+  });
+  console.log(await response.json()); // { received: 'charge.success' }
+
+  const forged = await client.post('/hooks/payments', {
+    body,
+    headers: { 'content-type': 'application/json', 'x-signature': 'nope' },
+  });
+  console.log(forged.status); // 401
+} finally {
+  await client.close();
+}
+```
+
+A gateway that signs another content type, such as form bodies, needs the bytes kept for that type too:
+`express.urlencoded({ verify: keepRawBody })` in the app you pass, or `express.raw()` on the webhook paths. Answer
+`2xx` once the event is recorded, since most gateways send it again after any other answer.

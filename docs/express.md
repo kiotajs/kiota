@@ -16,9 +16,9 @@ or an error handler.
 
 ## Options
 
-| Option | Type      | Default                                                 | Description                                  |
-| ------ | --------- | ------------------------------------------------------- | -------------------------------------------- |
-| `app`  | `Express` | `express().use(express.json())`, without `X-Powered-By` | The Express app to serve the application on. |
+| Option | Type      | Default                                                                        | Description                                  |
+| ------ | --------- | ------------------------------------------------------------------------------ | -------------------------------------------- |
+| `app`  | `Express` | `express().use(express.json({ verify: keepRawBody }))`, without `X-Powered-By` | The Express app to serve the application on. |
 
 `ExpressRequest` and `ExpressResponse` are the tokens for the current request and response, `ExpressModule` is
 `Module<ExpressEngine>`, a module whose `app.engine` is the `ExpressEngine` (so
@@ -38,6 +38,42 @@ Express gives as an array of segments, joined with `/`. `call.query` is parsed f
 `req.query`, so the `query parser` setting doesn't change it. `call.headers` holds `req.headers`, with a repeated header
 joined by `, ` as `Headers` does.
 
+## Raw request bodies
+
+`call.rawBody()` gives the body's bytes, typed `Uint8Array` and a `Buffer` at run time. The default app keeps them for the JSON bodies it parses, and a
+request with no body gives an empty `Buffer`. With an app you pass, add `keepRawBody` as the `verify` option of its body
+parsers (`express.json`, `express.urlencoded`, `express.text`), or use `express.raw()` on the paths that need the bytes,
+whose `Buffer` body `rawBody` returns as is. Otherwise `rawBody` rejects, as it does for a body no parser read.
+
+```ts
+import express from 'express';
+import { Application } from '@kiotajs/core';
+import { ExpressEngine, keepRawBody } from '@kiotajs/express';
+import { testClient } from '@kiotajs/testing';
+
+const engine = new ExpressEngine({
+  app: express()
+    .use(express.json({ verify: keepRawBody }))
+    .use(express.urlencoded({ verify: keepRawBody })),
+});
+const app = new Application(engine).post('/hooks', async ({ rawBody }) =>
+  new TextDecoder().decode(await rawBody()),
+);
+
+const client = await testClient(app);
+try {
+  const response = await client.post('/hooks', {
+    body: 'event=paid',
+    headers: { 'content-type': 'application/x-www-form-urlencoded' },
+  });
+  console.log(await response.text()); // event=paid
+} finally {
+  await client.close();
+}
+```
+
+The bytes are kept as long as the request is, next to the parsed body.
+
 ## HEAD and OPTIONS
 
 They have no shortcuts, since Express answers them itself: a `HEAD` request runs the `GET` route and sends no body, and
@@ -48,6 +84,75 @@ answer it yourself instead.
 
 Middleware works whether you add it before or after `start`: the application's 404 runs only once Express has finished
 with a request without answering it, so Express still answers `OPTIONS` requests itself.
+
+### On a group or a route
+
+`engine.app.use(...)` runs middleware for every request, or for a path you name. To run it for the routes of a group, or
+one route, instead, `middleware(...handlers)` makes it an [interceptor](interceptors.md): give it to `group.intercept`
+or a route's `intercept` option, and it applies wherever the routes go, with no paths to repeat. It runs in the
+interceptor's place with the route's `req` and `res`:
+
+- `next()` goes on to the next interceptor and the handler.
+- `next(error)`, a throw or a rejected promise is an error of the route: the app's [exception handlers](errors.md) answer
+  it, and an `HttpError` is sent as Problem Details, as anywhere else. An Express-style client error, one with a `4xx` `status` or
+  `statusCode` such as `express.json()`'s for a malformed body, becomes an `HttpError` with that status (its message as
+  `detail` only when marked `expose`), so a catch-all `.exception(Error, 500)` doesn't turn it into a `500`.
+- Answering without calling `next`, such as a rate limiter's `429`, answers the request: the handler doesn't run, and
+  `onResponse` sees the status sent.
+
+Several middleware run in the order given, as in `app.use(a, b)`. `next('route')` and `next('router')` skip routes,
+which an interceptor can't do, so they are errors.
+
+```ts
+import type { RequestHandler } from 'express';
+import { Application, HttpError } from '@kiotajs/core';
+import { ExpressEngine, middleware } from '@kiotajs/express';
+import { testClient } from '@kiotajs/testing';
+
+/** Lets `limit` requests through per client IP, then answers 429. */
+function perIp(limit: number): RequestHandler {
+  const counts = new Map<string, number>();
+  return (req, _res, next) => {
+    const count = (counts.get(req.ip ?? '') ?? 0) + 1;
+    counts.set(req.ip ?? '', count);
+    if (count > limit) {
+      next(
+        new HttpError(429, 'Too many attempts', {
+          headers: { 'retry-after': '60' },
+        }),
+      );
+    } else {
+      next();
+    }
+  };
+}
+
+const app = new Application(new ExpressEngine())
+  .get('/products', () => [{ id: 1 }])
+  .group('/auth', (auth) => {
+    auth.intercept(middleware(perIp(1)));
+    auth.post('/login', () => ({ token: 't' }));
+  });
+
+const client = await testClient(app);
+try {
+  await client.post('/auth/login');
+  const second = await client.post('/auth/login');
+  console.log(second.status, second.headers.get('retry-after')); // 429 60
+  console.log((await client.get('/products')).status); // 200
+} finally {
+  await client.close();
+}
+```
+
+A package's middleware works the same way, such as [`express-rate-limit`](https://www.npmjs.com/package/express-rate-limit)
+with `handler: (_req, _res, next) => next(new HttpError(429, ...))`, so its `429` is Problem Details too. Middleware that
+needs [configuration](configuration.md), which is read as the app starts, can be a service:
+`group.intercept(service(AuthLimit))` with a factory that returns `{ intercept: middleware(...) }` built from the
+settings. It is a singleton by default, so its counters last as long as the app.
+
+An interceptor runs only for requests a route matched. So keep middleware that must see every request on
+`engine.app`: CORS, whose preflight `OPTIONS` requests match no route, the app's 404s, and body parsers.
 
 ## Errors
 

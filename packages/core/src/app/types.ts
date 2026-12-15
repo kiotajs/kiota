@@ -70,6 +70,16 @@ export interface Call<
    */
   readonly receive: Receive<I>;
   /**
+   * The request body's bytes exactly as they arrived, such as to check a
+   * webhook's signature, which covers them and not the parsed value: an
+   * empty array when there is no body. It works whether or not `receive`
+   * read the body too. It rejects with an `ApplicationError` when the
+   * engine didn't keep the bytes (see your engine's docs; `ExpressEngine`
+   * keeps them for the bodies its default app parses, or with
+   * `keepRawBody`).
+   */
+  rawBody(this: void): Promise<Uint8Array>;
+  /**
    * The path parameter `name`, such as `id` in `/users/:id`, as a string.
    * With `schema` (the kinds `receive` takes, such as `z.coerce.number()`),
    * it resolves to the checked value instead. A missing parameter, or one
