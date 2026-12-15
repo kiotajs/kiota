@@ -50,8 +50,9 @@ engine](engines.md) covers `HttpEngine` and the types around it.
 
 `ExpressEngine` also has `app`, the Express app. `ExpressRequest` and `ExpressResponse` are the tokens for the current
 request and response, `ExpressModule` is `Module<ExpressEngine>` (so `app.engine` is the `ExpressEngine`), and `ExpressRoutes<Prefix>` is
-`Routes<Prefix, ExpressEngine>`. `keepRawBody` is a body parser's `verify` option that keeps the bytes for `call.rawBody`
-(see [Raw request bodies](express.md#raw-request-bodies)).
+`Routes<Prefix, ExpressEngine>`. `middleware(...handlers)` makes Express middleware an interceptor, for a group or a
+route (see [On a group or a route](express.md#on-a-group-or-a-route)). `keepRawBody` is a body parser's `verify` option
+that keeps the bytes for `call.rawBody` (see [Raw request bodies](express.md#raw-request-bodies)).
 
 ## `@kiotajs/openapi`
 
