@@ -82,8 +82,9 @@ console.log(container.get(Env).NODE_ENV, container.get<number>('startedAt'));
 
 ### `factory(key, factory, options?)`
 
-Registers a function that builds the service. The function receives a resolver and asks it for dependencies. This is
-the registration you will use most, since it handles constructors with arguments, setup code and configuration:
+Registers a function that builds the service. The function receives a resolver and asks it for dependencies. It
+handles anything: constructors with arguments, setup code, configuration. For a class that only needs services passed
+to its constructor, [`class(ctor, deps)`](#classctor-deps-options-and-classkey-ctor-deps-options) is shorter:
 
 ```ts
 import { Container, Token } from '@kiotajs/core';
@@ -168,7 +169,51 @@ console.log(container.get(Cache).get('a')); // '1': the same singleton
 console.log(container.get(SessionCache).get('a')); // undefined: another registration, another instance
 ```
 
-A class whose constructor needs arguments can still be a key; register it with `factory` instead.
+A class whose constructor needs arguments takes the keys of its dependencies, below, or a `factory`.
+
+### `class(ctor, deps, options?)` and `class(key, ctor, deps, options?)`
+
+For a class whose constructor takes services, list their keys in the order of its parameters. Each resolution builds it
+with `new ctor(...)` and the services those keys resolve to. TypeScript checks each key against its parameter, and that
+none is missing:
+
+```ts
+import { Container, Token } from '@kiotajs/core';
+
+interface MailerOptions {
+  readonly host: string;
+}
+const MailerOptionsToken = new Token<MailerOptions>('MailerOptions');
+
+class Mailer {
+  constructor(readonly options: MailerOptions) {}
+  send(to: string): string {
+    return `sent to ${to} via ${this.options.host}`;
+  }
+}
+
+class SignupService {
+  constructor(private readonly mailer: Mailer) {}
+  signUp(email: string): string {
+    return this.mailer.send(email);
+  }
+}
+
+const container = new Container()
+  .value(MailerOptionsToken, { host: 'smtp.local' })
+  .class(Mailer, [MailerOptionsToken])
+  .class(SignupService, [Mailer], { lifetime: 'scoped' });
+
+const scope = container.createScope();
+try {
+  console.log(scope.get(SignupService).signUp('ada@example.com'));
+} finally {
+  await scope.dispose();
+}
+```
+
+A string or symbol key fits any parameter, since it carries no type. Because the keys are named up front,
+[`validate`](validation.md) checks them even for services it doesn't build, such as transient ones. For an async service (its key typed as a promise), an optional one, a multi list or any setup, use `factory`.
 
 ### `alias(key, target)`
 
@@ -269,7 +314,8 @@ The rules:
 - Each entry has its own lifetime and dispose hook, as if it were a registration of its own.
 - A key is either a list or a single service, never both. Registering a key both ways, or calling `get` on a multi key
   (or `getAll` on a single one), throws `RegistrationError`.
-- Multi registrations never conflict, whatever the [conflict policy](testing.md#conflict-policy).
+- Multi registrations never conflict; one with `{ override: true }` replaces the whole list (see
+  [Replacing a registration](testing.md#replacing-a-registration)).
 - Lists belong to the container. A scope sees the container's list, and can't add to it or shadow it: `getAll` in a
   scope ignores the scope's values.
 

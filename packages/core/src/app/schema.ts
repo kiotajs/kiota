@@ -31,30 +31,31 @@ export interface StandardSchema<T = unknown> {
 }
 
 /**
- * How a value is checked, by `call.receive`, `call.param`, `app.config` and
- * `readConfig`: a Standard Schema, or a function (sync or async) that
- * returns the typed value and throws when the value is invalid.
+ * How a value is checked, by a route's input schemas, `call.readBody`,
+ * `call.readQuery` and configuration keys: a Standard Schema, or a function
+ * (sync or async) that takes the value, `In`, and returns the typed value,
+ * throwing when the value is invalid. A configuration schema's function
+ * takes the source, `Schema<T, ConfigSource>`.
  */
-export type Schema<T> =
-  StandardSchema<T> | ((value: unknown) => T | Promise<T>);
+export type Schema<T, In = unknown> =
+  StandardSchema<T> | ((value: In) => T | Promise<T>);
 
 /**
- * One problem a schema found: an invalid field in the 400 response
- * `call.receive` or `call.param` sends, or in a `ConfigError`.
+ * One problem a schema found: an invalid field in the 400 response an
+ * invalid request gets, or in a `ConfigError`.
  */
 export interface ValidationIssue {
   readonly message: string;
   /**
    * Where in the body, such as `['items', 0, 'name']` (empty for the body
-   * itself), or the parameter's name for `call.param`.
+   * itself), starting with the parameter's name for path parameters.
    */
   readonly path: readonly (string | number)[];
 }
 
 /**
  * Check `body` against `schema` and return the typed value, or throw an
- * `HttpError` 400 whose Problem Details list each issue under `errors`:
- * what `call.receive` does, for a body read some other way.
+ * `HttpError` 400 whose Problem Details list each issue under `errors`.
  */
 export function validateBody<T>(body: unknown, schema: Schema<T>): Promise<T> {
   return validate(body, schema, 'The request body is invalid.', []);
@@ -91,7 +92,7 @@ export async function validate<T>(
  */
 export async function check<T>(
   value: unknown,
-  schema: Schema<T>,
+  schema: Schema<T, never>,
 ): Promise<
   | { readonly value: T }
   | { readonly issues: readonly ValidationIssue[]; readonly cause?: unknown }
@@ -99,7 +100,7 @@ export async function check<T>(
   // Check for a Standard Schema first: some (ArkType) are callable too.
   if (!('~standard' in schema)) {
     try {
-      return { value: await schema(value) };
+      return { value: await (schema as (value: unknown) => T)(value) };
     } catch (error) {
       return {
         issues: [

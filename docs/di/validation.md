@@ -56,7 +56,8 @@ What it does and doesn't do:
   passes, since `Database` is registered; `Database` itself is what fails.
 - Scoped and transient services aren't built by default: that needs a scope, and makes throwaway instances. Pass
   `scoped: true` to build each scoped service too (see below). Transient services are never built; resolve one
-  yourself to check it, for example in a test.
+  yourself to check it, for example in a test. A class registered with its dependencies, `class(X, [A, B])`, is still
+  checked without building: each key it names must be registered (or one of `scopeValues`).
 - The singletons it builds stay cached, as if you had resolved them, and are disposed with the container.
 - It throws `DisposedError` if the container is, or becomes, disposed while it runs.
 - An alias to a key that only scopes provide, with `scope.value`, points at nothing as far as the container knows. Name
@@ -220,14 +221,16 @@ where each key it names was registered (see [below](#messages-say-where-each-ser
 
 `RegistrationError` covers mistakes in the wiring itself:
 
-- a duplicate key under the `'error'` conflict policy;
+- a duplicate key registered without `{ override: true }`;
+- `{ override: true }` once the container has resolved services;
+- an argument to `new Container()`, which takes none;
 - a key or alias target that isn't a string, a symbol, a `Token` or a class (only possible from plain JavaScript or a
   cast);
 - an alias to itself;
 - a factory that isn't a function, or a class that isn't a constructor;
-- an unknown lifetime or conflict policy;
+- an unknown lifetime;
 - a dispose hook on a transient, or a dispose hook that isn't a function;
-- registering a key both as a multi list and as a single service (whatever the conflict policy), or shadowing a multi
+- registering a key both as a multi list and as a single service (with or without `override`), or shadowing a multi
   list with a scope value;
 - `get` on a multi key, or `getAll` on a single one.
 

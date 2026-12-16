@@ -16,8 +16,8 @@ TypeScript, with the following features:
 - **[Interceptors](docs/interceptors.md)** around every route, a group of routes, or one route.
 - **[Typed input](docs/requests.md).** Path parameters are typed from the route's path. The body, parameters and query
   string are checked with any [Standard Schema](https://standardschema.dev) library, such as Zod, Valibot or ArkType,
-  or a plain function: declared in the route's options, or passed to `call.receive(schema)`, `call.param(name, schema)`
-  and `call.parseQuery(schema)`.
+  or a plain function: declared in the route's options, which hand the handler the checked values as `call.input`, or
+  passed to `call.readBody(schema)` and `call.readQuery(schema)`.
 - **[OpenAPI](docs/openapi.md)** 3.1 documents built from the same schemas and the routes' documentation, with
   `@kiotajs/openapi`, so they can't drift from the code.
 - **[Errors as Problem Details](docs/errors.md).** Throw an `HttpError`, or map your own error classes to responses
@@ -76,8 +76,8 @@ class Users {
 
 class CreateUser implements RequestHandler {
   constructor(private readonly users: Users) {}
-  async handle({ receive }: Call): Promise<unknown> {
-    const { name } = await receive(z.object({ name: z.string().min(1) }));
+  async handle({ readBody }: Call): Promise<unknown> {
+    const { name } = await readBody(z.object({ name: z.string().min(1) }));
     this.users.add(name);
     return reply(201, { name });
   }

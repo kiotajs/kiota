@@ -8,7 +8,7 @@ down gracefully, and the hooks a module can run along the way.
 ## Stages
 
 1. **Configuring.** `install`, `route`, `group`, `intercept`, `exception`, `onResponse`, `config`,
-   `declareScopeValue`, `onStart`, `onReady`, `onStopping` and `onStop` are allowed only now;
+   `scopeValue`, `onStart`, `onReady`, `onStopping` and `onStop` are allowed only now;
    afterwards they throw `ApplicationError`.
 2. **`start(options?)`** reads the [configuration](configuration.md), validates the container (building every singleton,
    see [validation](di/validation.md#validation-at-startup), and the scoped services too with
@@ -69,7 +69,7 @@ class Profile {
 
 const app = new Application(new TestEngine(), { checks: { scoped: true } })
   // An interceptor puts the user in each request's scope (see Interceptors).
-  .declareScopeValue(CurrentUser);
+  .scopeValue(CurrentUser);
 app.container.factory(
   Profile,
   (r) => new Profile(r.get(CurrentUser), r.get('avatars')),
@@ -85,9 +85,9 @@ try {
 }
 ```
 
-No request exists yet, so the engine's request and response, and each key named with `app.declareScopeValue(key)`, get
+No request exists yet, so the engine's request and response, and each key named with `app.scopeValue(key)`, get
 a stand-in. A service that only stores a stand-in is checked; one that reads it while it is built (a header, say) is
-skipped, since only a real request can build it. Without `declareScopeValue`, a key that an interceptor puts in the
+skipped, since only a real request can build it. Without `scopeValue`, a key that an interceptor puts in the
 scope looks unregistered, and is reported. Declare it in the module that adds the interceptor, which knows the key.
 
 Building a scoped service runs its factory, and disposing the throwaway scope runs its dispose hook, so this is opt-in:

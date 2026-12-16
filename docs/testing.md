@@ -13,9 +13,10 @@ npm install --save-dev @kiotajs/testing
   (see [Stopping the app](#stopping-the-app)).
 - **`testCall(options?)`** makes a `Call` to hand a handler or an interceptor directly, without an app or an engine:
   `options.method`, `path`, `params`, `query` and `headers` are what the call reports of the request (`param` and
-  `parseQuery` check `params` and `query` as a request would), `options.body` is what `receive` validates (with the same
-  `400` as a request), and `options.container` is where its scope comes from. `options.request` and `options.response`
-  are the engine's objects, for code that reads them. `call.dispose()` disposes the scope.
+  `readQuery` read `params` and `query` as a request would), `options.body` is what `readBody` checks (with the same
+  `400` as a request), `options.input` is the route's checked input, and `options.container` is where its scope comes
+  from. `options.request` and `options.response` are the engine's objects, for code that reads them.
+  `call.dispose()` disposes the scope.
 - **`TestEngine`** is an engine that serves the app in memory, with no server, socket or web framework (see
   [below](#testing-without-a-server)).
 - **`testLogger(options?)`** is a logger that records what the app logs, for a test to check or to show when it fails
@@ -81,20 +82,27 @@ import { TestEngine } from '@kiotajs/testing';
 const notes: Module = (app) => {
   const saved: string[] = [];
   app
-    .post('/notes', async ({ receive }) => {
-      const { text } = await receive(z.object({ text: z.string() }));
-      saved.push(text);
-      return reply(
-        201,
-        { id: saved.length },
-        { location: `/notes/${String(saved.length)}` },
-      );
-    })
-    .get('/notes/:id', async ({ param }) => {
-      const text = saved[(await param('id', z.coerce.number())) - 1];
-      if (text === undefined) throw new HttpError(404);
-      return { text };
-    });
+    .post(
+      '/notes',
+      ({ input }) => {
+        saved.push(input.body.text);
+        return reply(
+          201,
+          { id: saved.length },
+          { location: `/notes/${String(saved.length)}` },
+        );
+      },
+      { body: z.object({ text: z.string() }) },
+    )
+    .get(
+      '/notes/:id',
+      ({ input }) => {
+        const text = saved[input.params.id - 1];
+        if (text === undefined) throw new HttpError(404);
+        return { text };
+      },
+      { params: z.object({ id: z.coerce.number() }) },
+    );
 };
 
 const engine = new TestEngine();
@@ -194,13 +202,14 @@ console.log(requireUser.intercept(ada, { handle: () => 'ok' })); // ok
 await ada.dispose();
 ```
 
-For a handler of a route that [declares its input](requests.md#declare-the-input-in-the-route-options), pass the same
-schemas as `options.input`, so `receive()` and `parseQuery()` with no argument check `body` and `query` as a request
-would, and pass what the `params` schema returns as `params`, such as `{ id: 7 }`.
+For a handler of a route that [declares its input](requests.md#declare-the-input), pass what the
+route's schemas would have returned as `options.input`, such as `{ params: { id: 7 }, body: { text: 'hi' } }`: the
+call takes its type, so it fits the handler.
 
 Code that reads the engine's own `request` needs a fake one in `options.request`, cast to the engine's type, with only
-what the code reads. To replace services in an app test instead, pass a container with `onConflict: 'keep-first'` and
-register the test doubles first (see [Testing with the container](di/testing.md)).
+what the code reads; `testCall<ExpressEngine>({ request })` types it. To replace services in an app test instead,
+install the app's modules, then register each test double with `{ override: true }` before the app starts (see
+[Testing with the container](di/testing.md)).
 
 To check an engine of your own, `@kiotajs/testing` also has `engineChecks`: see [Checking an
 engine](engines.md#checking-an-engine). For the container on its own, see [Testing with the container](di/testing.md).

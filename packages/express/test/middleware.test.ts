@@ -229,8 +229,6 @@ describe('middleware', () => {
       middleware((_q, _s, next) => {
         next();
       }),
-    ).toEqualTypeOf<
-      InterceptorFunction<import('express').Request, import('express').Response>
-    >();
+    ).toEqualTypeOf<InterceptorFunction<ExpressEngine>>();
   });
 });

@@ -14,11 +14,12 @@ import express, {
 import {
   HttpError,
   Token,
-  type EngineAddress,
+  type EngineExchange,
   type EngineRoute,
   type EngineStartOptions,
   type HttpEngine,
   type HttpMethod,
+  type ListenAddress,
   type Logger,
   type Module,
   type Reply,
@@ -114,7 +115,7 @@ export class ExpressEngine implements HttpEngine<Request, Response> {
     // Express reads the path as a route is added: try it on a router of
     // its own, so a bad path fails here.
     express.Router()[verb](route.path, noop);
-    const handler = this.#middleware((req, res) => route.handle(req, res));
+    const handler = this.#middleware((exchange) => route.handle(exchange));
     this.#routes.push(() => {
       this.app[verb](route.path, handler);
     });
@@ -126,16 +127,16 @@ export class ExpressEngine implements HttpEngine<Request, Response> {
    * later) and after Express's automatic `OPTIONS` responses.
    */
   fallback(
-    handle: (request: Request, response: Response) => Promise<void>,
+    handle: (exchange: EngineExchange<Request, Response>) => Promise<void>,
   ): void {
     this.#fallback = this.#middleware(handle);
   }
 
   #middleware(
-    handle: (request: Request, response: Response) => Promise<void>,
+    handle: (exchange: EngineExchange<Request, Response>) => Promise<void>,
   ): RequestHandler {
     return (req, res, next) => {
-      handle(req, res).catch((error: unknown) => {
+      handle(new ExpressExchange(req, res)).catch((error: unknown) => {
         // A complete response is the client's already; Express would cut
         // the connection. A partial one should be cut, so Express gets it.
         if (res.writableEnded) {
@@ -145,123 +146,7 @@ export class ExpressEngine implements HttpEngine<Request, Response> {
     };
   }
 
-  headersSent(response: Response): boolean {
-    return response.headersSent;
-  }
-
-  hasHeader(response: Response, name: string): boolean {
-    return response.hasHeader(name);
-  }
-
-  statusCode(response: Response): number {
-    return response.statusCode;
-  }
-
-  /** Resolves on the response's `finish` (all sent) or `close` (connection gone). */
-  finished(response: Response): Promise<void> {
-    if (response.writableFinished || response.destroyed) {
-      return Promise.resolve();
-    }
-    return new Promise((resolve) => {
-      const done = (): void => {
-        response.off('finish', done);
-        response.off('close', done);
-        resolve();
-      };
-      response.on('finish', done);
-      response.on('close', done);
-    });
-  }
-
-  respond(response: Response, reply: Reply): void {
-    if (response.headersSent) return;
-    if (reply.status !== undefined) response.status(reply.status);
-    response.set(reply.headers);
-    const { body } = reply;
-    if (body === undefined) response.end();
-    else if (typeof body === 'string') {
-      if (response.get('Content-Type') === undefined) {
-        response.type('text/plain');
-      }
-      response.send(body);
-    } else {
-      const bytes = asBuffer(body);
-      if (bytes === undefined) response.json(body);
-      else response.send(bytes);
-    }
-  }
-
-  /** `req.body`, as the app's body parsers left it (JSON by default). */
-  readBody(request: Request): unknown {
-    return request.body as unknown;
-  }
-
-  /**
-   * The bytes a body parser kept with `keepRawBody` (the default app's JSON
-   * parser does), or the body itself when it is a `Buffer` (as from
-   * `express.raw()`); an empty `Buffer` for a request with no body.
-   */
-  readRawBody(request: Request): Buffer | undefined {
-    const kept = rawBodies.get(request);
-    if (kept !== undefined) return kept;
-    const body: unknown = request.body;
-    if (Buffer.isBuffer(body)) return body;
-    const length = request.headers['content-length'];
-    const hasBody =
-      request.headers['transfer-encoding'] !== undefined ||
-      (length !== undefined && length !== '0');
-    return hasBody ? undefined : Buffer.alloc(0);
-  }
-
-  /**
-   * Aborts on the response's `close` when it wasn't complete: the client
-   * closed the connection, or `stop` did, before the whole response went
-   * out. Never aborts for a complete response.
-   */
-  signal(_request: Request, response: Response): AbortSignal {
-    if (response.writableFinished) return new AbortController().signal;
-    // `destroyed`, not `closed`: Deno's Node compatibility has no `closed`.
-    if (response.destroyed) return AbortSignal.abort(clientGone());
-    const controller = new AbortController();
-    response.once('close', () => {
-      if (!response.writableFinished) controller.abort(clientGone());
-    });
-    return controller.signal;
-  }
-
-  /**
-   * The request in web-standard types. A wildcard parameter, which Express
-   * gives as an array of segments, is joined with `/`.
-   */
-  readRequest(request: Request): RequestView {
-    const params: Record<string, string> = {};
-    // Express sets no params on a request no route matched.
-    const raw = request.params as
-      Record<string, string | string[] | undefined> | undefined;
-    for (const [name, value] of Object.entries(raw ?? {})) {
-      if (value !== undefined) {
-        params[name] = Array.isArray(value) ? value.join('/') : value;
-      }
-    }
-    const headers = new Headers();
-    for (const [name, value] of Object.entries(request.headers)) {
-      if (value === undefined) continue;
-      for (const item of Array.isArray(value) ? value : [value]) {
-        headers.append(name, item);
-      }
-    }
-    const url = request.originalUrl;
-    const mark = url.indexOf('?');
-    return {
-      method: request.method,
-      path: request.path,
-      params,
-      query: new URLSearchParams(mark === -1 ? '' : url.slice(mark + 1)),
-      headers,
-    };
-  }
-
-  start(options: EngineStartOptions): Promise<EngineAddress> {
+  start(options: EngineStartOptions): Promise<ListenAddress> {
     if (this.#server !== undefined) {
       return Promise.reject(new Error('The Express engine already started.'));
     }
@@ -328,7 +213,7 @@ export class ExpressEngine implements HttpEngine<Request, Response> {
     if (error === undefined) {
       // Nothing answered and no fallback: only before the app started.
       if (!response.headersSent) {
-        this.respond(response, new HttpError(404).toReply());
+        send(response, new HttpError(404).toReply());
       }
       return;
     }
@@ -359,7 +244,7 @@ export class ExpressEngine implements HttpEngine<Request, Response> {
       expose === true && typeof message === 'string' ? message : undefined;
     const reply = new HttpError(code, detail).toReply();
     response.set(stringHeaders(headers));
-    this.respond(response, reply);
+    send(response, reply);
     // Read what is left of the body, so the connection can be reused.
     request.resume();
   }
@@ -416,6 +301,142 @@ export class ExpressEngine implements HttpEngine<Request, Response> {
       });
       server.closeIdleConnections();
     });
+  }
+}
+
+/**
+ * One Express request and response, as the application reads and answers
+ * them.
+ */
+class ExpressExchange implements EngineExchange<Request, Response> {
+  constructor(
+    readonly request: Request,
+    readonly response: Response,
+  ) {}
+
+  headersSent(): boolean {
+    return this.response.headersSent;
+  }
+
+  hasHeader(name: string): boolean {
+    return this.response.hasHeader(name);
+  }
+
+  statusCode(): number {
+    return this.response.statusCode;
+  }
+
+  /** Resolves on the response's `finish` (all sent) or `close` (connection gone). */
+  finished(): Promise<void> {
+    const response = this.response;
+    if (response.writableFinished || response.destroyed) {
+      return Promise.resolve();
+    }
+    return new Promise((resolve) => {
+      const done = (): void => {
+        response.off('finish', done);
+        response.off('close', done);
+        resolve();
+      };
+      response.on('finish', done);
+      response.on('close', done);
+    });
+  }
+
+  respond(reply: Reply): void {
+    send(this.response, reply);
+  }
+
+  /** `req.body`, as the app's body parsers left it (JSON by default). */
+  readBody(): unknown {
+    return this.request.body as unknown;
+  }
+
+  /**
+   * The bytes a body parser kept with `keepRawBody` (the default app's JSON
+   * parser does), or the body itself when it is a `Buffer` (as from
+   * `express.raw()`); an empty `Buffer` for a request with no body.
+   */
+  readRawBody(): Buffer | undefined {
+    const request = this.request;
+    const kept = rawBodies.get(request);
+    if (kept !== undefined) return kept;
+    const body: unknown = request.body;
+    if (Buffer.isBuffer(body)) return body;
+    const length = request.headers['content-length'];
+    const hasBody =
+      request.headers['transfer-encoding'] !== undefined ||
+      (length !== undefined && length !== '0');
+    return hasBody ? undefined : Buffer.alloc(0);
+  }
+
+  /**
+   * Aborts on the response's `close` when it wasn't complete: the client
+   * closed the connection, or `stop` did, before the whole response went
+   * out. Never aborts for a complete response.
+   */
+  signal(): AbortSignal {
+    const response = this.response;
+    if (response.writableFinished) return new AbortController().signal;
+    // `destroyed`, not `closed`: Deno's Node compatibility has no `closed`.
+    if (response.destroyed) return AbortSignal.abort(clientGone());
+    const controller = new AbortController();
+    response.once('close', () => {
+      if (!response.writableFinished) controller.abort(clientGone());
+    });
+    return controller.signal;
+  }
+
+  /**
+   * The request in web-standard types. A wildcard parameter, which Express
+   * gives as an array of segments, is joined with `/`.
+   */
+  readRequest(): RequestView {
+    const request = this.request;
+    const params: Record<string, string> = {};
+    // Express sets no params on a request no route matched.
+    const raw = request.params as
+      Record<string, string | string[] | undefined> | undefined;
+    for (const [name, value] of Object.entries(raw ?? {})) {
+      if (value !== undefined) {
+        params[name] = Array.isArray(value) ? value.join('/') : value;
+      }
+    }
+    const headers = new Headers();
+    for (const [name, value] of Object.entries(request.headers)) {
+      if (value === undefined) continue;
+      for (const item of Array.isArray(value) ? value : [value]) {
+        headers.append(name, item);
+      }
+    }
+    const url = request.originalUrl;
+    const mark = url.indexOf('?');
+    return {
+      method: request.method,
+      path: request.path,
+      params,
+      query: new URLSearchParams(mark === -1 ? '' : url.slice(mark + 1)),
+      headers,
+    };
+  }
+}
+
+/** Send `reply` on `response`, unless a response was sent already. */
+function send(response: Response, reply: Reply): void {
+  if (response.headersSent) return;
+  if (reply.status !== undefined) response.status(reply.status);
+  response.set(reply.headers);
+  const { body } = reply;
+  if (body === undefined) response.end();
+  else if (typeof body === 'string') {
+    if (response.get('Content-Type') === undefined) {
+      response.type('text/plain');
+    }
+    response.send(body);
+  } else {
+    const bytes = asBuffer(body);
+    if (bytes === undefined) response.json(body);
+    else response.send(bytes);
   }
 }
 

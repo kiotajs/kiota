@@ -1,15 +1,16 @@
 import { BaseResolver } from './base-resolver.js';
 import { RegistrationError, ValidationError } from './errors.js';
 import { PathResolver } from './path-resolver.js';
-import { checkConflictPolicy, checkFactoryOptions } from './options.js';
+import { checkFactoryOptions } from './options.js';
 import { Resolution } from './resolution.js';
 import { Scope } from './scope.js';
 import { Site } from './site.js';
-import { describeKey, type Constructor, type Key } from './token.js';
+import { describeKey, isKey, type Constructor, type Key } from './token.js';
 import type {
   ContainerObserver,
-  ContainerOptions,
+  DependencyKeys,
   Factory,
+  OverrideOptions,
   RegistrationOptions,
   ValidateOptions,
   ValueOptions,
@@ -38,10 +39,16 @@ import { validateContainer } from './validation.js';
 export class Container extends BaseResolver {
   readonly #resolution: Resolution;
 
-  constructor(options: ContainerOptions = {}) {
-    const resolution = new Resolution(
-      checkConflictPolicy(options.onConflict ?? 'error'),
-    );
+  constructor() {
+    // Plain JavaScript, or code written for an older version, can pass it.
+    // eslint-disable-next-line prefer-rest-params
+    const given: unknown = arguments[0];
+    if (given !== undefined) {
+      throw new RegistrationError(
+        'new Container() takes no options: to replace a registration, such as with a test double, register it again with { override: true }.',
+      );
+    }
+    const resolution = new Resolution();
     super(new PathResolver(resolution, undefined, []));
     this.#resolution = resolution;
   }
@@ -52,6 +59,7 @@ export class Container extends BaseResolver {
       key,
       { kind: 'value', value, site: new Site() },
       options.multi === true,
+      options.override === true,
     );
     return this;
   }
@@ -67,6 +75,67 @@ export class Container extends BaseResolver {
         `The factory for ${describeKey(key)} must be a function.`,
       );
     }
+    return this.#factory(key, factory, options, undefined);
+  }
+
+  /** Register a class with a no-argument constructor under its own name. */
+  class<T>(ctor: Constructor<T>, options?: RegistrationOptions<T>): this;
+  /**
+   * Register a class under its own name, built with the services `deps`
+   * name, in the order of its constructor's parameters:
+   * `class(SignupService, [Mailer, Clock])`.
+   */
+  class<T, A extends readonly unknown[]>(
+    ctor: new (...args: A) => T,
+    deps: NoInfer<DependencyKeys<A>>,
+    options?: RegistrationOptions<T>,
+  ): this;
+  /** Register a class with a no-argument constructor under another key, such as a token or base class. */
+  class<T>(
+    key: Key<T>,
+    ctor: Constructor<T>,
+    options?: RegistrationOptions<T>,
+  ): this;
+  /** Register a class under another key, built with the services `deps` name. */
+  class<T, A extends readonly unknown[]>(
+    key: Key<T>,
+    ctor: new (...args: A) => NoInfer<T>,
+    deps: NoInfer<DependencyKeys<A>>,
+    options?: RegistrationOptions<T>,
+  ): this;
+  class(...args: unknown[]): this {
+    const [key, ctor, deps, options] = classArguments(args);
+    if (typeof ctor !== 'function') {
+      throw new RegistrationError(
+        `The class for ${describeKey(key)} must be a constructor.`,
+      );
+    }
+    const Class = ctor as new (...args: unknown[]) => unknown;
+    // No check against `Class.length`: it counts an optional parameter
+    // (`x?: T`) too, which TypeScript lets a class leave out.
+    if (deps === undefined) {
+      return this.#factory(key, () => new Class(), options, undefined);
+    }
+    if (!Array.isArray(deps) || !deps.every(isKey)) {
+      throw new RegistrationError(
+        `The dependencies of ${describeKey(key)} must be an array of keys (classes, tokens, strings or symbols).`,
+      );
+    }
+    const keys: readonly Key[] = Object.freeze([...deps]);
+    return this.#factory(
+      key,
+      (r) => new Class(...keys.map((dep) => r.get(dep))),
+      options,
+      keys,
+    );
+  }
+
+  #factory(
+    key: Key,
+    factory: Factory<unknown>,
+    options: RegistrationOptions<never> = {},
+    deps: readonly Key[] | undefined,
+  ): this {
     const { lifetime, dispose } = checkFactoryOptions(key, options);
     this.#resolution.registry.register(
       key,
@@ -76,40 +145,21 @@ export class Container extends BaseResolver {
         factory,
         lifetime,
         dispose,
+        deps,
         site: new Site(),
       },
       options.multi === true,
+      options.override === true,
     );
     return this;
   }
 
-  /** Register a class with a no-argument constructor under its own name. */
-  class<T>(ctor: Constructor<T>, options?: RegistrationOptions<T>): this;
-  /** Register a class with a no-argument constructor under another key, such as a token or base class. */
-  class<T>(
-    key: Key<T>,
-    ctor: Constructor<T>,
-    options?: RegistrationOptions<T>,
-  ): this;
-  class<T>(
-    keyOrCtor: Key<T>,
-    ctorOrOptions?: Constructor<T> | RegistrationOptions<T>,
-    options?: RegistrationOptions<T>,
-  ): this {
-    const [key, ctor, opts] =
-      typeof ctorOrOptions === 'function'
-        ? [keyOrCtor, ctorOrOptions, options]
-        : [keyOrCtor, keyOrCtor as Constructor<T>, ctorOrOptions];
-    if (typeof ctor !== 'function') {
-      throw new RegistrationError(
-        `The class for ${describeKey(key)} must be a constructor.`,
-      );
-    }
-    return this.factory(key, () => new ctor(), opts);
-  }
-
   /** Make `key` resolve to whatever `target` resolves to, sharing its instance and lifetime. */
-  alias<T>(key: Key<T>, target: Key<NoInfer<T>>): this {
+  alias<T>(
+    key: Key<T>,
+    target: Key<NoInfer<T>>,
+    options: OverrideOptions = {},
+  ): this {
     if (key === target) {
       throw new RegistrationError(
         `${describeKey(key)} cannot be an alias of itself.`,
@@ -119,6 +169,7 @@ export class Container extends BaseResolver {
       key,
       { kind: 'alias', target, site: new Site() },
       false,
+      options.override === true,
     );
     return this;
   }
@@ -212,4 +263,23 @@ export class Container extends BaseResolver {
   dispose(): Promise<void> {
     return this.#resolution.root.dispose();
   }
+}
+
+/**
+ * The key, class, dependency keys and options of a `class` call, whichever
+ * form it takes: a class first is its own key; after the class, an array
+ * is the dependency keys.
+ */
+function classArguments(
+  args: readonly unknown[],
+): [Key, unknown, unknown, RegistrationOptions<never> | undefined] {
+  const [first, second, third, fourth] = args;
+  const keyed = typeof second === 'function';
+  const key = first as Key;
+  const ctor = keyed ? second : first;
+  const rest = keyed ? [third, fourth] : [second, third];
+  const deps = Array.isArray(rest[0]) ? rest[0] : undefined;
+  const options = (deps === undefined ? rest[0] : rest[1]) as
+    RegistrationOptions<never> | undefined;
+  return [key, ctor, deps, options];
 }

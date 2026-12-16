@@ -1,8 +1,9 @@
 import type {
-  EngineAddress,
+  EngineExchange,
   EngineRoute,
   HttpEngine,
   HttpMethod,
+  ListenAddress,
   ListenOptions,
   StopOptions,
   Reply,
@@ -47,7 +48,7 @@ export interface TestResponse {
 
 /** What to send with `TestEngine.call`. */
 export interface TestEngineRequestOptions {
-  /** The body, as a parsed value (what `call.receive` checks). */
+  /** The body, as a parsed value (what `call.readBody` checks). */
   readonly body?: unknown;
   /**
    * The body's bytes, for `call.rawBody`: bytes, or a string sent as UTF-8.
@@ -72,7 +73,9 @@ export const TestEngineResponse = new Token<TestResponse>(
   'TestEngine.Response',
 );
 
-type Handle = (request: TestRequest, response: TestResponse) => Promise<void>;
+type Handle = (
+  exchange: EngineExchange<TestRequest, TestResponse>,
+) => Promise<void>;
 
 /**
  * An engine that serves an application in memory, without a server or a
@@ -123,54 +126,20 @@ export class TestEngine implements HttpEngine<TestRequest, TestResponse> {
     this.#fallback = handle;
   }
 
-  respond(response: TestResponse, reply: Reply): void {
-    if (response.sent) return;
-    response.sent = true;
-    if (reply.status !== undefined) response.status = reply.status;
-    Object.assign(response.headers, reply.headers);
-    response.body = reply.body;
-  }
-
-  headersSent(response: TestResponse): boolean {
-    return response.sent;
-  }
-
-  hasHeader(response: TestResponse, name: string): boolean {
-    const lower = name.toLowerCase();
-    return Object.keys(response.headers).some(
-      (own) => own.toLowerCase() === lower,
-    );
-  }
-
-  statusCode(response: TestResponse): number {
-    return response.status;
-  }
-
-  /** Resolves at once: a test response is complete when its handler returns. */
-  finished(): Promise<void> {
-    return Promise.resolve();
-  }
-
-  readBody(request: TestRequest): unknown {
-    return request.body;
-  }
-
-  readRawBody(request: TestRequest): Uint8Array {
-    return request.rawBody ?? rawBytes(undefined, request.body);
-  }
-
-  /** `options.signal` of the call, or a signal that never aborts. */
-  signal(request: TestRequest): AbortSignal {
-    return request.signal ?? new AbortController().signal;
-  }
-
-  readRequest(request: TestRequest): RequestView {
-    const { method, path, params, query, headers } = request;
-    return { method, path, params, query, headers };
+  /**
+   * The exchange the application gets for `request` and `response`. A
+   * subclass can override it to watch or change what the application
+   * reads and sends.
+   */
+  protected exchange(
+    request: TestRequest,
+    response: TestResponse,
+  ): EngineExchange<TestRequest, TestResponse> {
+    return new TestExchange(request, response);
   }
 
   /** Start serving `call`. Resolves to `options` (or `127.0.0.1:0`); nothing listens. */
-  start(options: ListenOptions): Promise<EngineAddress> {
+  start(options: ListenOptions): Promise<ListenAddress> {
     if (this.#state !== 'new') {
       return Promise.reject(new Error('The test engine already started.'));
     }
@@ -306,14 +275,69 @@ export class TestEngine implements HttpEngine<TestRequest, TestResponse> {
         return Object.assign(response, { sent: true, status: 400 });
       }
       if (params === undefined) continue;
-      await route.handle({ ...base, params }, response);
+      await route.handle(this.exchange({ ...base, params }, response));
       return response;
     }
     if (this.#fallback === undefined) {
       throw new Error('The test engine has no fallback: start the app.');
     }
-    await this.#fallback({ ...base, params: {} }, response);
+    await this.#fallback(this.exchange({ ...base, params: {} }, response));
     return response;
+  }
+}
+
+/** One request to a `TestEngine` and its response. */
+class TestExchange implements EngineExchange<TestRequest, TestResponse> {
+  constructor(
+    readonly request: TestRequest,
+    readonly response: TestResponse,
+  ) {}
+
+  respond(reply: Reply): void {
+    const response = this.response;
+    if (response.sent) return;
+    response.sent = true;
+    if (reply.status !== undefined) response.status = reply.status;
+    Object.assign(response.headers, reply.headers);
+    response.body = reply.body;
+  }
+
+  headersSent(): boolean {
+    return this.response.sent;
+  }
+
+  hasHeader(name: string): boolean {
+    const lower = name.toLowerCase();
+    return Object.keys(this.response.headers).some(
+      (own) => own.toLowerCase() === lower,
+    );
+  }
+
+  statusCode(): number {
+    return this.response.status;
+  }
+
+  /** Resolves at once: a test response is complete when its handler returns. */
+  finished(): Promise<void> {
+    return Promise.resolve();
+  }
+
+  readBody(): unknown {
+    return this.request.body;
+  }
+
+  readRawBody(): Uint8Array {
+    return this.request.rawBody ?? rawBytes(undefined, this.request.body);
+  }
+
+  /** `options.signal` of the call, or a signal that never aborts. */
+  signal(): AbortSignal {
+    return this.request.signal ?? new AbortController().signal;
+  }
+
+  readRequest(): RequestView {
+    const { method, path, params, query, headers } = this.request;
+    return { method, path, params, query, headers };
   }
 }
 

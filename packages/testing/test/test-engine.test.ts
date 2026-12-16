@@ -9,12 +9,13 @@ import {
 
 const users: Module = (app) => {
   app
-    .get('/users/:id', async ({ param, query }) => ({
-      id: await param('id', z.coerce.number()),
-      full: query.has('full'),
-    }))
+    .get(
+      '/users/:id',
+      ({ input, query }) => ({ id: input.params.id, full: query.has('full') }),
+      { params: z.object({ id: z.coerce.number() }) },
+    )
     .post('/users', async (call) => {
-      const { name } = await call.receive(z.object({ name: z.string() }));
+      const { name } = await call.readBody(z.object({ name: z.string() }));
       return reply(201, { name }, { location: '/users/1' });
     })
     .get('/files/*rest', ({ params }) => params.rest)
@@ -45,7 +46,7 @@ describe('TestEngine', () => {
     expect((await engine.get('/files/a/b%20c.txt')).body).toBe('a/b c.txt');
   });
 
-  it('passes the body to receive and keeps the reply', async () => {
+  it('passes the body to readBody and keeps the reply', async () => {
     await using ctx = await started();
     const { engine } = ctx;
 

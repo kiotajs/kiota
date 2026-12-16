@@ -416,3 +416,104 @@ describe('HttpError headers', () => {
     expect(new HttpError(429).headers).toEqual({});
   });
 });
+
+describe('Exception handlers on groups', () => {
+  const app = (engine: FakeEngine) =>
+    new Application(engine)
+      .exception(UserNotFoundError, () => reply(404, 'app: user'))
+      .exception(DbError, () => reply(503, 'app: db'))
+      .group('/admin', (admin) =>
+        admin
+          .exception(NotFoundError, () => reply(404, 'admin: missing'))
+          .exception(ConflictError, () => {
+            throw new DbError();
+          })
+          .get('/user', () => {
+            throw new UserNotFoundError();
+          })
+          .get('/db', () => {
+            throw new DbError();
+          })
+          .get('/conflict', () => {
+            throw new ConflictError();
+          })
+          .group('/deep', (deep) =>
+            deep
+              .exception(UserNotFoundError, () => reply(410, 'deep: user'))
+              .get('/user', () => {
+                throw new UserNotFoundError();
+              })
+              .get('/other', () => {
+                throw new NotFoundError();
+              }),
+          ),
+      )
+      .get('/user', () => {
+        throw new UserNotFoundError();
+      })
+      .get('/missing', () => {
+        throw new NotFoundError();
+      });
+
+  it('answer the errors of their routes, before the app’s, even less specific ones', async () => {
+    const engine = new FakeEngine();
+    await using started = app(engine);
+    await started.start();
+
+    expect((await engine.send('GET', '/admin/user')).body).toBe(
+      'admin: missing',
+    );
+    expect((await engine.send('GET', '/user')).body).toBe('app: user');
+  });
+
+  it('leave to the enclosing groups and the app what they have no handler for', async () => {
+    const engine = new FakeEngine();
+    await using started = app(engine);
+    await started.start();
+
+    expect((await engine.send('GET', '/admin/db')).body).toBe('app: db');
+    expect((await engine.send('GET', '/admin/deep/user')).body).toBe(
+      'deep: user',
+    );
+    expect((await engine.send('GET', '/admin/deep/other')).body).toBe(
+      'admin: missing',
+    );
+    await expect(engine.send('GET', '/missing')).rejects.toBeInstanceOf(
+      NotFoundError,
+    );
+  });
+
+  it('have what their handler throws answered by the next handler for it', async () => {
+    const engine = new FakeEngine();
+    await using started = app(engine);
+    await started.start();
+
+    const response = await engine.send('GET', '/admin/conflict');
+    expect([response.status, response.body]).toEqual([503, 'app: db']);
+  });
+
+  it('don’t answer requests no route matched', async () => {
+    const engine = new FakeEngine();
+    await using started = new Application(engine)
+      .group('/admin', (admin) =>
+        admin.exception(HttpError, () => reply(404, 'admin 404')),
+      )
+      .exception(HttpError, () => reply(404, 'app 404'));
+    await started.start();
+
+    expect((await engine.send('GET', '/admin/nothing')).body).toBe('app 404');
+  });
+
+  it('refuse a second handler for one class in one group, not across groups', () => {
+    const started = new Application(new FakeEngine()).exception(
+      DbError,
+      () => 'app',
+    );
+    started.group('/a', (a) => {
+      a.exception(DbError, () => 'a');
+      expect(() => a.exception(DbError, () => 'again')).toThrow(
+        /already registered/,
+      );
+    });
+  });
+});

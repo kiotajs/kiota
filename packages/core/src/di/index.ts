@@ -1,13 +1,12 @@
 export { Container } from './container.js';
 export { Scope } from './scope.js';
 export type {
-  ConflictPolicy,
   ContainerEvent,
   ContainerObserver,
-  ContainerOptions,
   Disposer,
   Factory,
   Lifetime,
+  OverrideOptions,
   RegistrationOptions,
   Resolver,
   ValidateOptions,

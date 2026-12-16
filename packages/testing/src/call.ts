@@ -1,36 +1,21 @@
 import {
-  ApplicationError,
   Container,
+  HttpError,
   RequestLog,
   consoleLogger,
   withLogFields,
-  readParam,
-  readQuery,
-  validateBody,
   type Call,
+  type CallInput,
+  type HttpEngine,
   type LogFields,
   type Logger,
   type Params,
-  type RequestView,
-  type RouteInput,
+  type RequestOf,
+  type ResponseOf,
   type Schema,
 } from '@kiotajs/core';
 import { rawBytes } from './bytes.js';
-
-/** The schema `input` declares under `name`, as the app finds it for `method()`. */
-function declared(
-  input: RouteInput | undefined,
-  name: 'body' | 'query',
-  method: string,
-): Schema<unknown> {
-  const schema = input?.[name];
-  if (schema === undefined) {
-    throw new ApplicationError(
-      `call.${method}() needs a schema: pass one, or declare ${name} in the route's options.`,
-    );
-  }
-  return schema;
-}
+import { queryObject, validate } from './check.js';
 
 /** A header name: an HTTP token (RFC 9110). */
 const HEADER_NAME = /^[!#$%&'*+.^_`|~0-9A-Za-z-]+$/;
@@ -55,15 +40,14 @@ function checkHeader(name: string, value: string): void {
 
 /** Options for `testCall`. */
 export interface TestCallOptions<
-  Req = unknown,
-  Res = unknown,
+  E extends HttpEngine = HttpEngine,
   P extends object = Params,
-  I extends RouteInput = RouteInput,
+  In extends CallInput = CallInput,
 > {
   /** The request the handler sees, such as `{ params: { id: '7' } } as Request`. Defaults to `{}`. */
-  readonly request?: Req;
+  readonly request?: RequestOf<E>;
   /** The response the handler sees. Defaults to `{}`. */
-  readonly response?: Res;
+  readonly response?: ResponseOf<E>;
   /** `call.method`. Defaults to `GET`. */
   readonly method?: string;
   /** `call.path`, without a query string. Defaults to `/`. */
@@ -71,16 +55,14 @@ export interface TestCallOptions<
   /**
    * `call.params`, what `call.param` reads: `{ id: '7' }`. Defaults to none.
    * The call's `params` take its type, so the call fits a handler typed for
-   * its route, such as `Call<unknown, unknown, { readonly id: string }>`.
-   * For a route that declares a `params` schema, pass what the schema
-   * returns, such as `{ id: 7 }`.
+   * its route, such as `Call<HttpEngine, { readonly id: string }>`.
    */
   readonly params?: P;
   /** `call.query`: `'page=2'`, `{ page: '2' }` or a `URLSearchParams`. Defaults to none. */
   readonly query?: ConstructorParameters<typeof URLSearchParams>[0];
   /** `call.headers`: `{ 'x-user': 'ada' }` or a `Headers`. Defaults to none. */
   readonly headers?: ConstructorParameters<typeof Headers>[0];
-  /** The body `call.receive` validates, as the engine would have parsed it. */
+  /** The body `call.readBody` checks, as the engine would have parsed it. */
   readonly body?: unknown;
   /**
    * The bytes `call.rawBody` returns: bytes, or a string as UTF-8. Defaults
@@ -94,12 +76,12 @@ export interface TestCallOptions<
    */
   readonly signal?: AbortSignal;
   /**
-   * The input schemas of the route under test, as in its options, so that
-   * `receive()` and `parseQuery()` with no argument check `body` and
-   * `query` against them, as a request would. `params` is not checked:
-   * pass the checked values as `params`.
+   * `call.input`: what the route's input schemas would have returned, such
+   * as `{ body: { name: 'Ada' } }`, for a handler that reads them. The call
+   * takes its type, so it fits a handler typed for its route. Defaults to
+   * none.
    */
-  readonly input?: I;
+  readonly input?: In;
   /**
    * The container the call's scope is made from: register the services, or
    * test doubles, that the code under test resolves from `call.scope`.
@@ -116,12 +98,11 @@ export interface TestCallOptions<
 
 /** A `Call` made by `testCall`, that disposes its scope when disposed. */
 export interface TestCall<
-  Req = unknown,
-  Res = unknown,
+  E extends HttpEngine = HttpEngine,
   P extends object = Params,
-  I extends RouteInput = RouteInput,
+  In extends CallInput = CallInput,
 >
-  extends Call<Req, Res, P, I>, AsyncDisposable {
+  extends Call<E, P, In>, AsyncDisposable {
   /** The headers set with `setHeader` so far, by the name last given for each. */
   readonly responseHeaders: Readonly<Record<string, string>>;
   /** Dispose the call's scope, and its container when `testCall` made it. Idempotent. */
@@ -130,20 +111,20 @@ export interface TestCall<
 
 /**
  * A call to hand a handler or an interceptor in a unit test, without an app
- * or an engine: `await handler.handle(testCall({ request }))`. Its scope
- * comes from `options.container`, and `receive` validates `options.body`
- * as a request would, answering an invalid one with the same `HttpError`
- * 400. `method`, `path`, `params`, `query` and `headers` are what the
- * call reports of the request, and `param` and `parseQuery` check
- * `params` and `query` as a request would. Dispose it (`call.dispose()`, or `await using`) to dispose
- * its scope, and the container too when `testCall` made it.
+ * or an engine: `await handler.handle(testCall({ params: { id: '7' } }))`.
+ * Its scope comes from `options.container`. `method`, `path`, `params`,
+ * `query` and `headers` are what the call reports of the request;
+ * `readBody`, `readQuery` and `param` check `body`, `query` and `params` as
+ * a request would, answering an invalid one with the same `HttpError` 400.
+ * Type the engine, `testCall<ExpressEngine>({ request })`, for a handler
+ * written for it. Dispose the call (`call.dispose()`, or `await using`) to
+ * dispose its scope, and the container too when `testCall` made it.
  */
 export function testCall<
-  Req = unknown,
-  Res = unknown,
+  E extends HttpEngine = HttpEngine,
   P extends object = Params,
-  const I extends RouteInput = RouteInput,
->(options: TestCallOptions<Req, Res, P, I> = {}): TestCall<Req, Res, P, I> {
+  const In extends CallInput = CallInput,
+>(options: TestCallOptions<E, P, In> = {}): TestCall<E, P, In> {
   const container = options.container ?? new Container();
   const scope = container.createScope();
   const view = {
@@ -157,8 +138,6 @@ export function testCall<
     await scope.dispose();
     if (options.container === undefined) await container.dispose();
   };
-  // What `param` and `parseQuery` read, as from a request.
-  const request = view as RequestView;
   const base = options.log ?? consoleLogger();
   let raw: Promise<Uint8Array> | undefined;
   let fields: LogFields = {};
@@ -189,10 +168,12 @@ export function testCall<
   };
   scope.value(RequestLog, log);
   const headers = new Map<string, readonly [string, string]>();
+  const params = view.params as Readonly<Record<string, unknown>>;
   return {
     ...view,
-    request: options.request ?? ({} as Req),
-    response: options.response ?? ({} as Res),
+    input: Object.freeze({ ...options.input }) as In,
+    request: options.request ?? ({} as RequestOf<E>),
+    response: options.response ?? ({} as ResponseOf<E>),
     scope,
     log,
     signal: options.signal ?? new AbortController().signal,
@@ -207,21 +188,20 @@ export function testCall<
     get responseHeaders() {
       return Object.fromEntries(headers.values());
     },
-    receive: (async (schema?: Schema<unknown>) =>
-      validateBody(
-        options.body,
-        schema ?? declared(options.input, 'body', 'receive'),
-      )) as TestCall<Req, Res, P, I>['receive'],
+    readBody: <T>(schema: Schema<T>) =>
+      validate(options.body, schema, 'The request body is invalid.'),
     // One read per call, as a request's: the same bytes every time.
     rawBody: () =>
       (raw ??= Promise.resolve(rawBytes(options.rawBody, options.body))),
-    param: ((name: string, schema?: Schema<unknown>) =>
-      readParam(request, name, schema)) as TestCall<Req, Res, P, I>['param'],
-    parseQuery: (async (schema?: Schema<unknown>) =>
-      readQuery(
-        request,
-        schema ?? declared(options.input, 'query', 'parseQuery'),
-      )) as TestCall<Req, Res, P, I>['parseQuery'],
+    param: (name) => {
+      const value = Object.hasOwn(params, name) ? params[name] : undefined;
+      if (value === undefined) {
+        throw new HttpError(400, `The path parameter "${name}" is missing.`);
+      }
+      return value as string;
+    },
+    readQuery: <T>(schema: Schema<T>) =>
+      validate(queryObject(view.query), schema, 'The query string is invalid.'),
     dispose,
     [Symbol.asyncDispose]: dispose,
   };

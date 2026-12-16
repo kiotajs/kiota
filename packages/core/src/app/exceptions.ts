@@ -2,16 +2,19 @@ import type { AbstractConstructor } from '../di/index.js';
 import { ApplicationError } from './errors.js';
 import { HttpError } from './http.js';
 import { ResponseValidationError } from './responses.js';
+import type { HttpEngine } from './engine.js';
 import type { ExceptionHandler } from './types.js';
 
-/** The app's exception handlers, by error class. */
+type Handler<Req, Res> = ExceptionHandler<never, HttpEngine<Req, Res>>;
+
+/** The exception handlers of the app, or of one group, by error class. */
 export class ExceptionHandlers<Req, Res> {
-  readonly #handlers = new Map<unknown, ExceptionHandler<never, Req, Res>>();
+  readonly #handlers = new Map<unknown, Handler<Req, Res>>();
 
   /** Register `handler` for `type`; a second one for the same class throws. */
-  add<E>(
-    type: AbstractConstructor<E>,
-    handler: ExceptionHandler<E, Req, Res>,
+  add<Err>(
+    type: AbstractConstructor<Err>,
+    handler: ExceptionHandler<Err, HttpEngine<Req, Res>>,
   ): void {
     if (this.#handlers.has(type)) {
       throw new ApplicationError(
@@ -29,7 +32,7 @@ export class ExceptionHandlers<Req, Res> {
    * they are. The same goes for a `ResponseValidationError`, whose own
    * answer names what didn't match.
    */
-  find(error: unknown): ExceptionHandler<never, Req, Res> | undefined {
+  find(error: unknown): Handler<Req, Res> | undefined {
     if (typeof error !== 'object' || error === null) return undefined;
     const last =
       error instanceof HttpError
@@ -50,4 +53,22 @@ export class ExceptionHandlers<Req, Res> {
     }
     return undefined;
   }
+}
+
+/** The exception handler for `exception(type, status)`. */
+export function answerWith(status: number): ExceptionHandler {
+  if (!Number.isInteger(status) || status < 400 || status > 599) {
+    throw new ApplicationError(
+      `An exception can only be answered with an error status (400 to 599), not ${String(status)}.`,
+    );
+  }
+  // A server error's message is about the server, not for the client.
+  const shown = status < 500;
+  return (error) => {
+    throw new HttpError(
+      status,
+      shown && error instanceof Error ? error.message : undefined,
+      { cause: error },
+    );
+  };
 }

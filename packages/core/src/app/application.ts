@@ -5,12 +5,10 @@ import {
   mergeConfig,
   readEntries,
   type ConfigEntry,
-  type ConfigOptions,
-  type ConfigSchema,
   type ConfigSources,
 } from './config.js';
 import {
-  addressUrl,
+  withUrl,
   type EngineAddress,
   type HttpEngine,
   type HttpMethod,
@@ -20,8 +18,6 @@ import {
   type StopOptions,
 } from './engine.js';
 import { ApplicationError } from './errors.js';
-import { ExceptionHandlers } from './exceptions.js';
-import { HttpError } from './http.js';
 import {
   Log,
   RequestLog,
@@ -52,9 +48,12 @@ import type {
   ResponseHook,
   RouteInfo,
   RouteOptions,
-  RoutesOf,
+  Routes,
   RouteHandler,
 } from './types.js';
+
+/** `E` as the application uses it: typed by its request and response objects. */
+type Engine<E> = HttpEngine<RequestOf<E>, ResponseOf<E>>;
 
 type State = 'configuring' | 'starting' | 'started' | 'stopped';
 
@@ -82,7 +81,7 @@ export class Application<E extends HttpEngine = HttpEngine>
   readonly container: Container;
   readonly engine: E;
   /** `engine`, typed by its request and response objects. */
-  readonly #engine: HttpEngine<RequestOf<E>, ResponseOf<E>>;
+  readonly #engine: Engine<E>;
   readonly log: Logger;
   readonly prefix: string = '';
   readonly #routes: Route<RequestOf<E>, ResponseOf<E>>[] = [];
@@ -91,8 +90,7 @@ export class Application<E extends HttpEngine = HttpEngine>
   readonly #onStop: LifecycleHook[] = [];
   readonly #onReady: ReadyHook[] = [];
   readonly #onStopping: LifecycleHook[] = [];
-  readonly #onResponse: ResponseHook<RequestOf<E>, ResponseOf<E>>[] = [];
-  readonly #exceptions = new ExceptionHandlers<RequestOf<E>, ResponseOf<E>>();
+  readonly #onResponse: ResponseHook<Engine<E>>[] = [];
   readonly #stopTimeout: number | undefined;
   readonly #configSource: ConfigSources;
   readonly #config: ConfigEntry[] = [];
@@ -110,10 +108,7 @@ export class Application<E extends HttpEngine = HttpEngine>
   constructor(engine: E, options: ApplicationOptions = {}) {
     this.engine = engine;
     // What `RequestOf` and `ResponseOf` read off any engine.
-    this.#engine = engine as HttpEngine as HttpEngine<
-      RequestOf<E>,
-      ResponseOf<E>
-    >;
+    this.#engine = engine as HttpEngine as Engine<E>;
     this.container = options.container ?? new Container();
     this.#stopTimeout = options.stopTimeout;
     this.#checkScoped = options.checks?.scoped === true;
@@ -125,6 +120,7 @@ export class Application<E extends HttpEngine = HttpEngine>
     this.container.value(Log, this.log);
     this.#root = new RouteGroup<RequestOf<E>, ResponseOf<E>>(
       '',
+      [],
       [],
       {},
       (route) => {
@@ -178,142 +174,90 @@ export class Application<E extends HttpEngine = HttpEngine>
       patch: own('patch'),
       delete: own('delete'),
       group: own('group'),
+      exception: own('exception'),
       config: app('config'),
-      declareScopeValue: app('declareScopeValue'),
+      scopeValue: app('scopeValue'),
       onStart: app('onStart'),
       onReady: app('onReady'),
       onStopping: app('onStopping'),
       onStop: app('onStop'),
       onResponse: app('onResponse'),
-      exception: app('exception'),
     } satisfies Record<keyof ApplicationSetup<E>, unknown>;
     return setup as unknown as ApplicationSetup<E>;
   }
 
-  intercept(interceptor: InterceptorLike<RequestOf<E>, ResponseOf<E>>): this {
-    this.#root.intercept(interceptor);
+  intercept(interceptor: InterceptorLike<E>): this {
+    this.#root.intercept(interceptor as InterceptorLike<Engine<E>>);
     return this;
   }
 
   route<
     Path extends string,
-    const O extends RouteOptions<RequestOf<E>, ResponseOf<E>> = RouteOptions<
-      RequestOf<E>,
-      ResponseOf<E>
-    >,
+    const O extends RouteOptions<E> = RouteOptions<E>,
     R = unknown,
   >(
     method: HttpMethod,
     path: Path,
-    handler: RouteHandler<RequestOf<E>, ResponseOf<E>, '', Path, O, R>,
+    handler: RouteHandler<E, '', Path, O, R>,
     options?: O,
   ): this {
     this.#root.route(
       method,
       path,
-      handler as HandlerLike<RequestOf<E>, ResponseOf<E>>,
-      options,
+      handler as HandlerLike<Engine<E>>,
+      options as RouteOptions<Engine<E>> | undefined,
     );
     return this;
   }
 
   get<
     Path extends string,
-    const O extends RouteOptions<RequestOf<E>, ResponseOf<E>> = RouteOptions<
-      RequestOf<E>,
-      ResponseOf<E>
-    >,
+    const O extends RouteOptions<E> = RouteOptions<E>,
     R = unknown,
-  >(
-    path: Path,
-    handler: RouteHandler<RequestOf<E>, ResponseOf<E>, '', Path, O, R>,
-    options?: O,
-  ): this {
+  >(path: Path, handler: RouteHandler<E, '', Path, O, R>, options?: O): this {
     return this.route('GET', path, handler, options);
   }
 
   post<
     Path extends string,
-    const O extends RouteOptions<RequestOf<E>, ResponseOf<E>> = RouteOptions<
-      RequestOf<E>,
-      ResponseOf<E>
-    >,
+    const O extends RouteOptions<E> = RouteOptions<E>,
     R = unknown,
-  >(
-    path: Path,
-    handler: RouteHandler<RequestOf<E>, ResponseOf<E>, '', Path, O, R>,
-    options?: O,
-  ): this {
+  >(path: Path, handler: RouteHandler<E, '', Path, O, R>, options?: O): this {
     return this.route('POST', path, handler, options);
   }
 
   put<
     Path extends string,
-    const O extends RouteOptions<RequestOf<E>, ResponseOf<E>> = RouteOptions<
-      RequestOf<E>,
-      ResponseOf<E>
-    >,
+    const O extends RouteOptions<E> = RouteOptions<E>,
     R = unknown,
-  >(
-    path: Path,
-    handler: RouteHandler<RequestOf<E>, ResponseOf<E>, '', Path, O, R>,
-    options?: O,
-  ): this {
+  >(path: Path, handler: RouteHandler<E, '', Path, O, R>, options?: O): this {
     return this.route('PUT', path, handler, options);
   }
 
   patch<
     Path extends string,
-    const O extends RouteOptions<RequestOf<E>, ResponseOf<E>> = RouteOptions<
-      RequestOf<E>,
-      ResponseOf<E>
-    >,
+    const O extends RouteOptions<E> = RouteOptions<E>,
     R = unknown,
-  >(
-    path: Path,
-    handler: RouteHandler<RequestOf<E>, ResponseOf<E>, '', Path, O, R>,
-    options?: O,
-  ): this {
+  >(path: Path, handler: RouteHandler<E, '', Path, O, R>, options?: O): this {
     return this.route('PATCH', path, handler, options);
   }
 
   delete<
     Path extends string,
-    const O extends RouteOptions<RequestOf<E>, ResponseOf<E>> = RouteOptions<
-      RequestOf<E>,
-      ResponseOf<E>
-    >,
+    const O extends RouteOptions<E> = RouteOptions<E>,
     R = unknown,
-  >(
-    path: Path,
-    handler: RouteHandler<RequestOf<E>, ResponseOf<E>, '', Path, O, R>,
-    options?: O,
-  ): this {
+  >(path: Path, handler: RouteHandler<E, '', Path, O, R>, options?: O): this {
     return this.route('DELETE', path, handler, options);
   }
 
   group<Path extends string>(
     prefix: Path,
-    define: (
-      group: RoutesOf<
-        RequestOf<E>,
-        ResponseOf<E>,
-        JoinPath<'', NoInfer<Path>>,
-        E
-      >,
-    ) => void,
+    define: (group: Routes<JoinPath<'', NoInfer<Path>>, E>) => void,
   ): this;
   group<Path extends string>(
     prefix: Path,
     options: GroupOptions,
-    define: (
-      group: RoutesOf<
-        RequestOf<E>,
-        ResponseOf<E>,
-        JoinPath<'', NoInfer<Path>>,
-        E
-      >,
-    ) => void,
+    define: (group: Routes<JoinPath<'', NoInfer<Path>>, E>) => void,
   ): this;
   group(
     prefix: string,
@@ -321,9 +265,7 @@ export class Application<E extends HttpEngine = HttpEngine>
     optionsOrDefine: GroupOptions | ((group: never) => void),
     define?: (group: never) => void,
   ): this {
-    type Define = (
-      group: RoutesOf<RequestOf<E>, ResponseOf<E>, string>,
-    ) => void;
+    type Define = (group: Routes<string, Engine<E>>) => void;
     this.#root.group(
       prefix,
       optionsOrDefine as GroupOptions | Define,
@@ -336,44 +278,22 @@ export class Application<E extends HttpEngine = HttpEngine>
     return Object.freeze(this.#routes.map((route) => route.info));
   }
 
-  config<T>(key: ConfigKey<T>): this;
-  config<T>(
-    key: Key<T>,
-    schema: ConfigSchema<T>,
-    options?: ConfigOptions,
-  ): this;
-  config<T>(
-    key: Key<T>,
-    schema?: ConfigSchema<T>,
-    options: ConfigOptions = {},
-  ): this {
+  config(key: ConfigKey<unknown>): this {
     this.#assertConfiguring('add configuration');
-    if (schema === undefined) {
-      if (!(key instanceof ConfigKey)) {
-        throw new ApplicationError(
-          `Configuration for ${describeKey(key)} needs a schema: pass one, or use a ConfigKey.`,
-        );
-      }
-      return this.config(key, key.schema as ConfigSchema<T>, {
-        section: key.section,
-      });
-    }
-    const existing = this.#config.find((entry) => entry.key === key);
-    if (existing !== undefined) {
-      // Modules that share a setting can each ask for it: the same key,
-      // schema and section a second time is the same configuration.
-      if (existing.schema === schema && existing.section === options.section) {
-        return this;
-      }
+    // Unknown: plain JavaScript can pass anything.
+    const given: unknown = key;
+    if (!(given instanceof ConfigKey)) {
       throw new ApplicationError(
-        `Configuration for ${describeKey(key)} is already registered, with another schema or section.`,
+        `app.config needs a ConfigKey, not ${describeKey(key)}: make one with new ConfigKey(description, schema).`,
       );
     }
-    this.#config.push({ key, schema, section: options.section });
+    // Modules that share a setting can each ask for it.
+    if (this.#config.some((entry) => entry.key === key)) return this;
+    this.#config.push({ key, schema: key.schema, section: key.section });
     return this;
   }
 
-  declareScopeValue(key: Key): this {
+  scopeValue(key: Key): this {
     this.#assertConfiguring('declare a scope value');
     this.#scopeValues.add(key);
     return this;
@@ -403,25 +323,24 @@ export class Application<E extends HttpEngine = HttpEngine>
     return this;
   }
 
-  onResponse(hook: ResponseHook<RequestOf<E>, ResponseOf<E>>): this {
+  onResponse(hook: ResponseHook<E>): this {
     this.#assertConfiguring('add a response hook');
-    this.#onResponse.push(hook);
+    this.#onResponse.push(hook as ResponseHook<Engine<E>>);
     return this;
   }
 
   exception<Err>(
     type: AbstractConstructor<Err>,
-    handler: ExceptionHandler<Err, RequestOf<E>, ResponseOf<E>>,
+    handler: ExceptionHandler<Err, E>,
   ): this;
   exception(type: AbstractConstructor<unknown>, status: number): this;
   exception<Err>(
     type: AbstractConstructor<Err>,
-    handler: ExceptionHandler<Err, RequestOf<E>, ResponseOf<E>> | number,
+    handler: ExceptionHandler<Err, E> | number,
   ): this {
-    this.#assertConfiguring('add an exception handler');
-    this.#exceptions.add(
+    this.#root.exception(
       type,
-      typeof handler === 'number' ? answerWith(handler) : handler,
+      handler as ExceptionHandler<Err, Engine<E>> | number,
     );
     return this;
   }
@@ -482,7 +401,6 @@ export class Application<E extends HttpEngine = HttpEngine>
     const pipeline = new RequestPipeline(
       this.#engine,
       this.container,
-      this.#exceptions,
       this.#onResponse,
       this.log,
       responses,
@@ -493,31 +411,37 @@ export class Application<E extends HttpEngine = HttpEngine>
         const count = interceptors.length;
         return `Route ${route.method} ${route.path}${count === 0 ? '' : `, with ${String(count)} interceptor${count === 1 ? '' : 's'}`}`;
       });
+      const target = {
+        handler: route.handler,
+        interceptors,
+        input: route.info,
+        exceptions: route.exceptions,
+      };
       this.#engine.route({
         method: route.method,
         path: route.path,
-        handle: (request, response) =>
-          pipeline.handle(
-            route.handler,
-            interceptors,
-            request,
-            response,
-            route.info,
-          ),
+        handle: (exchange) => pipeline.handle(target, exchange),
       });
     }
-    // Unmatched requests go through the app's own interceptors to a 404.
-    this.#engine.fallback((request, response) =>
-      pipeline.handle(notFound, appInterceptors, request, response),
-    );
+    // Unmatched requests go through the app's own interceptors and
+    // exception handlers to a 404.
+    const fallback = {
+      handler: notFound,
+      interceptors: appInterceptors,
+      input: {},
+      exceptions: RouteGroup.exceptionChain(this.#root),
+    };
+    this.#engine.fallback((exchange) => pipeline.handle(fallback, exchange));
     // Start hooks run once the engine has accepted every route, so a path it
     // refuses fails `start` before they have any effect; nothing listens yet.
     this.#hooksStarted = true;
     this.#traceHooks('start', this.#onStart);
     for (const hook of this.#onStart) await hook();
-    const address = await this.#engine.start({ ...options, log: this.log });
+    const address = withUrl(
+      await this.#engine.start({ ...options, log: this.log }),
+    );
     this.#state = 'started';
-    this.log.info(`Listening on ${addressUrl(address)}`);
+    this.log.info(`Listening on ${address.url}`);
     this.#traceHooks('ready', this.#onReady);
     for (const hook of this.#onReady) await hook(address);
     return address;
@@ -676,24 +600,6 @@ export class Application<E extends HttpEngine = HttpEngine>
       );
     }
   }
-}
-
-/** The exception handler for `exception(type, status)`. */
-function answerWith(status: number): ExceptionHandler {
-  if (!Number.isInteger(status) || status < 400 || status > 599) {
-    throw new ApplicationError(
-      `An exception can only be answered with an error status (400 to 599), not ${String(status)}.`,
-    );
-  }
-  // A server error's message is about the server, not for the client.
-  const shown = status < 500;
-  return (error) => {
-    throw new HttpError(
-      status,
-      shown && error instanceof Error ? error.message : undefined,
-      { cause: error },
-    );
-  };
 }
 
 /** `mode`, if it is a `ResponseValidation`. */

@@ -16,7 +16,7 @@ A route takes one of three things as its handler, and which one is always plain 
   symbol).
 
 `RequestHandler` has one method, `handle(call)`, that takes the request and returns the response. The call's `params`,
-`query`, `headers` and `receive` read the request, next to the request's `scope`. So a handler takes the services it
+`query`, `headers` and `readBody` read the request, next to the request's `scope`. So a handler takes the services it
 needs in its constructor and reads the request from the call. Nothing in it belongs to one request, so one instance
 serves them all: a `singleton`, the container's default lifetime.
 
@@ -66,9 +66,9 @@ try {
 }
 ```
 
-`RequestHandler` and `Call` with the default `unknown` request and response suit a handler meant for any engine, as this
-one is. When a handler needs the engine's own objects, `Call<Request, Response>` gives it Express's types (as do
-`RequestHandler<Request, Response>` and `ExpressModule`). `ExpressRequest` is the token for the request in a scope, not
+`RequestHandler` and `Call` with no engine named suit a handler meant for any engine, as this one is. When a handler
+needs the engine's own objects, `Call<ExpressEngine>` gives it Express's types (as do `RequestHandler<ExpressEngine>`
+and `ExpressModule`). `ExpressRequest` is the token for the request in a scope, not
 its type.
 
 `service()` is what tells kiota to resolve rather than call: without it, a key is refused when the route is added. In
@@ -98,7 +98,7 @@ Which lifetime to give a handler depends on what it needs, and the same choice a
 
 **Read the request from the call.** Start here. The constructor takes what lives as long as the app, and `handle` reads
 everything about the request from the call: `params`, `query` and `headers` (see [Reading the
-request](requests.md#reading-the-request)), `call.receive(schema)` for the body. `start` builds every singleton while it
+request](requests.md#reading-the-request)), `call.readBody(schema)` for the body. `start` builds every singleton while it
 validates the container (see [validation](di/validation.md#validation-at-startup)), so a handler whose dependencies are
 missing or broken fails at boot, not on the first request. A singleton can't take a request-scoped service in its
 constructor: the [scope rule](di/resolution.md#the-scope-rule) forbids it, and `start` fails with a `ScopeError` if one
@@ -182,14 +182,8 @@ class OrderReportHandler implements RequestHandler {
 const orders: ExpressModule = (app) => {
   app.container
     .class(Database)
-    .factory(Transaction, (r) => new Transaction(r.get(Database)), {
-      lifetime: 'scoped',
-    })
-    .factory(
-      CreateOrderHandler,
-      (r) => new CreateOrderHandler(r.get(Transaction)),
-      { lifetime: 'scoped' },
-    )
+    .class(Transaction, [Database], { lifetime: 'scoped' })
+    .class(CreateOrderHandler, [Transaction], { lifetime: 'scoped' })
     .class(OrderReportHandler);
   app
     .post('/orders/:id', service(CreateOrderHandler))
@@ -266,7 +260,7 @@ try {
 ```
 
 The request's own values count as registered: the engine's request and response keys, and keys an interceptor gives the
-scope that a module names with [`app.declareScopeValue`](interceptors.md#pass-on-what-an-interceptor-found). An
+scope that a module names with [`app.scopeValue`](interceptors.md#pass-on-what-an-interceptor-found). An
 interceptor function takes `inject` too, with the services before `call` and `next`:
 `inject([Auth], (auth, call, next) => ...)`.
 
@@ -304,7 +298,7 @@ const app = new Application(engine)
     );
     return next.handle(call);
   })
-  .declareScopeValue(Role)
+  .scopeValue(Role)
   .get('/settings', () => 'secret', { intercept: [adminsOnly] });
 try {
   await app.start();

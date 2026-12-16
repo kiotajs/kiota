@@ -2,6 +2,7 @@ import type { Resolution } from './resolution.js';
 import {
   CircularDependencyError,
   NotRegisteredError,
+  RegistrationError,
   ServiceNotCreatedError,
 } from './errors.js';
 import { isPromiseLike } from './guards.js';
@@ -46,7 +47,13 @@ export async function validateContainer(
     const providers =
       registration.kind === 'multi' ? registration.providers : [registration];
     for (const provider of providers) {
-      if (provider.kind !== 'factory' || provider.lifetime !== 'singleton') {
+      if (provider.kind !== 'factory') continue;
+      if (provider.lifetime !== 'singleton') {
+        // Not built here (scoped ones only with `scoped`): check the keys a
+        // `class(X, [deps])` registration names, without building.
+        if (provider.lifetime === 'transient' || options.scoped !== true) {
+          checkDeps(resolution, provider, key, scopeValues, report);
+        }
         continue;
       }
       // Disposed meanwhile (while an async singleton was awaited): stop,
@@ -117,6 +124,46 @@ async function checkScoped(
       await store.dispose();
     } catch (error) {
       reportReal('the throwaway scope', error);
+    }
+  }
+}
+
+/**
+ * Report each key `provider` names as a dependency that nothing provides:
+ * no registration (following aliases) and not one of `scopeValues`.
+ */
+function checkDeps(
+  resolution: Resolution,
+  provider: FactoryProvider,
+  key: Key,
+  scopeValues: ReadonlySet<Key>,
+  report: (key: Key, error: unknown) => void,
+): void {
+  const { registry } = resolution;
+  for (const dep of provider.deps ?? []) {
+    if (scopeValues.has(dep)) continue;
+    const found = registry.lookup(dep, undefined);
+    if (found?.kind === 'multi') {
+      report(
+        key,
+        new RegistrationError(
+          `${describeKey(dep)} has multi registrations, so ${describeKey(key)} can't take it as one dependency: register it with factory and getAll.`,
+          { sites: registry.sitesOf([key], undefined) },
+        ),
+      );
+      continue;
+    }
+    if (found === undefined) {
+      report(
+        key,
+        new NotRegisteredError(dep, [key], registry.sitesOf([key], undefined)),
+      );
+      continue;
+    }
+    try {
+      registry.assertAliasResolves(dep, scopeValues);
+    } catch (error) {
+      report(key, error);
     }
   }
 }

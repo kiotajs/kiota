@@ -1,7 +1,16 @@
 import { describe, expect, it } from 'vitest';
 import { z } from 'zod';
-import { Application, ApplicationError } from '../../src/index.js';
-import { TestEngine, testCall } from '@kiotajs/testing';
+import {
+  Application,
+  ApplicationError,
+  type EngineExchange,
+} from '../../src/index.js';
+import {
+  TestEngine,
+  testCall,
+  type TestRequest,
+  type TestResponse,
+} from '@kiotajs/testing';
 
 const text = (bytes: Uint8Array) => new TextDecoder().decode(bytes);
 
@@ -10,8 +19,8 @@ describe('call.rawBody', () => {
     const engine = new TestEngine();
     await using app = new Application(engine).post(
       '/hooks',
-      async ({ receive, rawBody }) => {
-        const body = await receive(z.object({ id: z.number() }));
+      async ({ readBody, rawBody }) => {
+        const body = await readBody(z.object({ id: z.number() }));
         const bytes = await rawBody();
         return {
           id: body.id,
@@ -46,14 +55,25 @@ describe('call.rawBody', () => {
 
   it('rejects when the engine kept no bytes, or gives none', async () => {
     class Forgetful extends TestEngine {
-      override readRawBody(): Uint8Array {
-        return undefined as never;
+      protected override exchange(
+        request: TestRequest,
+        response: TestResponse,
+      ): EngineExchange<TestRequest, TestResponse> {
+        return Object.assign(super.exchange(request, response), {
+          readRawBody: () => undefined,
+        });
       }
     }
-    class Without extends TestEngine {}
-    Object.defineProperty(Without.prototype, 'readRawBody', {
-      value: undefined,
-    });
+    class Without extends TestEngine {
+      protected override exchange(
+        request: TestRequest,
+        response: TestResponse,
+      ): EngineExchange<TestRequest, TestResponse> {
+        return Object.assign(super.exchange(request, response), {
+          readRawBody: undefined,
+        });
+      }
+    }
     for (const [engine, message] of [
       [new Forgetful(), "didn't keep"],
       [new Without(), 'gives no raw request bodies'],

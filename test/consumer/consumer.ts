@@ -1,15 +1,13 @@
 // Uses each package's public API the way an app or an engine author would.
 // Type-checked only, against the built declarations; never run.
 import {
-  addressUrl,
   Application,
+  ConfigKey,
   Container,
   HttpError,
-  readParam,
-  readQuery,
   Token,
-  validateBody,
-  type RequestView,
+  type Call,
+  type EngineAddress,
   type Scope,
 } from '@kiotajs/core';
 import {
@@ -27,45 +25,58 @@ import {
 import { buildOpenApi, openapi, type OpenApiDocument } from '@kiotajs/openapi';
 
 const Name = new Token<string>('name');
-const container = new Container().value(Name, 'kiota');
+class Greeter {
+  constructor(readonly name: string) {}
+}
+const container = new Container()
+  .value(Name, 'kiota')
+  .class(Greeter, [Name], { lifetime: 'scoped' });
 const scope: Scope = container.createScope();
 scope.get(Name);
+const greeter: Greeter = scope.get(Greeter);
 
 const hello: ExpressModule = (app) => {
   app.get('/hello', ({ scope: requestScope }) => {
     const request = requestScope.get(ExpressRequest);
     if (request.path === '') throw new HttpError(400);
-    return `Hello, ${requestScope.get(Name)}!`;
+    return `Hello, ${requestScope.get(Name)} from ${greeter.name}!`;
   });
   app.exception(RangeError, 422).group('/users/:id', (users) =>
-    users.get('/posts/:post', ({ params, parseQuery }) => {
-      const ids: { readonly id: string; readonly post: string } = params;
-      return parseQuery((value) => ({ ...ids, value }));
-    }),
+    users
+      .exception(TypeError, 400)
+      .get('/posts/:post', ({ params, readQuery }) => {
+        const ids: { readonly id: string; readonly post: string } = params;
+        return readQuery((value) => ({ ...ids, value }));
+      })
+      .post(
+        '/notes',
+        ({ input }) => {
+          const text: string = input.body.text;
+          return text;
+        },
+        { body: (value: unknown) => ({ text: String(value) }) },
+      ),
   );
+  app.config(new ConfigKey('Port', (source) => Number(source.PORT)));
 };
 const app = new Application(new ExpressEngine()).install(hello);
 
 export async function run(): Promise<void> {
   await using client = await testClient(app);
   await client.get('/hello');
-  await using call = testCall<TestRequest>();
+  await using call = testCall<TestEngine>();
+  const request: TestRequest = call.request;
+  request.headers.get('accept');
   call.scope.get(Name);
+  const typed: Call<TestEngine> = call;
+  typed.param('id');
   for (const check of engineChecks({ create: () => new TestEngine() })) {
     await check.run();
   }
 }
 
-export async function helpers(view: RequestView): Promise<string> {
-  const id: number = await readParam(view, 'id', (value) => Number(value));
-  const name: string = readParam(view, 'name');
-  const query: { page: string } = await readQuery(view, (value) => ({
-    page: String((value as { page?: unknown }).page),
-  }));
-  const body: { ok: boolean } = await validateBody(view, (value) => ({
-    ok: value !== undefined,
-  }));
-  return `${addressUrl({ host: '::1', port: 3000 })}/${String(id)}/${name}/${String(body.ok)}?page=${query.page}`;
+export function where(address: EngineAddress): string {
+  return `${address.url} (${address.host}:${String(address.port)})`;
 }
 
 export function describeApp(app: Application): OpenApiDocument {

@@ -9,21 +9,27 @@ import { checkKey } from './options.js';
 import type { Registration, SingleRegistration } from './registration.js';
 import { Site } from './site.js';
 import { describeKey, type Key } from './token.js';
-import type { ConflictPolicy } from './types.js';
 
 /**
  * What every key maps to: the container's registrations, and each scope's
- * own values (kept in its store). It applies the conflict policy.
+ * own values (kept in its store). A key is registered once, unless a
+ * registration overrides it.
  */
 export class Registry {
   /** The container's own registrations, in registration order. */
   readonly #registrations = new Map<Key, Registration>();
+  /** Whether a service was resolved: overriding is refused from then on. */
+  #resolved = false;
 
   constructor(
-    private readonly policy: ConflictPolicy,
     private readonly ownership: Ownership,
     private readonly root: InstanceStore,
   ) {}
+
+  /** Note that the container resolved a service, so registrations can no longer be overridden. */
+  markResolved(): void {
+    this.#resolved = true;
+  }
 
   /** The container's own registrations, in registration order. */
   entries(): [Key, Registration][] {
@@ -32,15 +38,30 @@ export class Registry {
 
   /**
    * Registers in the container. A `multi` registration adds to the key's
-   * list; a key is either a list or a single registration, never both.
+   * list; a key is either a list or a single registration, never both. One
+   * that overrides replaces whatever the key has.
    */
-  register(key: Key, registration: SingleRegistration, multi: boolean): void {
+  register(
+    key: Key,
+    registration: SingleRegistration,
+    multi: boolean,
+    override = false,
+  ): void {
     this.root.assertOpen();
     checkKey(key);
     if (registration.kind === 'alias')
       checkKey(registration.target, 'alias target');
-    const existing = this.#registrations.get(key);
     const isMulti = multi && registration.kind !== 'alias';
+    if (override && this.#registrations.has(key)) {
+      if (this.#resolved) {
+        throw new RegistrationError(
+          `${describeKey(key)} can't be overridden: the container has resolved services already, which may hold the registration it would replace. Override before anything is resolved (before the app starts).`,
+          { sites: this.sitesOf([key], undefined) },
+        );
+      }
+      this.#registrations.delete(key);
+    }
+    const existing = this.#registrations.get(key);
     if (existing !== undefined && (existing.kind === 'multi') !== isMulti) {
       throw new RegistrationError(
         `${describeKey(key)} mixes multi and single registrations.`,
@@ -48,10 +69,8 @@ export class Registry {
       );
     }
     if (!isMulti && existing !== undefined) {
-      this.#conflict(key, undefined);
-      return;
+      throw this.#conflict(key, undefined);
     }
-    // Only once the registration is accepted, so an ignored one claims nothing.
     if (registration.kind === 'value') {
       this.ownership.reserve(registration.value);
     }
@@ -81,10 +100,7 @@ export class Registry {
         { sites: this.sitesOf([key], undefined) },
       );
     }
-    if (scope.registrations.has(key)) {
-      this.#conflict(key, scope);
-      return;
-    }
+    if (scope.registrations.has(key)) throw this.#conflict(key, scope);
     this.ownership.reserve(value);
     scope.registrations.set(key, {
       kind: 'value',
@@ -93,16 +109,16 @@ export class Registry {
     });
   }
 
-  /** A second registration for `key`: ignored with `keep-first`, else refused. */
-  #conflict(key: Key, scope: InstanceStore | undefined): void {
-    if (this.policy === 'error') {
-      throw new RegistrationError(
-        `${describeKey(key)} is already registered.`,
-        {
-          sites: this.sitesOf([key], scope),
-        },
-      );
-    }
+  /** The error for a second registration of `key`. */
+  #conflict(key: Key, scope: InstanceStore | undefined): RegistrationError {
+    const hint =
+      scope === undefined
+        ? ' To replace it, such as with a test double, pass { override: true }.'
+        : '';
+    return new RegistrationError(
+      `${describeKey(key)} is already registered.${hint}`,
+      { sites: this.sitesOf([key], scope) },
+    );
   }
 
   /**

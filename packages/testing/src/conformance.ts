@@ -1,9 +1,9 @@
 import {
-  addressUrl,
   Application,
   HttpError,
   reply,
   type EngineAddress,
+  type EngineExchange,
   type HttpEngine,
   type HttpMethod,
   type ResponseInfo,
@@ -77,17 +77,25 @@ export function engineChecks<Req, Res>(
 ): readonly EngineCheck[] {
   const send = harness.send ?? defaultSend;
 
-  /** Start an app on a new engine, run `body`, then stop the app. */
+  /**
+   * Start an app on a new engine, run `body`, then stop the app. `setup`
+   * gets `exchangeOf`, the exchange the engine handed the app for a
+   * response object, to read its state as the app does.
+   */
   const withApp = async (
-    setup: (app: Application<HttpEngine<Req, Res>>) => void,
+    setup: (
+      app: Application<HttpEngine<Req, Res>>,
+      exchangeOf: (response: Res) => EngineExchange<Req, Res> | undefined,
+    ) => void,
     body: (
       request: (r: ConformanceRequest) => Promise<ConformanceResponse>,
       app: Application<HttpEngine<Req, Res>>,
     ) => Promise<void>,
   ): Promise<void> => {
     const engine = harness.create();
+    const exchangeOf = watch(engine);
     const app = new Application(engine, { config: {} });
-    setup(app);
+    setup(app, exchangeOf);
     const address = await app.start({ host: '127.0.0.1', port: 0 });
     try {
       await body((request) => send(engine, address, request), app);
@@ -193,11 +201,11 @@ export function engineChecks<Req, Res>(
       ),
     ),
 
-    check('reads a JSON body for call.receive', () =>
+    check('reads a JSON body for call.readBody', () =>
       withApp(
         (app) =>
-          app.post('/echo', ({ receive }) =>
-            receive((body) => ({ echoed: body })),
+          app.post('/echo', ({ readBody }) =>
+            readBody((body) => ({ echoed: body })),
           ),
         async (request) => {
           const response = await request({
@@ -274,14 +282,15 @@ export function engineChecks<Req, Res>(
     ),
 
     check('tells hooks the final status, once the response is sent', () => {
-      const seen: { info?: ResponseInfo; headersSent?: boolean } = {};
+      const seen: { info?: ResponseInfo; headersSent?: boolean | undefined } =
+        {};
       return withApp(
-        (app) =>
+        (app, exchangeOf) =>
           app
             .get('/', () => reply(202, 'accepted'))
             .onResponse(({ response }, info) => {
               seen.info = info;
-              seen.headersSent = app.engine.headersSent(response);
+              seen.headersSent = exchangeOf(response)?.headersSent();
             }),
         async (request) => {
           const response = await request({ method: 'GET', path: '/' });
@@ -296,9 +305,9 @@ export function engineChecks<Req, Res>(
     check('reports headersSent as false before the response', () => {
       let before: boolean | undefined;
       return withApp(
-        (app) =>
+        (app, exchangeOf) =>
           app.get('/', ({ response }) => {
-            before = app.engine.headersSent(response);
+            before = exchangeOf(response)?.headersSent();
             return 'ok';
           }),
         async (request) => {
@@ -335,17 +344,18 @@ export function engineChecks<Req, Res>(
       'aborts call.signal when the client goes away, not after a response',
       async () => {
         const engine = harness.create();
-        // Optional: an engine without it has a call.signal that never aborts.
-        if (engine.signal === undefined) return;
+        const exchangeOf = watch(engine);
         let entered: () => void = () => undefined;
         const inHandler = new Promise<void>((resolve) => {
           entered = resolve;
         });
         let completed: AbortSignal | undefined;
+        let supported = false as boolean;
         let left: AbortSignal | undefined;
         const app = new Application(engine, { config: {} })
-          .get('/quick', ({ signal }) => {
+          .get('/quick', ({ signal, response }) => {
             completed = signal;
+            supported = exchangeOf(response)?.signal !== undefined;
             return 'done';
           })
           .get('/hang', ({ signal }) => {
@@ -364,6 +374,8 @@ export function engineChecks<Req, Res>(
             path: '/quick',
           });
           equal(quick.status, 200, 'GET /quick status');
+          // Optional: an engine without it has a call.signal that never aborts.
+          if (!supported) return;
           await delay(20);
           equal(completed?.aborted, false, 'signal after a complete response');
           const client = new AbortController();
@@ -486,7 +498,7 @@ async function defaultSend<Req, Res>(
     headers.set('content-type', 'application/json');
     body = JSON.stringify(request.json);
   }
-  const response = await fetch(`${addressUrl(address)}${request.path}`, {
+  const response = await fetch(`${address.url}${request.path}`, {
     method: request.method,
     headers,
     body: body ?? null,
@@ -547,4 +559,30 @@ function delay(ms: number): Promise<void> {
 /** Wait up to a second for `condition`: hooks may run just after the client has its response. */
 async function eventually(condition: () => boolean): Promise<void> {
   for (let i = 0; i < 100 && !condition(); i++) await delay(10);
+}
+
+/**
+ * Wrap `engine`'s `route` and `fallback`, so that the exchange of each
+ * request can be found by its response object: what the function returned
+ * does.
+ */
+function watch<Req, Res>(
+  engine: HttpEngine<Req, Res>,
+): (response: Res) => EngineExchange<Req, Res> | undefined {
+  const exchanges = new Map<unknown, EngineExchange<Req, Res>>();
+  const seen =
+    (handle: (exchange: EngineExchange<Req, Res>) => Promise<void>) =>
+    (exchange: EngineExchange<Req, Res>): Promise<void> => {
+      exchanges.set(exchange.response, exchange);
+      return handle(exchange);
+    };
+  const route = engine.route.bind(engine);
+  const fallback = engine.fallback.bind(engine);
+  engine.route = (given) => {
+    route({ ...given, handle: seen((exchange) => given.handle(exchange)) });
+  };
+  engine.fallback = (handle) => {
+    fallback(seen(handle));
+  };
+  return (response) => exchanges.get(response);
 }

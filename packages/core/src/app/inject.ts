@@ -18,7 +18,7 @@ const KEYS = new WeakMap<object, readonly Key[]>();
 /**
  * Give a function handler or interceptor its services as arguments, named
  * up front so `start` can check them: `start` fails if one isn't
- * registered (or declared with `app.declareScopeValue`), as it does for
+ * registered (or declared with `app.scopeValue`), as it does for
  * `service(key)`. Each request resolves them from its scope, in the order
  * of `keys`, and passes them before the handler's own arguments (the call,
  * and for an interceptor `next`), so any lifetime works.

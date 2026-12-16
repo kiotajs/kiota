@@ -29,11 +29,32 @@ export interface Resolver {
   has(key: Key): boolean;
 }
 
+/**
+ * The keys for a constructor's parameters `A`, in order, as `class` takes
+ * them: a token or class for each, typed by the parameter (a string or
+ * symbol key fits any).
+ */
+export type DependencyKeys<A extends readonly unknown[]> = {
+  readonly [I in keyof A]: Key<A[I]>;
+};
+
 /** Builds a service. Resolve dependencies through `resolver`, never through a captured container. */
 export type Factory<T> = (resolver: Resolver) => T;
 
+/** Options for `alias`; `value`, `factory` and `class` take them too. */
+export interface OverrideOptions {
+  /**
+   * Replace what the key already has (a single registration, or a whole
+   * multi list), instead of throwing because it is taken: how a test puts
+   * a double in place of a service a module registered. Allowed only until
+   * the container resolves its first service, so that every service sees
+   * the replacement. With nothing to replace, it registers as usual.
+   */
+  readonly override?: boolean;
+}
+
 /** Options for `value`; `factory` and `class` take them too. */
-export interface ValueOptions {
+export interface ValueOptions extends OverrideOptions {
   /**
    * Add to a list instead of claiming the key, so several modules can
    * contribute. Read the list with `getAll`.
@@ -64,27 +85,6 @@ export type RegistrationOptions<T = unknown> = ValueOptions &
         readonly dispose?: Disposer<Awaited<T>>;
       }
   );
-
-/**
- * What a second registration for a key does:
- *
- * - `error`: throw `RegistrationError`. The default: two modules claiming
- *   one key is usually a mistake.
- * - `keep-first`: ignore the new registration. Handy in tests: register the
- *   test doubles first, then the app's modules, whose own registrations for
- *   those keys are skipped.
- */
-export type ConflictPolicy = 'error' | 'keep-first';
-
-/** Options for `new Container(options)`. */
-export interface ContainerOptions {
-  /**
-   * What a second registration for the same key does. Applies to the
-   * container and to each scope's values. Multi registrations add to their
-   * list and never conflict. Defaults to `error`.
-   */
-  readonly onConflict?: ConflictPolicy;
-}
 
 /** Options for `container.validate`. */
 export interface ValidateOptions {

@@ -56,7 +56,7 @@ describe('Registration sites in errors', () => {
     expect(error.sites.get('k')).toMatch(first);
     expect(error.message).toMatch(
       new RegExp(
-        `^"k" is already registered\\.\\n  "k": registered at ${first}\\d+$`,
+        `^"k" is already registered\\. To replace it, such as with a test double, pass \\{ override: true \\}\\.\\n  "k": registered at ${first}\\d+$`,
       ),
     );
   });

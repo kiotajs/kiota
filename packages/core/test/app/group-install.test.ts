@@ -51,7 +51,7 @@ describe('Modules installed in a group', () => {
     ]);
   });
 
-  it('add everything else to the app', async () => {
+  it('add their exception handlers to the group, everything else to the app', async () => {
     const engine = new FakeEngine();
     const events: string[] = [];
     class Oops extends Error {}
@@ -80,7 +80,7 @@ describe('Modules installed in a group', () => {
       });
     await app.start();
 
-    expect((await engine.send('GET', '/top')).status).toBe(418);
+    await expect(engine.send('GET', '/top')).rejects.toBeInstanceOf(Oops);
     expect((await engine.send('GET', '/g/oops')).status).toBe(418);
     expect(events).toEqual(['start', 'response /top', 'response /g/oops']);
   });
