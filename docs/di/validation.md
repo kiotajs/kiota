@@ -56,7 +56,8 @@ What it does and doesn't do:
   passes, since `Database` is registered; `Database` itself is what fails.
 - Scoped and transient services aren't built by default: that needs a scope, and makes throwaway instances. Pass
   `scoped: true` to build each scoped service too (see below). Transient services are never built; resolve one
-  yourself to check it, for example in a test.
+  yourself to check it, for example in a test. A class registered with its dependencies, `class(X, [A, B])`, is still
+  checked without building: each key it names must be registered (or one of `scopeValues`).
 - The singletons it builds stay cached, as if you had resolved them, and are disposed with the container.
 - It throws `DisposedError` if the container is, or becomes, disposed while it runs.
 - An alias to a key that only scopes provide, with `scope.value`, points at nothing as far as the container knows. Name

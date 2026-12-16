@@ -182,14 +182,8 @@ class OrderReportHandler implements RequestHandler {
 const orders: ExpressModule = (app) => {
   app.container
     .class(Database)
-    .factory(Transaction, (r) => new Transaction(r.get(Database)), {
-      lifetime: 'scoped',
-    })
-    .factory(
-      CreateOrderHandler,
-      (r) => new CreateOrderHandler(r.get(Transaction)),
-      { lifetime: 'scoped' },
-    )
+    .class(Transaction, [Database], { lifetime: 'scoped' })
+    .class(CreateOrderHandler, [Transaction], { lifetime: 'scoped' })
     .class(OrderReportHandler);
   app
     .post('/orders/:id', service(CreateOrderHandler))

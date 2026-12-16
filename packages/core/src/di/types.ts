@@ -29,6 +29,15 @@ export interface Resolver {
   has(key: Key): boolean;
 }
 
+/**
+ * The keys for a constructor's parameters `A`, in order, as `class` takes
+ * them: a token or class for each, typed by the parameter (a string or
+ * symbol key fits any).
+ */
+export type DependencyKeys<A extends readonly unknown[]> = {
+  readonly [I in keyof A]: Key<A[I]>;
+};
+
 /** Builds a service. Resolve dependencies through `resolver`, never through a captured container. */
 export type Factory<T> = (resolver: Resolver) => T;
 

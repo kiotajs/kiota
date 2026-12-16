@@ -25,15 +25,21 @@ import {
 import { buildOpenApi, openapi, type OpenApiDocument } from '@kiotajs/openapi';
 
 const Name = new Token<string>('name');
-const container = new Container().value(Name, 'kiota');
+class Greeter {
+  constructor(readonly name: string) {}
+}
+const container = new Container()
+  .value(Name, 'kiota')
+  .class(Greeter, [Name], { lifetime: 'scoped' });
 const scope: Scope = container.createScope();
 scope.get(Name);
+const greeter: Greeter = scope.get(Greeter);
 
 const hello: ExpressModule = (app) => {
   app.get('/hello', ({ scope: requestScope }) => {
     const request = requestScope.get(ExpressRequest);
     if (request.path === '') throw new HttpError(400);
-    return `Hello, ${requestScope.get(Name)}!`;
+    return `Hello, ${requestScope.get(Name)} from ${greeter.name}!`;
   });
   app.exception(RangeError, 422).group('/users/:id', (users) =>
     users

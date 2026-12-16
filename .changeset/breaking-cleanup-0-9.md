@@ -17,6 +17,8 @@ Breaking: a cleanup of the API before 1.0. Each change below says how to move to
 
 **Replacing a registration is explicit.** `new Container({ onConflict: 'keep-first' })` is gone, and `new Container()` takes no options. Register the replacement with `{ override: true }` instead, such as `container.value(Clock, fixedClock, { override: true })`; it is refused once the container has resolved services. A duplicate registration without it still throws, now with a hint.
 
+**Classes with constructor arguments.** `container.class(ctor, deps, options?)` and `class(key, ctor, deps, options?)` register a class built with the services its keys name, one per constructor parameter in order: `.class(SignupService, [Mailer, Clock])` in place of `.factory(SignupService, (r) => new SignupService(r.get(Mailer), r.get(Clock)))`. TypeScript checks each key against its parameter. `validate()` checks the keys of the services it doesn't build too (transient ones, and scoped ones without `scoped: true`). `class(ctor)` on a class whose constructor takes arguments now throws instead of calling it with none.
+
 **Config only through `ConfigKey`.** `app.config(key, schema, options)` is gone: make a key with `new ConfigKey(description, schema, options)` and pass it to `app.config(key)`. `ConfigSchema` is folded into `Schema`.
 
 **Smaller renames and removals.**
