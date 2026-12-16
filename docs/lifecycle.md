@@ -12,14 +12,15 @@ down gracefully, and the hooks a module can run along the way.
    afterwards they throw `ApplicationError`.
 2. **`start(options?)`** reads the [configuration](configuration.md), validates the container (building every singleton,
    see [validation](di/validation.md#validation-at-startup), and the scoped services too with
-   [`checks.scoped`](#check-scoped-services-at-start)), checks that every handler and interceptor service is
-   registered, hands the routes to the engine (which refuses a path it can't serve), runs the start hooks, starts the engine, logs the address (`Listening on http://...`) and runs the ready hooks. It resolves to
-   the address the engine listens on. If any step fails, the app stops and `start` rethrows, so a bad config, a bad path
-   or a taken port fails at boot, not on the first request.
+   [`checks.scoped`](#check-scoped-services-at-start)), checks that every handler and interceptor service is registered,
+   hands the routes to the engine (which refuses a path it can't serve), runs the start hooks, starts the engine, logs
+   the address (`Listening on http://...`) and runs the ready hooks. It resolves to the address the engine listens on.
+   If any step fails, the app stops and `start` rethrows, so a bad config, a bad path or a taken port fails at boot, not
+   on the first request.
 3. **`stop(options?)`** runs the stopping hooks, stops the engine, which stops accepting connections, lets requests in
    flight finish and closes keep-alive connections as their requests end, runs the stop hooks, then disposes the
-   container. It is safe to call more than once, and during `start`, which it waits for. `app[Symbol.asyncDispose]()` calls
-   it too, so `await using app = ...` stops the app where the runtime has `await using` (Node.js 24 and later).
+   container. It is safe to call more than once, and during `start`, which it waits for. `app[Symbol.asyncDispose]()`
+   calls it too, so `await using app = ...` stops the app where the runtime has `await using` (Node.js 24 and later).
 
 ## Graceful shutdown
 
@@ -108,7 +109,7 @@ A module can run code as the app starts and stops:
 - `app.onStop(hook)` runs when the app stops, after the engine has stopped (no request is running) and before the
   container is disposed (services still work): stop the job, flush a buffer. Hooks run in reverse order, so the last one
   started stops first. One that throws doesn't stop the others or the disposal; `stop` rethrows its error.
-- `app.onReady(hook)` runs once the engine listens, with its address (`{ host, port }`): register with service
+- `app.onReady(hook)` runs once the engine listens, with its address (`{ host, port, url }`): register with service
   discovery, mark the app ready. Requests may already be arriving. Hooks run in the order they were added; if one
   throws, the app stops and `start` rejects.
 - `app.onStopping(hook)` runs first thing when a listening app stops, before the engine stops, so requests are still

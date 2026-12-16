@@ -41,7 +41,7 @@ class Mailer {
 
 const mail: Module = (app) => {
   app.config(MailSettings);
-  app.container.factory(Mailer, (r) => new Mailer(r.get(MailSettings)));
+  app.container.class(Mailer, [MailSettings]);
   app.get('/sender', ({ scope }) => scope.get(Mailer).settings.MAIL_FROM);
 };
 
@@ -66,8 +66,8 @@ try {
 ```
 
 The settings are frozen: their plain objects and arrays, all the way down, are copies that can't be changed, so one
-service can't change what another sees. Class instances a schema makes, such as a `URL`, are kept as they are. For a key
-that isn't a `ConfigKey`, such as a string, pass the schema too: `app.config('mail', schema)`.
+service can't change what another sees. Class instances a schema makes, such as a `URL`, are kept as they are.
+`app.config` takes only a `ConfigKey`, since the key is what carries the schema and types the settings.
 
 Modules that need the same settings can each call `app.config(MailSettings)`: registering a key again with the same
 schema and section does nothing, so a module states what it reads without knowing who else does. Another schema or

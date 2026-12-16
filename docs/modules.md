@@ -60,8 +60,8 @@ same key throw, unless the second passes `{ override: true }`, as a test that re
 A group can install a module too: `group.install(module)`. The module's routes, interceptors and exception handlers then
 go into the group, so they take its prefix, its documentation (tags, responses) and its interceptors, and the module's
 own interceptors and exception handlers apply only to its group's routes. Everything else it adds (services,
-configuration, hooks) is the app's, as if it were installed on the app. The module's paths are relative to wherever it is installed; `app.prefix` reads the
-group's prefix.
+configuration, hooks) is the app's, as if it were installed on the app. The module's paths are relative to wherever it
+is installed; `app.prefix` reads the group's prefix.
 
 ```ts
 import { Application, HttpError, type Module } from '@kiotajs/core';

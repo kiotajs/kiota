@@ -62,8 +62,8 @@ with its `TestExchange`, and `packages/express/src/engine.ts` is a full one on a
 
 `engineChecks` in `@kiotajs/testing` turns the rules above into checks to run with your test runner: routing and the
 fallback, and the exchange's `readRequest`, `readBody`, `respond`, `headersSent`, `statusCode`, `finished` and `signal`,
-errors the app leaves to the engine, and `stop` (waiting for requests in flight, and closing them after `timeout`). Each check
-starts an application on a new engine from `create` and stops it. `ExpressEngine` and `TestEngine` pass them all.
+errors the app leaves to the engine, and `stop` (waiting for requests in flight, and closing them after `timeout`). Each
+check starts an application on a new engine from `create` and stops it. `ExpressEngine` and `TestEngine` pass them all.
 
 ```ts no-run
 import { describe, it } from 'vitest';

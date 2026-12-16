@@ -2,8 +2,8 @@
 
 `@kiotajs/openapi` builds an [OpenAPI 3.1](https://spec.openapis.org/oas/v3.1.1) document from the routes of an app:
 their paths, the input schemas they [declare](requests.md#declare-the-input) and the
-[documentation](routing.md#describe-routes) in their options. Clients and tools (code generators, API explorers, contract
-tests) build against it, and it can't drift from the code, since the same schemas check the requests.
+[documentation](routing.md#describe-routes) in their options. Clients and tools (code generators, API explorers,
+contract tests) build against it, and it can't drift from the code, since the same schemas check the requests.
 
 ```sh
 npm install @kiotajs/openapi
@@ -59,7 +59,9 @@ try {
 ```
 
 For a document without a server, such as one written to a file by a build script or checked in a test, call
-`buildOpenApi(app.routes(), options)`: it takes the same options and returns the document.
+`buildOpenApi(app.routes(), options)`: it takes the same options and returns the document. The module can also hand
+the document it built to `onBuild(document)`, as the app starts; with `path: false` it serves nothing, so `onBuild` is
+the only way to read it.
 
 ## What the document says
 
@@ -73,10 +75,10 @@ For each route, unless it is `hidden`:
 - **The request body**, from the `body` schema, as `application/json`, required unless the schema accepts no body
   (such as Zod's `.optional()`).
 - **Responses**, from `responses`: a schema, or `{ description, schema, contentType, headers }`. To check that routes
-  send what these say, see [Check responses against their schemas](responses.md#check-responses-against-their-schemas). The description
-  defaults to the status text, such as `Not Found`. An error status (`4xx`, `5xx`) without a schema is documented as
-  Problem Details (`application/problem+json`), as `HttpError` sends it. A route that declares input also gets the
-  `400` its schemas answer with, which lists each problem under `errors`, unless it documents a `400` itself.
+  send what these say, see [Check responses against their schemas](responses.md#check-responses-against-their-schemas).
+  The description defaults to the status text, such as `Not Found`. An error status (`4xx`, `5xx`) without a schema is
+  documented as Problem Details (`application/problem+json`), as `HttpError` sends it. A route that declares input also
+  gets the `400` its schemas answer with, which lists each problem under `errors`, unless it documents a `400` itself.
 - **Security**, from `security`, a route's or its group's: `[{ bearerAuth: [] }]`, each entry a set of schemes that
   together let a request in. `[]` marks a public route under a document or group that requires something, such as a
   login route. Declare the schemes in `document.components.securitySchemes`. It documents only: an interceptor does the
@@ -154,16 +156,16 @@ const [since] = operation.parameters;
 console.log(since?.name, since?.schema.type, since?.schema.format); // since string date-time
 ```
 
-`z.iso.datetime()` accepts only UTC times ending in `Z`, which is what `toISOString` produces; pass `{ offset: true }` to
-accept offsets such as `+02:00` from clients. To check a response in a test, parse its JSON with the response schema:
+`z.iso.datetime()` accepts only UTC times ending in `Z`, which is what `toISOString` produces; pass `{ offset: true }`
+to accept offsets such as `+02:00` from clients. To check a response in a test, parse its JSON with the response schema:
 the string it holds is what a client gets.
 
 ## Problems
 
-The document is never refused as a whole. What can't be described is reported, and left out or documented as any
-value (`{}`): a function schema or a schema library without Standard JSON Schema, a Zod type JSON Schema can't express
-(such as `z.date()`; see [Dates](#dates)), a path OpenAPI can't express, or an `operationId` used twice. The module logs each problem as a
-warning with `app.log`; pass `onWarning` to handle them yourself, such as to fail a test.
+The document is never refused as a whole. What can't be described is reported, and left out or documented as any value
+(`{}`): a function schema or a schema library without Standard JSON Schema, a Zod type JSON Schema can't express (such
+as `z.date()`; see [Dates](#dates)), a path OpenAPI can't express, or an `operationId` used twice. The module logs each
+problem as a warning with `app.log`; pass `onWarning` to handle them yourself, such as to fail a test.
 
 `toJsonSchema(schema, io)` converts what Standard JSON Schema doesn't cover: return a JSON Schema, or `undefined` to
 leave the schema to the default conversion.

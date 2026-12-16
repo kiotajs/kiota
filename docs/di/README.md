@@ -56,7 +56,7 @@ const container = new Container()
       db.close();
     },
   })
-  .factory(UserRepository, (r) => new UserRepository(r.get(Database)))
+  .class(UserRepository, [Database])
   .class(RequestContext, { lifetime: 'scoped' });
 
 // 4. Check every singleton can be built before serving anything.
@@ -81,6 +81,8 @@ Things to notice:
   with no casts.
 - A factory receives a resolver (`r`) and asks it for its dependencies. That is how the container knows what depends on
   what, so it can report a missing service or a cycle with the whole chain that led to it.
+- A class whose constructor only takes services needs no factory: `class(UserRepository, [Database])` lists the keys of
+  its parameters, in order, and TypeScript checks each against its parameter.
 - Registration methods return the container, so they chain.
 
 ## In this section

@@ -46,7 +46,8 @@ The `@kiotajs` packages share one version and are released together, so keep the
 
 ## Configure TypeScript
 
-Add a `tsconfig.json`. kiota needs Node.js module resolution, and `ESNext.Disposable` for the types of `Symbol.asyncDispose`:
+Add a `tsconfig.json`. kiota needs Node.js module resolution, and `ESNext.Disposable` for the types of
+`Symbol.asyncDispose`:
 
 ```json
 {

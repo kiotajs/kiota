@@ -10,9 +10,9 @@ change the response. Use it for what many routes share, such as authentication, 
 `app.intercept(interceptor)` wraps every route's handler. An interceptor receives the call and `next`, a
 `RequestHandler` for the rest of the chain: `next.handle(call)` runs the next interceptor and finally the handler, and
 resolves to what it returned. Return that, or something else to replace the response; skip `next` to answer without the
-handler. What you pass to `next.handle` is the call the rest sees, so an interceptor can hand on a changed one (`{
-...call, request }`); `readBody`, `readQuery` and `param` still read the request the engine received. The first interceptor added is
-the outermost, and they all run inside the request's scope, so they can resolve from it too.
+handler. What you pass to `next.handle` is the call the rest sees, so an interceptor can hand on a changed one
+(`{ ...call, request }`); `readBody`, `readQuery` and `param` still read the request the engine received. The first
+interceptor added is the outermost, and they all run inside the request's scope, so they can resolve from it too.
 
 Because `next` is a plain `RequestHandler`, a test can call an interceptor with a stub (see [Testing](testing.md)).
 
@@ -83,9 +83,7 @@ class RequireApiKey implements Interceptor {
 const app = new Application(new ExpressEngine())
   .intercept(service(RequireApiKey))
   .get('/', () => 'welcome');
-app.container
-  .class(ApiKeys)
-  .factory(RequireApiKey, (r) => new RequireApiKey(r.get(ApiKeys)));
+app.container.class(ApiKeys).class(RequireApiKey, [ApiKeys]);
 
 const client = await testClient(app);
 try {
@@ -153,9 +151,7 @@ const app = new Application(engine)
 try {
   app.container
     .class(Authenticate)
-    .factory(Profile, (r) => new Profile(r.get(CurrentUser)), {
-      lifetime: 'scoped',
-    });
+    .class(Profile, [CurrentUser], { lifetime: 'scoped' });
   await app.start();
 
   console.log((await engine.get('/me')).status); // 401
@@ -174,7 +170,7 @@ which `start` can't see coming, since the value only exists while a request runs
 the key, so that `start` with [`checks.scoped`](lifecycle.md#check-scoped-services-at-start) can check the scoped
 services that need it. The handler must be `scoped` (or
 resolve the value from `call.scope`), since a singleton is built once, outside any request. Forget it, and `start` fails
-with a `NotRegisteredError` that says to make the handler scoped.
+with a `ValidationError` that says to make the handler scoped.
 
 ## For a route or a group
 

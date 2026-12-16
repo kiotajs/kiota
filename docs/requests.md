@@ -40,8 +40,8 @@ the schemas returned, typed, as `call.input`. A schema is either:
 
 The `params` schema gets the path parameters as strings, such as `{ id: '7' }`. The `query` schema gets an object with a
 string for each key given once, and an array of strings for a key given more than once, so a list that may have one
-entry should accept both. A value a schema refuses answers `400` with Problem Details whose `errors` name what was wrong,
-with each message and path, so a handler never sees a bad id, page or body:
+entry should accept both. A value a schema refuses answers `400` with Problem Details whose `errors` name what was
+wrong, with each message and path, so a handler never sees a bad id, page or body:
 
 ```ts
 import { z } from 'zod';
@@ -90,12 +90,12 @@ try {
 ```
 
 The checks run in order: path parameters, then the query, then the body, and the first that fails answers. `input` has a
-member for each schema the route declares, and nothing else; interceptors, which run before the checks, see it empty, and so do exception handlers and response hooks,
-which get the call the request started with.
-`params` stays the strings, whatever the `params` schema returns.
+member for each schema the route declares, and nothing else; interceptors, which run before the checks, see it empty,
+and so do exception handlers and response hooks, which get the call the request started with. `params` stays the
+strings, whatever the `params` schema returns.
 
-Declared schemas are also what tools such as an OpenAPI generator read, through [`app.routes()`](routing.md#describe-routes),
-so the documentation and the validation can't drift apart.
+Declared schemas are also what tools such as an OpenAPI generator read, through
+[`app.routes()`](routing.md#describe-routes), so the documentation and the validation can't drift apart.
 
 A function schema works without any library. Whatever it throws becomes the `400`, except an `HttpError`, which is sent
 as is:
@@ -130,8 +130,48 @@ try {
 }
 ```
 
-A handler written for a plain `Call`, such as a `service()` class, fits any route, whatever it declares; to read the
-checked input, type its call with it, such as `Call<ExpressEngine, Params, { readonly body: NewUser }>`.
+A handler written for a plain `Call`, such as a `service()` class, fits any route, whatever it declares. To read the
+checked input, give its `Call` the input as its third type argument, after the engine and the parameters:
+
+```ts
+import { z } from 'zod';
+import {
+  Application,
+  reply,
+  service,
+  type Call,
+  type HttpEngine,
+  type Params,
+} from '@kiotajs/core';
+import { TestEngine } from '@kiotajs/testing';
+
+const NewNote = z.object({ text: z.string().min(1) });
+interface NewNoteInput {
+  readonly body: z.output<typeof NewNote>;
+}
+
+class CreateNote {
+  handle({ input }: Call<HttpEngine, Params, NewNoteInput>): unknown {
+    return reply(201, { text: input.body.text });
+  }
+}
+
+const engine = new TestEngine();
+const app = new Application(engine).post('/notes', service(CreateNote), {
+  body: NewNote,
+});
+app.container.class(CreateNote);
+try {
+  await app.start();
+  console.log((await engine.post('/notes', { body: { text: 'hi' } })).body); // { text: 'hi' }
+  console.log((await engine.post('/notes', { body: { text: '' } })).status); // 400
+} finally {
+  await app.stop();
+}
+```
+
+`HttpEngine` stands for any engine, as it does when the engine is left out; name yours, such as `ExpressEngine`, to
+type `call.request` and `call.response` too.
 
 TypeScript reads the schemas before it types the handler, except when the options hold an inline interceptor whose
 parameters aren't typed: then it types the handler first, without them. Give such an interceptor typed parameters
@@ -140,8 +180,8 @@ parameters aren't typed: then it types the handler first, without them. Give suc
 ## Reading the body
 
 Code that doesn't know its route's schemas, such as a handler class or an interceptor, reads the body itself:
-`call.readBody(schema)` reads it, checks it against `schema` (the kinds a route's schemas take), and returns it typed. An
-invalid body answers `400` as above, and the code doesn't run past `readBody`. The engine reads the body once per
+`call.readBody(schema)` reads it, checks it against `schema` (the kinds a route's schemas take), and returns it typed.
+An invalid body answers `400` as above, and the code doesn't run past `readBody`. The engine reads the body once per
 request, so `readBody` can be called more than once, and alongside a route's `body` schema. `call.readQuery(schema)`
 does the same for the query string.
 
@@ -236,8 +276,8 @@ await app.stop();
 When the error that ends the request is the signal's `reason` (what `fetch` and `signal.throwIfAborted()` reject with),
 the app ends the request quietly: there is nobody to answer, so it isn't logged as a failure or left to the engine, and
 `onResponse` hooks get it as `error` with no `status`. Any other error is handled as usual. The signal never aborts once
-the response is complete, nor on an engine that can't tell (`EngineExchange.signal` is optional; Express and `TestEngine`
-have it). In unit tests, `testCall({ signal })` takes the signal to use.
+the response is complete, nor on an engine that can't tell (`EngineExchange.signal` is optional; Express and
+`TestEngine` have it). In unit tests, `testCall({ signal })` takes the signal to use.
 
 ## Details
 

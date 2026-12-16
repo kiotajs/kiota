@@ -50,9 +50,7 @@ class UserHandler implements RequestHandler {
 }
 
 const users: ExpressModule = (app) => {
-  app.container
-    .class(UserRepository)
-    .factory(UserHandler, (r) => new UserHandler(r.get(UserRepository)));
+  app.container.class(UserRepository).class(UserHandler, [UserRepository]);
   app.get('/users/:id', service(UserHandler));
 };
 
@@ -98,9 +96,9 @@ Which lifetime to give a handler depends on what it needs, and the same choice a
 
 **Read the request from the call.** Start here. The constructor takes what lives as long as the app, and `handle` reads
 everything about the request from the call: `params`, `query` and `headers` (see [Reading the
-request](requests.md#reading-the-request)), `call.readBody(schema)` for the body. `start` builds every singleton while it
-validates the container (see [validation](di/validation.md#validation-at-startup)), so a handler whose dependencies are
-missing or broken fails at boot, not on the first request. A singleton can't take a request-scoped service in its
+request](requests.md#reading-the-request)), `call.readBody(schema)` for the body. `start` builds every singleton while
+it validates the container (see [validation](di/validation.md#validation-at-startup)), so a handler whose dependencies
+are missing or broken fails at boot, not on the first request. A singleton can't take a request-scoped service in its
 constructor: the [scope rule](di/resolution.md#the-scope-rule) forbids it, and `start` fails with a `ScopeError` if one
 does. That includes the request itself (`ExpressRequest`), which is why it comes through the call.
 
@@ -108,9 +106,11 @@ does. That includes the request itself (`ExpressRequest`), which is why it comes
 only, such as a transaction or unit of work that the scope commits as it closes, or the current user built from the
 request, register the handler as `scoped` and take the service in its constructor. The handler is then built for each
 request, from that request's scope, so its dependencies are plain constructor parameters and a test passes them in. It
-costs one construction per request, and `start` doesn't build scoped services, so a broken factory shows up on the first
-request (a test with [`testClient`](testing.md) finds it). Keep reading the request from the call even here, rather than
-taking `ExpressRequest` in the constructor: the handler then works with any call it's given.
+costs one construction per request. `start` doesn't build scoped services, but it does check the keys a class registered
+with `class(ctor, deps)` names, so a missing one fails at boot; a factory that throws still shows up on the first
+request (a test with [`testClient`](testing.md) finds it, as does
+[`checks.scoped`](lifecycle.md#check-scoped-services-at-start)). Keep reading the request from the call even here,
+rather than taking `ExpressRequest` in the constructor: the handler then works with any call it's given.
 [Interceptors](interceptors.md#pass-on-what-an-interceptor-found) shows an interceptor handing such a handler the
 signed-in user.
 
@@ -312,7 +312,7 @@ try {
 }
 ```
 
-For an engine's own request types, name them: `InterceptorFunction<Request, Response>` with Express's.
+For an engine's own request and response types, name the engine: `InterceptorFunction<ExpressEngine>`.
 
 `inject` checks that the keys are registered, and container validation builds the singletons among them; what a scoped
 service's factory resolves is still found on the first request (see [the table below](#what-start-checks)). To call an
@@ -329,11 +329,12 @@ first request that reaches it, with a `NotRegisteredError` that the client gets 
 | A key named with `service()`, for a handler or an interceptor    | Yes: it must be registered.                         |
 | A key named with `inject()`, for a function                      | Yes: it must be registered (or a scope value).      |
 | What a singleton's factory resolves, handlers included           | Yes: validation builds every singleton.             |
+| The keys a `class(ctor, deps)` registration names, any lifetime  | Yes: each must be registered (or a scope value).    |
 | What a `scoped` or `transient` service's factory resolves        | No: it is built on the first request that needs it. |
 | `call.scope.get(Key)` in a function, a `handle` method or a hook | No: it runs only when a request reaches that line.  |
 
-So prefer `service()` handlers, registered as singletons with their dependencies in the constructor, or functions that
-name theirs with `inject()`: those are the shapes `start` checks. Keep bare function handlers for routes that resolve
-nothing, such as a health check. Where a route
-does reach the container at request time, through `call.scope` or a scoped service, a test that calls it with
-[`testClient`](testing.md) is what finds a missing registration.
+So prefer `service()` handlers whose dependencies are in the constructor, registered with `class(ctor, deps)`, or
+functions that name theirs with `inject()`: those are the shapes `start` checks. Keep bare function handlers for routes
+that resolve nothing, such as a health check. Where a route does reach the container at request time, through
+`call.scope` or a scoped service, a test that calls it with [`testClient`](testing.md) is what finds a missing
+registration.
