@@ -14,12 +14,8 @@ import express, {
 import {
   HttpError,
   Token,
-  type EngineExchange,
-  type EngineRoute,
-  type EngineStartOptions,
   type HttpEngine,
   type HttpMethod,
-  type ListenAddress,
   type Logger,
   type Module,
   type Reply,
@@ -27,6 +23,12 @@ import {
   type Routes,
   type StopOptions,
 } from '@kiotajs/core';
+import type {
+  EngineExchange,
+  EngineRoute,
+  EngineStartOptions,
+  ListenAddress,
+} from '@kiotajs/core/engine';
 
 /** The current request, in each request's scope. */
 export const ExpressRequest: Token<Request> = new Token<Request>(

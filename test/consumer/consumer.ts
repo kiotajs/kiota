@@ -44,10 +44,15 @@ const hello: ExpressModule = (app) => {
   app.exception(RangeError, 422).group('/users/:id', (users) =>
     users
       .exception(TypeError, 400)
-      .get('/posts/:post', ({ params, readQuery }) => {
-        const ids: { readonly id: string; readonly post: string } = params;
-        return readQuery((value) => ({ ...ids, value }));
-      })
+      .get(
+        '/posts/:post',
+        ({ params, input }) => {
+          const ids: { readonly id: string; readonly post: string } = params;
+          const page: number = input.query.page;
+          return { ...ids, page };
+        },
+        { query: (value: unknown) => ({ page: Number(value) }) },
+      )
       .post(
         '/notes',
         ({ input }) => {
@@ -69,7 +74,8 @@ export async function run(): Promise<void> {
   request.headers.get('accept');
   call.scope.get(Name);
   const typed: Call<TestEngine> = call;
-  typed.param('id');
+  const id: string | undefined = typed.params.id;
+  console.log(id);
   for (const check of engineChecks({ create: () => new TestEngine() })) {
     await check.run();
   }

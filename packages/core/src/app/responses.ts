@@ -2,6 +2,7 @@ import { HttpError, isReply, Reply } from './http.js';
 import type { Logger } from './log.js';
 import { projector, toJsonValue, type Projector } from './project.js';
 import { check, type StandardSchema, type ValidationIssue } from './schema.js';
+import { toJsonSchema, type JsonSchemaConverter } from './json-schema.js';
 import type { ResponseDoc, RouteInfo, RouteResponses } from './types.js';
 
 /**
@@ -15,7 +16,7 @@ export type ResponseValidation = 'off' | 'strip' | 'warn' | 'throw';
 
 /**
  * A response didn't match the schema its route documents for its status,
- * with `checks: { responses: 'throw' }`. It fails the request as an error the
+ * with `responses: 'throw'`. It fails the request as an error the
  * handler threw, and is logged. Unless a handler for
  * `ResponseValidationError` answers it, it is answered with a `500` whose
  * Problem Details say what didn't match (`detail`, and each issue under
@@ -73,6 +74,7 @@ export class ResponseChecker {
   constructor(
     private readonly mode: ResponseValidation,
     private readonly log: Logger,
+    private readonly convert: JsonSchemaConverter | undefined,
   ) {}
 
   get enabled(): boolean {
@@ -160,32 +162,19 @@ export class ResponseChecker {
     if (known !== undefined) return known ?? undefined;
     let built: Projector | null = null;
     try {
-      const json = (schema as JsonSchemaSource)[
-        '~standard'
-      ].jsonSchema?.input?.({ target: 'draft-2020-12' });
+      const json = toJsonSchema(schema, 'input', this.convert);
       if (json !== undefined) built = projector(json);
     } catch {
       // Treated as having none.
     }
     if (built === null) {
       this.log.warn(
-        `${route} ${String(status)}: its schema has no JSON Schema to strip by, so its responses are checked as with 'warn'.`,
+        `${route} ${String(status)}: its schema has no JSON Schema to strip by (Standard JSON Schema, or the app's toJsonSchema), so its responses are checked as with 'warn'.`,
       );
     }
     this.#projectors.set(schema, built);
     return built ?? undefined;
   }
-}
-
-/** The Standard JSON Schema members, which `StandardSchema` leaves out. */
-interface JsonSchemaSource {
-  readonly '~standard': {
-    readonly jsonSchema?: {
-      readonly input?: (options: {
-        readonly target: string;
-      }) => Readonly<Record<string, unknown>>;
-    };
-  };
 }
 
 /** `value` with `body` in its place, a `Reply`'s status and headers kept. */

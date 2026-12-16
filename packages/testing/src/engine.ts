@@ -1,14 +1,18 @@
 import type {
-  EngineExchange,
-  EngineRoute,
   HttpEngine,
   HttpMethod,
-  ListenAddress,
   ListenOptions,
   StopOptions,
   Reply,
   RequestView,
 } from '@kiotajs/core';
+import {
+  isPlainPath,
+  matchPath,
+  type EngineExchange,
+  type EngineRoute,
+  type ListenAddress,
+} from '@kiotajs/core/engine';
 import { Token } from '@kiotajs/core';
 import { rawBytes } from './bytes.js';
 
@@ -267,7 +271,7 @@ export class TestEngine implements HttpEngine<TestRequest, TestResponse> {
       if (route.method !== method) continue;
       let params: Record<string, string> | undefined;
       try {
-        params = match(route.path, path);
+        params = matchPath(route.path, path);
       } catch (error) {
         // A malformed escape such as `%E0%A4%A`: Express answers 400 before
         // any handler, so does this engine.
@@ -341,64 +345,10 @@ class TestExchange implements EngineExchange<TestRequest, TestResponse> {
   }
 }
 
-// Express's path syntax, as the core's route checks read it too
-// (packages/core/src/app/paths.ts); the conformance checks run both this
-// engine and ExpressEngine, so the two can't drift apart unnoticed.
-
-/** Literal text: no characters with a meaning in Express's path syntax. */
-const LITERAL = /^[^:*{}()[\]?+!\\]*$/;
-/** A parameter's name, as in `:id` or `*path`. */
-const NAME = /^[A-Za-z_$][\w$]*$/;
-
-/** `path` without one trailing slash, which Express's default routing ignores. */
-function trimSlash(path: string): string {
-  return path.length > 1 && path.endsWith('/') ? path.slice(0, -1) : path;
-}
-
-/**
- * Throw unless every segment of `pattern` is literal text, `:name`, or
- * (last) `*name`: what `match` understands.
- */
 function assertSupported(pattern: string): void {
-  const segments = pattern.split('/');
-  for (const [i, segment] of segments.entries()) {
-    if (LITERAL.test(segment)) continue;
-    const wildcard = segment.startsWith('*') && i === segments.length - 1;
-    if ((segment.startsWith(':') || wildcard) && NAME.test(segment.slice(1))) {
-      continue;
-    }
-    throw new Error(
-      `The test engine can't match the route path "${pattern}": it supports ` +
-        'literal segments, ":name" segments and a last "*name" segment.',
-    );
-  }
-}
-
-/**
- * The parameters of `path` if it matches `pattern`: `:name` matches one
- * segment, `*name` (last) the rest of the path.
- */
-function match(
-  pattern: string,
-  path: string,
-): Record<string, string> | undefined {
-  // One trailing slash is ignored on both, as Express's default routing does.
-  const want = trimSlash(pattern).split('/');
-  const got = trimSlash(path).split('/');
-  const params: Record<string, string> = {};
-  for (const [i, segment] of want.entries()) {
-    if (segment.startsWith('*') && i === want.length - 1) {
-      const rest = got.slice(i);
-      if (rest.length === 0 || rest.join('') === '') return undefined;
-      params[segment.slice(1)] = rest.map(decodeURIComponent).join('/');
-      return params;
-    }
-    const value = got[i];
-    if (value === undefined) return undefined;
-    if (segment.startsWith(':')) {
-      if (value === '') return undefined;
-      params[segment.slice(1)] = decodeURIComponent(value);
-    } else if (segment.toLowerCase() !== value.toLowerCase()) return undefined;
-  }
-  return want.length === got.length ? params : undefined;
+  if (isPlainPath(pattern)) return;
+  throw new Error(
+    `The test engine can't match the route path "${pattern}": it supports ` +
+      'literal segments, ":name" segments and a last "*name" segment.',
+  );
 }

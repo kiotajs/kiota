@@ -120,8 +120,8 @@ export class DisposedError extends ContainerError {
  * `container.validate()` found registrations it could not build or follow.
  * Each one is in `failures`, with the error it threw; the message lists them.
  */
-export class ValidationError extends ContainerError {
-  override name = 'ValidationError';
+export class ContainerValidationError extends ContainerError {
+  override name = 'ContainerValidationError';
 
   constructor(readonly failures: readonly ValidationFailure[]) {
     const count =

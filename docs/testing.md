@@ -12,8 +12,7 @@ npm install --save-dev @kiotajs/testing
   in production, engine, scopes, hooks and disposal included, so a test covers all of it. `client.close()` stops the app
   (see [Stopping the app](#stopping-the-app)).
 - **`testCall(options?)`** makes a `Call` to hand a handler or an interceptor directly, without an app or an engine:
-  `options.method`, `path`, `params`, `query` and `headers` are what the call reports of the request (`param` and
-  `readQuery` read `params` and `query` as a request would), `options.body` is what `readBody` checks (with the same
+  `options.method`, `path`, `params`, `query` and `headers` are what the call reports of the request , `options.body` is what `readBody` checks (with the same
   `400` as a request), `options.input` is the route's checked input, and `options.container` is where its scope comes
   from. `options.request` and `options.response` are the engine's objects, for code that reads them.
   `call.dispose()` disposes the scope.
@@ -171,6 +170,7 @@ interceptor, `next` can be a stub `RequestHandler`:
 import {
   HttpError,
   type Call,
+  type HttpEngine,
   type Interceptor,
   type RequestHandler,
 } from '@kiotajs/core';
@@ -178,8 +178,8 @@ import { testCall } from '@kiotajs/testing';
 
 class UserHandler implements RequestHandler {
   constructor(private readonly names: ReadonlyMap<string, string>) {}
-  handle({ param }: Call): unknown {
-    const id = param('id');
+  handle({ params }: Call<HttpEngine, { readonly id: string }>): unknown {
+    const { id } = params;
     const name = this.names.get(id);
     if (name === undefined) throw new HttpError(404);
     return { id, name };

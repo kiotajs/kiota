@@ -32,6 +32,7 @@ import {
   Token,
   service,
   type Call,
+  type HttpEngine,
   type RequestHandler,
   type Scope,
 } from '@kiotajs/core';
@@ -101,8 +102,10 @@ class UnitOfWork {
 class CheckoutHandler implements RequestHandler {
   constructor(private readonly unitOfWork: UnitOfWork) {}
 
-  handle({ param }: Call): Promise<unknown> {
-    const cart = param('cart');
+  handle({
+    params,
+  }: Call<HttpEngine, { readonly cart: string }>): Promise<unknown> {
+    const { cart } = params;
     return this.unitOfWork.run((scope) => {
       scope.get(CartService).close(cart);
       return { order: scope.get(OrderService).create(cart) };

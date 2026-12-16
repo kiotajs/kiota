@@ -28,6 +28,7 @@ import {
 import { routeKey, shadows } from './paths.js';
 import { RequestPipeline } from './pipeline.js';
 import { ResponseChecker, type ResponseValidation } from './responses.js';
+import type { JsonSchemaConverter } from './json-schema.js';
 import {
   RouteGroup,
   assertKeysRegistered,
@@ -83,6 +84,7 @@ export class Application<E extends HttpEngine = HttpEngine>
   /** `engine`, typed by its request and response objects. */
   readonly #engine: Engine<E>;
   readonly log: Logger;
+  readonly toJsonSchema: JsonSchemaConverter | undefined;
   readonly prefix: string = '';
   readonly #routes: Route<RequestOf<E>, ResponseOf<E>>[] = [];
   readonly #root: RouteGroup<RequestOf<E>, ResponseOf<E>>;
@@ -112,11 +114,10 @@ export class Application<E extends HttpEngine = HttpEngine>
     this.container = options.container ?? new Container();
     this.#stopTimeout = options.stopTimeout;
     this.#checkScoped = options.checks?.scoped === true;
-    this.#checkResponses = checkResponseValidation(
-      options.checks?.responses ?? 'off',
-    );
+    this.#checkResponses = checkResponseValidation(options.responses ?? 'off');
     this.#configSource = options.config ?? process.env;
     this.log = options.log ?? consoleLogger();
+    this.toJsonSchema = checkConverter(options.toJsonSchema);
     this.container.value(Log, this.log);
     this.#root = new RouteGroup<RequestOf<E>, ResponseOf<E>>(
       '',
@@ -164,6 +165,7 @@ export class Application<E extends HttpEngine = HttpEngine>
       container: this.container,
       engine: this.engine,
       log: this.log,
+      toJsonSchema: this.toJsonSchema,
       routes: () => this.routes(),
       install: own('install'),
       intercept: own('intercept'),
@@ -396,7 +398,11 @@ export class Application<E extends HttpEngine = HttpEngine>
       this.container,
       scopeValues,
     );
-    const responses = new ResponseChecker(this.#checkResponses, this.log);
+    const responses = new ResponseChecker(
+      this.#checkResponses,
+      this.log,
+      this.toJsonSchema,
+    );
     responses.prepare(this.#routes.map((route) => route.info));
     const pipeline = new RequestPipeline(
       this.#engine,
@@ -411,12 +417,12 @@ export class Application<E extends HttpEngine = HttpEngine>
         const count = interceptors.length;
         return `Route ${route.method} ${route.path}${count === 0 ? '' : `, with ${String(count)} interceptor${count === 1 ? '' : 's'}`}`;
       });
-      const target = {
+      const target = pipeline.target({
         handler: route.handler,
         interceptors,
         input: route.info,
         exceptions: route.exceptions,
-      };
+      });
       this.#engine.route({
         method: route.method,
         path: route.path,
@@ -425,12 +431,12 @@ export class Application<E extends HttpEngine = HttpEngine>
     }
     // Unmatched requests go through the app's own interceptors and
     // exception handlers to a 404.
-    const fallback = {
+    const fallback = pipeline.target({
       handler: notFound,
       interceptors: appInterceptors,
       input: {},
       exceptions: RouteGroup.exceptionChain(this.#root),
-    };
+    });
     this.#engine.fallback((exchange) => pipeline.handle(fallback, exchange));
     // Start hooks run once the engine has accepted every route, so a path it
     // refuses fails `start` before they have any effect; nothing listens yet.
@@ -602,6 +608,16 @@ export class Application<E extends HttpEngine = HttpEngine>
   }
 }
 
+/** `convert`, if it is a converter or nothing. */
+function checkConverter(
+  convert: JsonSchemaConverter | undefined,
+): JsonSchemaConverter | undefined {
+  // Unknown: plain JavaScript can pass anything.
+  const given: unknown = convert;
+  if (given === undefined || typeof given === 'function') return convert;
+  throw new ApplicationError('toJsonSchema must be a function.');
+}
+
 /** `mode`, if it is a `ResponseValidation`. */
 function checkResponseValidation(mode: unknown): ResponseValidation {
   if (
@@ -613,6 +629,6 @@ function checkResponseValidation(mode: unknown): ResponseValidation {
     return mode;
   }
   throw new ApplicationError(
-    `checks.responses must be 'off', 'strip', 'warn' or 'throw', not ${String(mode)}.`,
+    `responses must be 'off', 'strip', 'warn' or 'throw', not ${String(mode)}.`,
   );
 }

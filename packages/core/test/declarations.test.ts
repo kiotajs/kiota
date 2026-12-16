@@ -11,7 +11,7 @@ import { beforeAll, describe, expect, it } from 'vitest';
 
 const root = resolve(dirname(fileURLToPath(import.meta.url)), '..');
 const outDir = join(root, '.declarations');
-const entries = ['index.d.ts'];
+const entries = ['index.d.ts', 'engine.d.ts'];
 
 /** Modules that are implementation details: no public declaration may need them. */
 const internal = [
@@ -96,7 +96,10 @@ describe('Published declarations', () => {
       declarationMap: false,
       sourceMap: false,
     };
-    const program = ts.createProgram([join(root, 'src', 'index.ts')], options);
+    const program = ts.createProgram(
+      [join(root, 'src', 'index.ts'), join(root, 'src', 'engine.ts')],
+      options,
+    );
     program.emit(undefined, (path, text) => {
       files.set(path, text);
     });

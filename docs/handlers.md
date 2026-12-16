@@ -26,6 +26,7 @@ import {
   HttpError,
   service,
   type Call,
+  type HttpEngine,
   type RequestHandler,
 } from '@kiotajs/core';
 import { ExpressEngine, type ExpressModule } from '@kiotajs/express';
@@ -41,8 +42,8 @@ class UserRepository {
 class UserHandler implements RequestHandler {
   constructor(private readonly users: UserRepository) {}
 
-  handle({ param }: Call): unknown {
-    const id = param('id');
+  handle({ params }: Call<HttpEngine, { readonly id: string }>): unknown {
+    const { id } = params;
     const name = this.users.find(id);
     if (name === undefined) throw new HttpError(404, `No user ${id}`);
     return { id, name };
@@ -139,6 +140,7 @@ import {
   Application,
   service,
   type Call,
+  type HttpEngine,
   type RequestHandler,
 } from '@kiotajs/core';
 import { ExpressEngine, type ExpressModule } from '@kiotajs/express';
@@ -164,8 +166,8 @@ class Transaction implements Disposable {
 class CreateOrderHandler implements RequestHandler {
   constructor(private readonly tx: Transaction) {}
 
-  handle({ param }: Call): unknown {
-    this.tx.insert(`order ${param('id')}`);
+  handle({ params }: Call<HttpEngine, { readonly id: string }>): unknown {
+    this.tx.insert(`order ${params.id}`);
     return 'created';
   }
 }

@@ -168,17 +168,17 @@ as `z.date()`; see [Dates](#dates)), a path OpenAPI can't express, or an `operat
 problem as a warning with `app.log`; pass `onWarning` to handle them yourself, such as to fail a test.
 
 `toJsonSchema(schema, io)` converts what Standard JSON Schema doesn't cover: return a JSON Schema, or `undefined` to
-leave the schema to the default conversion.
+leave the schema to the default conversion. Give it to the app, `new Application(engine, { toJsonSchema })`, and the
+module uses it too, as does the app's `responses: 'strip'`; a module's own `toJsonSchema` wins.
 
 ## Several documents
 
-An app with several APIs, such as an admin API and a store API, installs the module once for each, with a `path` of its
-own and `prefix` to pick its routes: `prefix: '/admin'` describes `/admin` and every path under `/admin/`, but not
-`/administrators`. `include(route)` picks routes by anything else, and a route must pass both when both are given.
-
-Install it in a group, `group.install(openapi(...))`, and the document's route is the group's: under its prefix, behind
-its [interceptors](interceptors.md), such as the admin API's authentication, and describing the group's routes unless
-`prefix` says otherwise. The admin document then shows only to staff, while the store's stays public.
+An app with several APIs, such as an admin API and a store API, installs the module in each API's group,
+`group.install(openapi(...))`. The document's route is then the group's: under its prefix, behind its
+[interceptors](interceptors.md), such as the admin API's authentication, and describing only the group's routes: in
+`/admin`, the document has `/admin` and every path under `/admin/`, but not `/administrators`. The admin document then
+shows only to staff, while the store's stays public. `include(route)` picks routes by anything else, such as a tag,
+with a `path` of its own for each document.
 
 ```ts
 import {
@@ -214,14 +214,11 @@ const app = new Application(new ExpressEngine())
       )
       .get('/orders', () => []);
   })
-  .install(
-    openapi({
-      info: { title: 'Store API', version: '1.0.0' },
-      path: '/store/openapi.json',
-      prefix: '/store',
-    }),
-  )
-  .get('/store/products', () => []);
+  .group('/store', (store) => {
+    store
+      .install(openapi({ info: { title: 'Store API', version: '1.0.0' } }))
+      .get('/products', () => []);
+  });
 
 const client = await testClient(app);
 const staff = client.with({ headers: { authorization: 'Bearer staff' } });

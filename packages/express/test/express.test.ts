@@ -775,7 +775,7 @@ describe('ExpressEngine request view', () => {
   it('joins a wildcard parameter with slashes', async () => {
     const app = new Application(
       new ExpressEngine({ app: express().set('env', 'test') }),
-    ).get('/files/*rest', (call) => call.param('rest'));
+    ).get('/files/*rest', (call) => call.params.rest);
     await using client = await testClient(app);
 
     expect(await (await client.get('/files/a/b/c.txt')).text()).toBe(

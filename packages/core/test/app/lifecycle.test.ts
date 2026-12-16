@@ -3,9 +3,9 @@ import {
   Application,
   ApplicationError,
   ConfigKey,
-  type EngineRoute,
   type Logger,
 } from '../../src/index.js';
+import type { EngineRoute } from '../../src/engine.js';
 import type { TestRequest, TestResponse } from '@kiotajs/testing';
 import { FakeEngine } from './fake-engine.js';
 

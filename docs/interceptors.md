@@ -11,7 +11,7 @@ change the response. Use it for what many routes share, such as authentication, 
 `RequestHandler` for the rest of the chain: `next.handle(call)` runs the next interceptor and finally the handler, and
 resolves to what it returned. Return that, or something else to replace the response; skip `next` to answer without the
 handler. What you pass to `next.handle` is the call the rest sees, so an interceptor can hand on a changed one
-(`{ ...call, request }`); `readBody`, `readQuery` and `param` still read the request the engine received. The first
+(`{ ...call, request }`); `readBody` still reads the request the engine received. The first
 interceptor added is the outermost, and they all run inside the request's scope, so they can resolve from it too.
 
 Because `next` is a plain `RequestHandler`, a test can call an interceptor with a stub (see [Testing](testing.md)).
@@ -170,7 +170,7 @@ which `start` can't see coming, since the value only exists while a request runs
 the key, so that `start` with [`checks.scoped`](lifecycle.md#check-scoped-services-at-start) can check the scoped
 services that need it. The handler must be `scoped` (or
 resolve the value from `call.scope`), since a singleton is built once, outside any request. Forget it, and `start` fails
-with a `ValidationError` that says to make the handler scoped.
+with a `ContainerValidationError` that says to make the handler scoped.
 
 ## For a route or a group
 

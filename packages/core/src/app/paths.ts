@@ -1,18 +1,8 @@
 /*
  * Route paths as Express matches them, for the application's duplicate and
- * hidden-route checks. `TestEngine` (@kiotajs/testing) keeps its own copy of
- * LITERAL, NAME and trimSlash.
+ * hidden-route checks (the syntax itself is in path-syntax.ts).
  */
-
-/** Literal text: no characters with a meaning in Express's path syntax. */
-export const LITERAL = /^[^:*{}()[\]?+!\\]*$/;
-/** A parameter's name, as in `:id` or `*path`. */
-export const NAME = /^[A-Za-z_$][\w$]*$/;
-
-/** `path` without one trailing slash, which Express's default routing ignores. */
-export function trimSlash(path: string): string {
-  return path.length > 1 && path.endsWith('/') ? path.slice(0, -1) : path;
-}
+import { LITERAL, NAME, trimSlash } from './path-syntax.js';
 
 /** A route as far as these checks need it. */
 interface RoutePath {

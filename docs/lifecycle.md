@@ -53,7 +53,7 @@ take the signed-in user are scoped, so the more an app relies on them, the less 
 `checks.scoped` to build each scoped service once as the app starts, in a throwaway scope disposed right after:
 
 ```ts
-import { Application, Token, ValidationError } from '@kiotajs/core';
+import { Application, Token, ContainerValidationError } from '@kiotajs/core';
 import { TestEngine } from '@kiotajs/testing';
 
 interface User {
@@ -80,7 +80,7 @@ app.container.factory(
 try {
   await app.start();
 } catch (error) {
-  if (!(error instanceof ValidationError)) throw error;
+  if (!(error instanceof ContainerValidationError)) throw error;
   console.log(error.message.split('\n')[1]);
   // - Profile: No service is registered for "avatars" (while resolving Profile).
 }

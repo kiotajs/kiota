@@ -1,13 +1,15 @@
 # Writing an engine
 
-> **Packages:** `@kiotajs/core` for the `HttpEngine` interface, `@kiotajs/testing` for `engineChecks`
+> **Packages:** `@kiotajs/core/engine` for the `HttpEngine` interface and its helpers, `@kiotajs/testing` for
+> `engineChecks`
 
 An `Application` doesn't serve HTTP itself: an engine does, through the `HttpEngine` interface. `ExpressEngine`, in
 `@kiotajs/express`, is one. This page is for writing another, on another server. To build an app, start with [Creating a
 project](getting-started.md) instead.
 
 An engine implements `HttpEngine<Req, Res>`, where `Req` and `Res` are its server's own request and response objects.
-The application calls `route` and `fallback` as it starts, before the engine's `start`:
+It and the types around it come from `@kiotajs/core/engine`, the entry point for engine authors and test tools (apps
+need none of it). The application calls `route` and `fallback` as it starts, before the engine's `start`:
 
 | Member                | What the application uses it for                                                                                                                                       |
 | --------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
@@ -55,8 +57,22 @@ capitals, `path` without the query string, `params` as strings (empty when no ro
 good default: strings as `text/plain` unless a type was set, bytes (buffers, other typed arrays and `ArrayBuffer`s) as
 they are, anything else as JSON.
 
-`TestEngine` in `@kiotajs/testing` (`packages/testing/src/engine.ts`) is a complete in-memory engine, about 400 lines
+`TestEngine` in `@kiotajs/testing` (`packages/testing/src/engine.ts`) is a complete in-memory engine, about 350 lines
 with its `TestExchange`, and `packages/express/src/engine.ts` is a full one on a real server.
+
+## Helpers
+
+`@kiotajs/core/engine` also has the core's own request plumbing, for an engine or a test tool that does part of the
+app's work itself:
+
+- `matchPath(pattern, path)` matches a request path against a route path in the syntax the app's route checks read
+  (literal segments, `:name` and a last `*name`, as Express matches them: one trailing slash ignored, literals in any
+  case), returning the decoded parameters or `undefined`, and throwing a `URIError` for a malformed escape.
+  `isPlainPath(pattern)` says whether a route path uses only that syntax. `TestEngine` routes with them.
+- `createCall(source, { scope, log, input? })` builds a `Call` the way the app builds one, from the reading half of
+  an exchange (`request`, `response`, `readRequest`, `readBody`, and optionally `readRawBody` and `signal`), and
+  returns it with the headers its `setHeader` set. `testCall` is made with it, so a unit test's call behaves as a
+  request's.
 
 ## Checking an engine
 
@@ -84,20 +100,21 @@ throws a `ConformanceError` that names what differed.
 
 ## Types
 
-| Type                                        | Description                                                                                |
-| ------------------------------------------- | ------------------------------------------------------------------------------------------ |
-| `HttpEngine<Req, Res>`                      | What an engine implements: the first table above.                                          |
-| `EngineExchange<Req, Res>`                  | One request as the engine hands it to the app: the second table above.                     |
-| `EngineRoute<Req, Res>`                     | `{ method, path, handle(exchange) }`, a route as the engine receives it.                   |
-| `RequestOf<E>`, `ResponseOf<E>`             | The request and response objects of engine `E`, such as Express's for an `ExpressEngine`.  |
-| `RequestView`                               | `{ method, path, params, query, headers }`, what `readRequest` returns.                    |
-| `HttpMethod`                                | `'GET' \| 'POST' \| 'PUT' \| 'PATCH' \| 'DELETE' \| 'HEAD' \| 'OPTIONS'`                   |
-| `Reply`                                     | `{ status, body, headers }`: a response, as `respond` receives it. `reply(...)` makes one. |
-| `ListenOptions`                             | `{ port?, host? }`, for `start`; `port` defaults to `0`, any free port.                    |
-| `EngineStartOptions`                        | `ListenOptions` and `log`, the application's `Logger`: what `start` receives.              |
-| `StopOptions`                               | `{ timeout? }`, for `stop`: milliseconds to wait for requests in flight.                   |
-| `ListenAddress`                             | `{ host, port }`, where the engine listens, as its `start` resolves.                       |
-| `EngineAddress`                             | `{ host, port, url }`, as `app.start` resolves and `onReady` hooks get it, with its URL.   |
-| `EngineHarness`, `EngineCheck`              | `{ create, send? }` for `engineChecks`, and `{ name, run }`, one check it returns.         |
-| `ConformanceRequest`, `ConformanceResponse` | What a harness's `send` receives and resolves to.                                          |
-| `ConformanceError`                          | Thrown by a check the engine fails.                                                        |
+| Type                                            | Description                                                                                |
+| ----------------------------------------------- | ------------------------------------------------------------------------------------------ |
+| `HttpEngine<Req, Res>`                          | What an engine implements: the first table above.                                          |
+| `EngineExchange<Req, Res>`                      | One request as the engine hands it to the app: the second table above.                     |
+| `EngineRoute<Req, Res>`                         | `{ method, path, handle(exchange) }`, a route as the engine receives it.                   |
+| `RequestOf<E>`, `ResponseOf<E>`                 | The request and response objects of engine `E`, such as Express's for an `ExpressEngine`.  |
+| `RequestView`                                   | `{ method, path, params, query, headers }`, what `readRequest` returns.                    |
+| `CallSource`, `CreateCallOptions`, `EngineCall` | What `createCall` reads, its options, and what it returns: `{ call, headers }`.            |
+| `HttpMethod`                                    | `'GET' \| 'POST' \| 'PUT' \| 'PATCH' \| 'DELETE' \| 'HEAD' \| 'OPTIONS'`                   |
+| `Reply`                                         | `{ status, body, headers }`: a response, as `respond` receives it. `reply(...)` makes one. |
+| `ListenOptions`                                 | `{ port?, host? }`, for `start`; `port` defaults to `0`, any free port.                    |
+| `EngineStartOptions`                            | `ListenOptions` and `log`, the application's `Logger`: what `start` receives.              |
+| `StopOptions`                                   | `{ timeout? }`, for `stop`: milliseconds to wait for requests in flight.                   |
+| `ListenAddress`                                 | `{ host, port }`, where the engine listens, as its `start` resolves.                       |
+| `EngineAddress`                                 | `{ host, port, url }`, as `app.start` resolves and `onReady` hooks get it, with its URL.   |
+| `EngineHarness`, `EngineCheck`                  | `{ create, send? }` for `engineChecks`, and `{ name, run }`, one check it returns.         |
+| `ConformanceRequest`, `ConformanceResponse`     | What a harness's `send` receives and resolves to.                                          |
+| `ConformanceError`                              | Thrown by a check the engine fails.                                                        |

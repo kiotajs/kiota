@@ -1,44 +1,19 @@
 import {
   Container,
-  HttpError,
-  RequestLog,
   consoleLogger,
-  withLogFields,
   type Call,
   type CallInput,
   type HttpEngine,
-  type LogFields,
   type Logger,
   type Params,
+} from '@kiotajs/core';
+import {
+  createCall,
   type RequestOf,
   type ResponseOf,
-  type Schema,
-} from '@kiotajs/core';
+} from '@kiotajs/core/engine';
 import { rawBytes } from './bytes.js';
-import { queryObject, validate } from './check.js';
 
-/** A header name: an HTTP token (RFC 9110). */
-const HEADER_NAME = /^[!#$%&'*+.^_`|~0-9A-Za-z-]+$/;
-/** What a header value can't hold, as Node.js refuses it. */
-const BAD_VALUE = /[^\t\x20-\x7e\x80-\xff]/;
-
-/** Throw where the app's `call.setHeader` would (a copy of its check). */
-function checkHeader(name: string, value: string): void {
-  if (!HEADER_NAME.test(name)) {
-    throw new TypeError(`Invalid header name: ${JSON.stringify(name)}.`);
-  }
-  const lower = name.toLowerCase();
-  if (lower === 'content-length' || lower === 'transfer-encoding') {
-    throw new TypeError(
-      `call.setHeader can't set ${name}: the engine sets it for each body.`,
-    );
-  }
-  if (typeof value !== 'string' || BAD_VALUE.test(value)) {
-    throw new TypeError(`Invalid value for the header ${name}.`);
-  }
-}
-
-/** Options for `testCall`. */
 export interface TestCallOptions<
   E extends HttpEngine = HttpEngine,
   P extends object = Params,
@@ -53,7 +28,7 @@ export interface TestCallOptions<
   /** `call.path`, without a query string. Defaults to `/`. */
   readonly path?: string;
   /**
-   * `call.params`, what `call.param` reads: `{ id: '7' }`. Defaults to none.
+   * `call.params`: `{ id: '7' }`. Defaults to none.
    * The call's `params` take its type, so the call fits a handler typed for
    * its route, such as `Call<HttpEngine, { readonly id: string }>`.
    */
@@ -113,9 +88,12 @@ export interface TestCall<
  * A call to hand a handler or an interceptor in a unit test, without an app
  * or an engine: `await handler.handle(testCall({ params: { id: '7' } }))`.
  * Its scope comes from `options.container`. `method`, `path`, `params`,
- * `query` and `headers` are what the call reports of the request;
- * `readBody`, `readQuery` and `param` check `body`, `query` and `params` as
- * a request would, answering an invalid one with the same `HttpError` 400.
+ * `query` and `headers` are what the call reports of the request. The
+ * call is built by the core's own `createCall`, as the app builds one:
+ * `readBody` checks `body` as a request's is checked, answering an invalid
+ * one with the same `HttpError` 400, and `setHeader` refuses what the app
+ * refuses. Route schemas aren't run: give what they would have returned
+ * as `input`.
  * Type the engine, `testCall<ExpressEngine>({ request })`, for a handler
  * written for it. Dispose the call (`call.dispose()`, or `await using`) to
  * dispose its scope, and the container too when `testCall` made it.
@@ -130,7 +108,7 @@ export function testCall<
   const view = {
     method: options.method ?? 'GET',
     path: options.path ?? '/',
-    params: options.params ?? ({} as P),
+    params: (options.params ?? {}) as Readonly<Record<string, string>>,
     query: new URLSearchParams(options.query),
     headers: new Headers(options.headers),
   };
@@ -138,71 +116,32 @@ export function testCall<
     await scope.dispose();
     if (options.container === undefined) await container.dispose();
   };
-  const base = options.log ?? consoleLogger();
-  let raw: Promise<Uint8Array> | undefined;
-  let fields: LogFields = {};
-  let current = base;
-  // One object, so one taken before `addLogFields` writes the fields too.
-  const plain: Logger = {
-    trace: (message, ...data) => {
-      current.trace(message, ...data);
+  const { call, headers } = createCall<RequestOf<E>, ResponseOf<E>, P, In>(
+    {
+      request: options.request ?? ({} as RequestOf<E>),
+      response: options.response ?? ({} as ResponseOf<E>),
+      readRequest: () => view,
+      readBody: () => options.body,
+      readRawBody: () => rawBytes(options.rawBody, options.body),
+      signal: () => options.signal ?? new AbortController().signal,
     },
-    debug: (message, ...data) => {
-      current.debug(message, ...data);
+    {
+      scope,
+      log: options.log ?? consoleLogger(),
+      ...(options.input === undefined ? {} : { input: options.input }),
     },
-    info: (message, ...data) => {
-      current.info(message, ...data);
+  );
+  // A copy with every member, getters included, so spreading it keeps them.
+  return Object.defineProperties(
+    {},
+    {
+      ...Object.getOwnPropertyDescriptors(call),
+      responseHeaders: {
+        get: () => Object.fromEntries(headers.values()),
+        enumerable: true,
+      },
+      dispose: { value: dispose, enumerable: true },
+      [Symbol.asyncDispose]: { value: dispose },
     },
-    warn: (message, ...data) => {
-      current.warn(message, ...data);
-    },
-    error: (message, ...data) => {
-      current.error(message, ...data);
-    },
-    isLevelEnabled: (level) => current.isLevelEnabled?.(level) ?? true,
-  };
-  const log: Logger = {
-    ...plain,
-    // Through `log`, so the child writes fields added later too.
-    child: (more) => withLogFields(plain, more),
-  };
-  scope.value(RequestLog, log);
-  const headers = new Map<string, readonly [string, string]>();
-  const params = view.params as Readonly<Record<string, unknown>>;
-  return {
-    ...view,
-    input: Object.freeze({ ...options.input }) as In,
-    request: options.request ?? ({} as RequestOf<E>),
-    response: options.response ?? ({} as ResponseOf<E>),
-    scope,
-    log,
-    signal: options.signal ?? new AbortController().signal,
-    addLogFields: (more) => {
-      fields = { ...fields, ...more };
-      current = withLogFields(base, fields);
-    },
-    setHeader: (name, value) => {
-      checkHeader(name, value);
-      headers.set(name.toLowerCase(), [name, value]);
-    },
-    get responseHeaders() {
-      return Object.fromEntries(headers.values());
-    },
-    readBody: <T>(schema: Schema<T>) =>
-      validate(options.body, schema, 'The request body is invalid.'),
-    // One read per call, as a request's: the same bytes every time.
-    rawBody: () =>
-      (raw ??= Promise.resolve(rawBytes(options.rawBody, options.body))),
-    param: (name) => {
-      const value = Object.hasOwn(params, name) ? params[name] : undefined;
-      if (value === undefined) {
-        throw new HttpError(400, `The path parameter "${name}" is missing.`);
-      }
-      return value as string;
-    },
-    readQuery: <T>(schema: Schema<T>) =>
-      validate(queryObject(view.query), schema, 'The query string is invalid.'),
-    dispose,
-    [Symbol.asyncDispose]: dispose,
-  };
+  ) as TestCall<E, P, In>;
 }

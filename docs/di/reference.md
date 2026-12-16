@@ -9,25 +9,25 @@ A container takes no options. Registering a key twice throws `RegistrationError`
 
 ## `Container`
 
-| Member                             | Returns          | Description                                                                                                      |
-| ---------------------------------- | ---------------- | ---------------------------------------------------------------------------------------------------------------- |
-| `value(key, value, options?)`      | `this`           | Register an existing value. `options.multi` adds to a list; `override` replaces.                                 |
-| `factory(key, factory, options?)`  | `this`           | Register a factory. Options: `lifetime` (`singleton` by default), `dispose`, `multi`, `override`.                |
-| `class(ctor, options?)`            | `this`           | Register a no-argument class under itself.                                                                       |
-| `class(ctor, deps, options?)`      | `this`           | Register a class under itself, built with the services `deps` names (one key per parameter).                     |
-| `class(key, ctor, options?)`       | `this`           | Register a no-argument class under another key.                                                                  |
-| `class(key, ctor, deps, options?)` | `this`           | Register a class under another key, built with the services `deps` names.                                        |
-| `alias(key, target, options?)`     | `this`           | Make `key` resolve to `target`. `options.override` replaces.                                                     |
-| `get(key)`                         | `T`              | Resolve a service, or throw.                                                                                     |
-| `getOptional(key)`                 | `T \| undefined` | Resolve a service, or `undefined` when it isn't registered.                                                      |
-| `getAll(key)`                      | `T[]`            | Resolve every multi registration for a key.                                                                      |
-| `has(key)`                         | `boolean`        | Whether a key is registered, following aliases.                                                                  |
-| `createScope()`                    | `Scope`          | Start a scope.                                                                                                   |
-| `withScope(work)`                  | `Promise<T>`     | Start a scope, run `work(scope)`, then dispose the scope, even if `work` throws.                                 |
-| `validate(options?)`               | `Promise<void>`  | Build every singleton, follow every alias and check the keys `class(ctor, deps)` names; throw `ValidationError`. |
-| `observe(observer)`                | `() => void`     | Report creation and disposal; returns a function that stops it.                                                  |
-| `dispose()`                        | `Promise<void>`  | Dispose open scopes, then singletons. Idempotent.                                                                |
-| `[Symbol.asyncDispose]()`          | `Promise<void>`  | Same as `dispose()`, for `await using`.                                                                          |
+| Member                             | Returns          | Description                                                                                                               |
+| ---------------------------------- | ---------------- | ------------------------------------------------------------------------------------------------------------------------- |
+| `value(key, value, options?)`      | `this`           | Register an existing value. `options.multi` adds to a list; `override` replaces.                                          |
+| `factory(key, factory, options?)`  | `this`           | Register a factory. Options: `lifetime` (`singleton` by default), `dispose`, `multi`, `override`.                         |
+| `class(ctor, options?)`            | `this`           | Register a no-argument class under itself.                                                                                |
+| `class(ctor, deps, options?)`      | `this`           | Register a class under itself, built with the services `deps` names (one key per parameter).                              |
+| `class(key, ctor, options?)`       | `this`           | Register a no-argument class under another key.                                                                           |
+| `class(key, ctor, deps, options?)` | `this`           | Register a class under another key, built with the services `deps` names.                                                 |
+| `alias(key, target, options?)`     | `this`           | Make `key` resolve to `target`. `options.override` replaces.                                                              |
+| `get(key)`                         | `T`              | Resolve a service, or throw.                                                                                              |
+| `getOptional(key)`                 | `T \| undefined` | Resolve a service, or `undefined` when it isn't registered.                                                               |
+| `getAll(key)`                      | `T[]`            | Resolve every multi registration for a key.                                                                               |
+| `has(key)`                         | `boolean`        | Whether a key is registered, following aliases.                                                                           |
+| `createScope()`                    | `Scope`          | Start a scope.                                                                                                            |
+| `withScope(work)`                  | `Promise<T>`     | Start a scope, run `work(scope)`, then dispose the scope, even if `work` throws.                                          |
+| `validate(options?)`               | `Promise<void>`  | Build every singleton, follow every alias and check the keys `class(ctor, deps)` names; throw `ContainerValidationError`. |
+| `observe(observer)`                | `() => void`     | Report creation and disposal; returns a function that stops it.                                                           |
+| `dispose()`                        | `Promise<void>`  | Dispose open scopes, then singletons. Idempotent.                                                                         |
+| `[Symbol.asyncDispose]()`          | `Promise<void>`  | Same as `dispose()`, for `await using`.                                                                                   |
 
 ## `Scope`
 
@@ -57,6 +57,6 @@ A container takes no options. Registering a key twice throws `RegistrationError`
 | `ContainerObserver`      | `(event: ContainerEvent) => void`                                                                 |
 | `RegistrationSites`      | `ReadonlyMap<Key, string>`: where each key named in an error was registered.                      |
 | `ValidateOptions`        | `{ scopeValues?, scoped? }`: keys every scope provides, and whether to build scoped services too. |
-| `ValidationFailure`      | `{ key, error }`, one entry of `ValidationError.failures`.                                        |
+| `ValidationFailure`      | `{ key, error }`, one entry of `ContainerValidationError.failures`.                               |
 
 The application's API is in [Application API](../reference.md).

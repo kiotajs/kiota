@@ -3,11 +3,11 @@ import {
   HttpError,
   reply,
   type EngineAddress,
-  type EngineExchange,
   type HttpEngine,
   type HttpMethod,
   type ResponseInfo,
 } from '@kiotajs/core';
+import type { EngineExchange } from '@kiotajs/core/engine';
 import { TestEngine } from './engine.js';
 
 /** A request a conformance check sends. */

@@ -21,7 +21,7 @@ export {
   RegistrationError,
   ScopeError,
   ServiceNotCreatedError,
-  ValidationError,
+  ContainerValidationError,
 } from './errors.js';
 export type { RegistrationSites } from './errors.js';
 export { Token } from './token.js';
