@@ -48,7 +48,7 @@ Paths use the engine's syntax. On Express 5, and on `TestEngine`, which matches 
 
 - a literal segment matches itself: `/users`;
 - `:name` captures one segment, read with `call.params.name` (typed from the path, see
-  [Requests](requests.md#reading-the-request)) or `call.param('name')`: `/users/:id`;
+  [Requests](requests.md#reading-the-request)): `/users/:id`;
 - `*name` captures the rest of the path: `/files/*path`. Express gives it as an array of segments, and the call joins
   them with `/`;
 - case, and one trailing slash, are ignored.
@@ -232,8 +232,7 @@ for (const route of app.routes()) {
 - A string, a symbol or a `Token` passed as a handler without `service()` is refused when the route is added. A class
   passed without it is a function like any other, so kiota calls it (without `new`) on every request and fails there:
   TypeScript rejects it, plain JavaScript doesn't.
-- `params` is empty for a request no route matched. `param` reads only the parameter's own key, so `param('toString')`
-  is a missing parameter, a `400`, like a typo in the name.
+- `params` is empty for a request no route matched.
 - `start` validates the container with the engine's request and response keys as `scopeValues`, so an alias to the
   request is not reported as missing.
 - `HEAD` and `OPTIONS` have no shortcuts: `app.route('OPTIONS', path, handler)` adds one. On Express, a `HEAD` request

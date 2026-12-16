@@ -1,18 +1,4 @@
-import type { Schema } from '@kiotajs/core';
-
-/** A JSON Schema (draft 2020-12, as OpenAPI 3.1 uses), as plain data. */
-export type JsonSchema = Record<string, unknown>;
-
-/**
- * Turns a schema the Standard JSON Schema way doesn't cover (a function
- * schema, or a library without it) into a JSON Schema: return one, or
- * `undefined` to leave the schema to the default conversion. `io` says whether the schema
- * checks input (a request) or describes output (a response).
- */
-export type JsonSchemaConverter = (
-  schema: Schema<unknown>,
-  io: 'input' | 'output',
-) => JsonSchema | undefined;
+import type { JsonSchema, JsonSchemaConverter, Schema } from '@kiotajs/core';
 
 /** The Standard JSON Schema members, which kiota's `StandardSchema` type leaves out. */
 interface StandardJsonSchema {

@@ -2,7 +2,8 @@ import { describe, expect, it } from 'vitest';
 import { z } from 'zod';
 import { Application, HttpError, type Logger } from '@kiotajs/core';
 import { TestEngine } from '@kiotajs/testing';
-import { buildOpenApi, openapi, type OpenApiDocument } from '../src/index.js';
+import { openapi, type OpenApiDocument } from '../src/index.js';
+import { buildDocument } from '../src/document.js';
 
 const info = { title: 'Shop', version: '1.0.0' };
 
@@ -35,29 +36,30 @@ describe('openapi()', () => {
     });
   });
 
-  it('describes only the routes under prefix, by whole segments', async () => {
+  it("describes only the group's routes in a group, by whole segments", async () => {
     const paths: string[][] = [];
     const engine = new TestEngine();
     await using app = new Application(engine)
-      .install(
-        openapi({
-          info,
-          prefix: '/admin/',
-          path: false,
-          onBuild: (document) => paths.push(Object.keys(document.paths)),
-        }),
-      )
-      .install(
-        openapi({
-          info,
-          prefix: '/admin',
-          include: (route) => route.method === 'GET',
-          path: false,
-          onBuild: (document) => paths.push(Object.keys(document.paths)),
-        }),
-      )
-      .get('/admin', () => 'home')
-      .post('/admin/orders', () => 'created')
+      .group('/admin/', (admin) => {
+        admin
+          .install(
+            openapi({
+              info,
+              path: false,
+              onBuild: (document) => paths.push(Object.keys(document.paths)),
+            }),
+          )
+          .install(
+            openapi({
+              info,
+              include: (route) => route.method === 'GET',
+              path: false,
+              onBuild: (document) => paths.push(Object.keys(document.paths)),
+            }),
+          )
+          .get('/', () => 'home')
+          .post('/orders', () => 'created');
+      })
       .get('/administrators', () => [])
       .get('/store', () => 'store');
     await app.start();
@@ -65,19 +67,56 @@ describe('openapi()', () => {
     expect(paths).toEqual([['/admin', '/admin/orders'], ['/admin']]);
   });
 
-  it('matches prefix against expanded paths, in Express syntax', () => {
+  it('matches a prefix against expanded paths, in Express syntax', () => {
     const app = new Application(new TestEngine())
       .get('/admin{/:id}', () => 'admin')
       .get('/shops/:shopId/orders', () => [])
       .get('/shops', () => []);
     const paths = (prefix: string): string[] =>
-      Object.keys(buildOpenApi(app.routes(), { info, prefix }).paths);
+      Object.keys(buildDocument(app.routes(), { info }, prefix).paths);
 
     expect(paths('/admin')).toEqual(['/admin/{id}', '/admin']);
     expect(paths('admin/')).toEqual(['/admin/{id}', '/admin']);
     expect(paths('/admin/:id')).toEqual(['/admin/{id}']);
     expect(paths('/shops/:shopId')).toEqual(['/shops/{shopId}/orders']);
     expect(paths('/')).toHaveLength(4);
+  });
+
+  it("converts schemas with the app's toJsonSchema unless given one", async () => {
+    const bare = (value: unknown): { id: string } => value as { id: string };
+    const documents: OpenApiDocument[] = [];
+    const engine = new TestEngine();
+    await using app = new Application(engine, {
+      toJsonSchema: (schema) =>
+        schema === bare ? { type: 'object', title: 'app' } : undefined,
+    })
+      .install(
+        openapi({ info, path: false, onBuild: (d) => documents.push(d) }),
+      )
+      .install(
+        openapi({
+          info,
+          path: false,
+          toJsonSchema: () => ({ type: 'object', title: 'own' }),
+          onBuild: (d) => documents.push(d),
+        }),
+      )
+      .post('/items', () => 'ok', { body: bare });
+    await app.start();
+
+    const titles = documents.map(
+      (document) =>
+        (
+          document.paths['/items'] as {
+            post: {
+              requestBody: {
+                content: Record<string, { schema: { title: string } }>;
+              };
+            };
+          }
+        ).post.requestBody.content['application/json']?.schema.title,
+    );
+    expect(titles).toEqual(['app', 'own']);
   });
 
   it('serves a document installed in a group behind its interceptors', async () => {

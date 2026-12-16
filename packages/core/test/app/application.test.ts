@@ -5,7 +5,7 @@ import {
   Container,
   Token,
   responded,
-  ValidationError,
+  ContainerValidationError,
   type Module,
 } from '../../src/index.js';
 import type { TestRequest } from '@kiotajs/testing';
@@ -273,7 +273,7 @@ describe('Application', () => {
       { lifetime: 'singleton' },
     );
 
-    await expect(app.start()).rejects.toThrow(ValidationError);
+    await expect(app.start()).rejects.toThrow(ContainerValidationError);
     await expect(app.start()).rejects.toThrow(
       'Cannot start: the application is stopped.',
     );
@@ -302,10 +302,10 @@ describe('Application', () => {
       .factory('repo', (r) => r.get('db'), { lifetime: 'scoped' });
 
     const error: unknown = await app.start().catch((e: unknown) => e);
-    expect(error).toBeInstanceOf(ValidationError);
-    expect((error as ValidationError).failures.map((f) => f.key)).toEqual([
-      'repo',
-    ]);
+    expect(error).toBeInstanceOf(ContainerValidationError);
+    expect(
+      (error as ContainerValidationError).failures.map((f) => f.key),
+    ).toEqual(['repo']);
     expect(built).toEqual(['profile']);
     expect(engine.events).toEqual([]);
   });

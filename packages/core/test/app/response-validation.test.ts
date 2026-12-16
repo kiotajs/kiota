@@ -45,7 +45,7 @@ describe('Response validation', () => {
     expect(
       () =>
         new Application(new FakeEngine(), {
-          checks: { responses: 'test' as 'off' },
+          responses: 'test' as 'off',
         }),
     ).toThrow(ApplicationError);
   });
@@ -54,7 +54,7 @@ describe('Response validation', () => {
     const engine = new FakeEngine();
     const outcomes: ResponseInfo[] = [];
     await using app = new Application(engine, {
-      checks: { responses: 'throw' },
+      responses: 'throw',
     })
       .onResponse((_call, info) => {
         outcomes.push(info);
@@ -99,7 +99,7 @@ describe('Response validation', () => {
     const errors: unknown[] = [];
     const ignore = (): void => undefined;
     await using app = new Application(engine, {
-      checks: { responses: 'throw' },
+      responses: 'throw',
       log: {
         trace: ignore,
         debug: ignore,
@@ -118,7 +118,7 @@ describe('Response validation', () => {
   it('leaves a mismatch to its own handler, not a catch-all', async () => {
     const engine = new FakeEngine();
     await using app = new Application(engine, {
-      checks: { responses: 'throw' },
+      responses: 'throw',
     })
       .exception(Error, 500)
       .get('/', (): unknown => ({ id: 1 }), { responses: { 200: Order } });
@@ -133,7 +133,7 @@ describe('Response validation', () => {
   it('checks the body as JSON, so a Date passes as an ISO string', async () => {
     const engine = new FakeEngine();
     await using app = new Application(engine, {
-      checks: { responses: 'throw' },
+      responses: 'throw',
     }).get('/', () => ({ id: 'o1', placedAt: new Date(0) }), {
       responses: { 200: Order },
     });
@@ -147,7 +147,7 @@ describe('Response validation', () => {
   it('checks against the status the response is sent with', async () => {
     const engine = new FakeEngine();
     await using app = new Application(engine, {
-      checks: { responses: 'throw' },
+      responses: 'throw',
     })
       .post('/created', () => reply(201, { id: 'o1' }), {
         responses: { 200: z.string(), 201: z.object({ id: z.string() }) },
@@ -183,7 +183,7 @@ describe('Response validation', () => {
   it('uses the schema of a described response and the group’s responses', async () => {
     const engine = new FakeEngine();
     await using app = new Application(engine, {
-      checks: { responses: 'throw' },
+      responses: 'throw',
     }).group(
       '/admin',
       {
@@ -200,7 +200,7 @@ describe('Response validation', () => {
   it('skips empty, binary and undocumented bodies, and the 404', async () => {
     const engine = new FakeEngine();
     await using app = new Application(engine, {
-      checks: { responses: 'throw' },
+      responses: 'throw',
     })
       .get('/empty', () => reply(200), { responses: { 200: Order } })
       .get('/binary', () => new Uint8Array([1]), {
@@ -218,7 +218,7 @@ describe('Response validation', () => {
     class NotFound extends Error {}
     const engine = new FakeEngine();
     await using app = new Application(engine, {
-      checks: { responses: 'throw' },
+      responses: 'throw',
     })
       .exception(NotFound, () => reply(404, { reason: 42 }))
       .get(
@@ -249,7 +249,7 @@ describe('Response validation', () => {
     const outcomes: ResponseInfo[] = [];
     const ignore = (): void => undefined;
     await using app = new Application(engine, {
-      checks: { responses: 'throw' },
+      responses: 'throw',
       log: {
         trace: ignore,
         debug: ignore,
@@ -278,7 +278,7 @@ describe('Response validation', () => {
   it('lets an exception handler answer a mismatch', async () => {
     const engine = new FakeEngine();
     await using app = new Application(engine, {
-      checks: { responses: 'throw' },
+      responses: 'throw',
     })
       .exception(ResponseValidationError, () => reply(503, 'mismatch'))
       .get('/', (): unknown => ({ id: 1 }), { responses: { 200: Order } });
@@ -293,7 +293,7 @@ describe('Response validation', () => {
     const engine = new FakeEngine();
     const log = recordingLog();
     await using app = new Application(engine, {
-      checks: { responses: 'warn' },
+      responses: 'warn',
       log,
     }).get('/', (): unknown => ({ id: 1 }), { responses: { 200: Order } });
     await app.start();
@@ -307,7 +307,7 @@ describe('Response validation', () => {
     const engine = new FakeEngine();
     const User = z.object({ id: z.string(), name: z.string() });
     const seen: unknown[] = [];
-    await using app = new Application(engine, { checks: { responses: 'warn' } })
+    await using app = new Application(engine, { responses: 'warn' })
       .intercept(async (call, next) => {
         const value = await next.handle(call);
         seen.push(value);
@@ -345,7 +345,7 @@ describe('Response validation', () => {
     const log = recordingLog();
     const User = z.object({ id: z.string(), name: z.string() });
     await using app = new Application(engine, {
-      checks: { responses: 'strip' },
+      responses: 'strip',
       log,
     })
       .get('/me', () => ({ id: 'u1', name: 'Ada', passwordHash: 'x' }), {
@@ -383,6 +383,46 @@ describe('Response validation', () => {
     expect(log.warnings).toEqual([]);
   });
 
+  it("strips by the app's toJsonSchema for a schema without JSON Schema", async () => {
+    const engine = new FakeEngine();
+    const log = recordingLog();
+    const bare: StandardSchema<{ id: string }> = {
+      '~standard': {
+        version: 1,
+        vendor: 'test',
+        validate: (value) => ({ value: value as { id: string } }),
+      },
+    };
+    const seen: string[] = [];
+    await using app = new Application(engine, {
+      responses: 'strip',
+      log,
+      toJsonSchema: (schema, io) => {
+        seen.push(io);
+        return schema === bare
+          ? { type: 'object', properties: { id: { type: 'string' } } }
+          : undefined;
+      },
+    }).get('/', (): unknown => ({ id: 'a', secret: 1 }), {
+      responses: { 200: bare },
+    });
+    await app.start();
+
+    expect((await engine.send('GET', '/')).body).toEqual({ id: 'a' });
+    expect(seen).toEqual(['input']);
+    expect(log.warnings).toEqual([]);
+    expect(app.toJsonSchema).toBeTypeOf('function');
+  });
+
+  it('refuses a toJsonSchema that is not a function', () => {
+    expect(
+      () =>
+        new Application(new FakeEngine(), {
+          toJsonSchema: 'zod' as never,
+        }),
+    ).toThrow(ApplicationError);
+  });
+
   it('checks as warn does a schema without JSON Schema, with strip', async () => {
     const engine = new FakeEngine();
     const log = recordingLog();
@@ -397,7 +437,7 @@ describe('Response validation', () => {
       },
     };
     await using app = new Application(engine, {
-      checks: { responses: 'strip' },
+      responses: 'strip',
       log,
     }).get('/', (): unknown => ({ id: 'a', more: 1 }), {
       responses: { 200: bare },
@@ -416,7 +456,7 @@ describe('Response validation', () => {
   it('keeps unknown fields a loose schema lets through', async () => {
     const engine = new FakeEngine();
     await using app = new Application(engine, {
-      checks: { responses: 'throw' },
+      responses: 'throw',
     }).get('/', () => ({ id: 'o1', note: 'kept' }), {
       responses: { 200: z.looseObject({ id: z.string() }) },
     });
@@ -431,7 +471,7 @@ describe('Response validation', () => {
     const engine = new FakeEngine();
     const seen: unknown[] = [];
     await using app = new Application(engine, {
-      checks: { responses: 'throw' },
+      responses: 'throw',
     })
       .intercept(async (call, next) => {
         try {
@@ -453,7 +493,7 @@ describe('Response validation', () => {
   it('skips a value returned after the handler responded itself', async () => {
     const engine = new FakeEngine();
     await using app = new Application(engine, {
-      checks: { responses: 'throw' },
+      responses: 'throw',
     }).get(
       '/',
       ({ response }): unknown => {
@@ -480,7 +520,7 @@ describe('Response validation', () => {
     const engine = new FakeEngine();
     const log = recordingLog();
     await using app = new Application(engine, {
-      checks: { responses: 'warn' },
+      responses: 'warn',
       log,
     })
       .get('/big', (): unknown => ({ id: 1n }), { responses: { 200: Order } })
@@ -497,7 +537,7 @@ describe('Response validation', () => {
   it('fails the request when a body can’t be checked, with throw', async () => {
     const engine = new FakeEngine();
     await using app = new Application(engine, {
-      checks: { responses: 'throw' },
+      responses: 'throw',
     }).get('/big', (): unknown => ({ id: 1n }), { responses: { 200: Order } });
     await app.start();
     await expect(engine.send('GET', '/big')).rejects.toThrow(TypeError);

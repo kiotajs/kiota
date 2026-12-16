@@ -103,7 +103,7 @@ rules.
 
 A route's `responses` ([Describe routes](routing.md#describe-routes)) document what it sends, for tools such as
 [OpenAPI](openapi.md). kiota checks handlers against them in two ways, so they don't drift from the code: at compile
-time, from the handler's return type, and, with `checks.responses`, at run time, from the body it sends.
+time, from the handler's return type, and, with the app's `responses` option, at run time, from the body it sends.
 
 ### At compile time
 
@@ -163,7 +163,7 @@ instead, make the response schemas strict (`z.strictObject`).
 
 ### At run time
 
-Turn on `checks.responses` and the app checks each response against the schema documented for the status it is sent
+Set the app's `responses` option and it checks each response against the schema documented for the status it is sent
 with. A body that passes is sent as the schema returns it: a `z.object`
 drops the fields it doesn't list, so an internal field (a password hash, a cost price) can't leak into a response
 whose schema leaves it out. A `z.looseObject` keeps them. Interceptors around the handler see the body the schema
@@ -180,9 +180,9 @@ returned, too.
   body the check can't handle is logged too. Each checked response costs a walk to its JSON form and a schema parse.
 - `'strip'` only drops the fields the schema doesn't list, without checking anything else: a wrong type goes out as it
   is. It trims by the schema's JSON Schema (as [`@kiotajs/openapi`](openapi.md) documents it), built once per schema,
-  so it costs one walk over the body. A schema without JSON Schema (Standard JSON Schema, which Zod 4 has) is checked as
-  with `'warn'` instead, and the log says so once. Use it in production, as the leak guard:
-  `checks: { responses: process.env.NODE_ENV === 'test' ? 'throw' : 'strip' }`.
+  so it costs one walk over the body. A schema without JSON Schema (Standard JSON Schema, which Zod 4 has, or the app's
+  `toJsonSchema` option, which converts the others) is checked as with `'warn'` instead, and the log says so once. Use it in production, as the leak guard:
+  `responses: process.env.NODE_ENV === 'test' ? 'throw' : 'strip'`.
 - `'off'`, the default, checks nothing.
 
 What `'strip'` keeps follows the JSON Schema: an object keeps the fields its `properties` list, and the others only when
@@ -206,7 +206,7 @@ const Order = z.object({ id: z.string(), placedAt: z.iso.datetime() });
 const fromCache = (): unknown => ({ id: 42 });
 
 const engine = new TestEngine();
-const app = new Application(engine, { checks: { responses: 'throw' } })
+const app = new Application(engine, { responses: 'throw' })
   // A Date is checked as the string JSON makes of it, so this passes.
   .get('/orders/o1', () => ({ id: 'o1', placedAt: new Date() }), {
     responses: { 200: Order },

@@ -9,11 +9,11 @@ disposes, and the errors the container throws.
 ## Validation at startup
 
 `await container.validate()` checks the whole container before you serve anything. It builds every singleton (waiting
-for async ones) and follows every alias, then throws a single `ValidationError` that lists every failure. Without it,
+for async ones) and follows every alias, then throws a single `ContainerValidationError` that lists every failure. Without it,
 a typo in one registration only surfaces when the first request needs that service.
 
 ```ts
-import { Container, Token, ValidationError } from '@kiotajs/core';
+import { Container, Token, ContainerValidationError } from '@kiotajs/core';
 
 const DatabaseUrl = new Token<string>('DatabaseUrl');
 class Database {
@@ -34,7 +34,7 @@ const container = new Container()
 try {
   await container.validate();
 } catch (error) {
-  if (!(error instanceof ValidationError)) throw error;
+  if (!(error instanceof ContainerValidationError)) throw error;
   console.log(error.message);
   // 3 registrations failed validation:
   //   - Database: No service is registered for Token(DatabaseUrl) (while resolving Database). If ...
@@ -92,7 +92,7 @@ by reading a property, can only be built by a real scope, so it is skipped rathe
 needs that is neither registered nor in `scopeValues` is reported as missing:
 
 ```ts
-import { Container, Token, ValidationError } from '@kiotajs/core';
+import { Container, Token, ContainerValidationError } from '@kiotajs/core';
 
 interface Request {
   readonly userId: string;
@@ -116,7 +116,7 @@ const container = new Container()
 try {
   await container.validate({ scoped: true, scopeValues: [RequestToken] });
 } catch (error) {
-  if (!(error instanceof ValidationError)) throw error;
+  if (!(error instanceof ContainerValidationError)) throw error;
   console.log(error.message.split('\n')[1]);
   // - Orders: No service is registered for "db" (while resolving Orders).
 }
@@ -209,15 +209,15 @@ Every error the container throws extends `ContainerError`, so one `instanceof` c
 from your own. Each subclass carries the details as properties as well as in the message, and every one has `sites`:
 where each key it names was registered (see [below](#messages-say-where-each-service-was-registered)).
 
-| Error                     | Thrown when                                                              | Properties     |
-| ------------------------- | ------------------------------------------------------------------------ | -------------- |
-| `NotRegisteredError`      | `get` asks for a key nobody registered                                   | `key`          |
-| `CircularDependencyError` | Services depend on each other in a loop, directly or through aliases     | `path`         |
-| `ScopeError`              | A scoped service is resolved from the root container or from a singleton | `key`          |
-| `ServiceNotCreatedError`  | A factory throws or its promise rejects                                  | `key`, `cause` |
-| `RegistrationError`       | A registration is invalid (see below)                                    |                |
-| `ValidationError`         | `validate()` found failures                                              | `failures`     |
-| `DisposedError`           | A disposed container or scope is used                                    |                |
+| Error                      | Thrown when                                                              | Properties     |
+| -------------------------- | ------------------------------------------------------------------------ | -------------- |
+| `NotRegisteredError`       | `get` asks for a key nobody registered                                   | `key`          |
+| `CircularDependencyError`  | Services depend on each other in a loop, directly or through aliases     | `path`         |
+| `ScopeError`               | A scoped service is resolved from the root container or from a singleton | `key`          |
+| `ServiceNotCreatedError`   | A factory throws or its promise rejects                                  | `key`, `cause` |
+| `RegistrationError`        | A registration is invalid (see below)                                    |                |
+| `ContainerValidationError` | `validate()` found failures                                              | `failures`     |
+| `DisposedError`            | A disposed container or scope is used                                    |                |
 
 `RegistrationError` covers mistakes in the wiring itself:
 
@@ -304,14 +304,14 @@ No service is registered for Config (while resolving Service -> Repository -> Da
 
 Which keys get a line:
 
-| Error                     | Sites listed                                                                          |
-| ------------------------- | ------------------------------------------------------------------------------------- |
-| `NotRegisteredError`      | Every service on the path to the missing key (which has none, being missing).         |
-| `CircularDependencyError` | Every key on the path.                                                                |
-| `ScopeError`              | The services on the path, and the scoped service.                                     |
-| `ServiceNotCreatedError`  | The services on the path, and the one whose factory failed (the exact `multi` entry). |
-| `RegistrationError`       | For a duplicate key, or a key mixing multi and single, the earlier registration.      |
-| `ValidationError`         | Each failure's own lines, indented under it.                                          |
+| Error                      | Sites listed                                                                          |
+| -------------------------- | ------------------------------------------------------------------------------------- |
+| `NotRegisteredError`       | Every service on the path to the missing key (which has none, being missing).         |
+| `CircularDependencyError`  | Every key on the path.                                                                |
+| `ScopeError`               | The services on the path, and the scoped service.                                     |
+| `ServiceNotCreatedError`   | The services on the path, and the one whose factory failed (the exact `multi` entry). |
+| `RegistrationError`        | For a duplicate key, or a key mixing multi and single, the earlier registration.      |
+| `ContainerValidationError` | Each failure's own lines, indented under it.                                          |
 
 ```ts
 import { Container, RegistrationError } from '@kiotajs/core';

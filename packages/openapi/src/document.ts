@@ -1,12 +1,13 @@
 import { STATUS_CODES } from 'node:http';
-import type { ResponseDoc, RouteInfo, Schema } from '@kiotajs/core';
+import type {
+  JsonSchema,
+  JsonSchemaConverter,
+  ResponseDoc,
+  RouteInfo,
+  Schema,
+} from '@kiotajs/core';
 import { PathError, toOpenApiPaths, type OpenApiPath } from './paths.js';
-import {
-  isObject,
-  SchemaRegistry,
-  type JsonSchema,
-  type JsonSchemaConverter,
-} from './schemas.js';
+import { isObject, SchemaRegistry } from './schemas.js';
 
 /** An OpenAPI 3.1 document, as plain data ready to send as JSON. */
 export type OpenApiDocument = Record<string, unknown> & {
@@ -39,14 +40,9 @@ export interface OpenApiOptions {
    */
   readonly include?: (route: RouteInfo) => boolean;
   /**
-   * Describe only the routes under this path prefix, such as `/admin`:
-   * `/admin` itself and the paths that start with `/admin/`, but not
-   * `/administrators`. With `include` too, a route must pass both.
-   */
-  readonly prefix?: string;
-  /**
    * Converts schemas that don't implement Standard JSON Schema (function
    * schemas, or libraries without it) to JSON Schema. Zod 4 implements it.
+   * The `openapi` module defaults to the app's (`app.toJsonSchema`).
    */
   readonly toJsonSchema?: JsonSchemaConverter;
   /**
@@ -146,12 +142,25 @@ export function buildOpenApi(
   routes: readonly RouteInfo[],
   options: OpenApiOptions,
 ): OpenApiDocument {
+  return buildDocument(routes, options, undefined);
+}
+
+/**
+ * `buildOpenApi`, describing only the routes under `prefix` (by whole
+ * segments, optional parts expanded), as the `openapi` module does in a
+ * group.
+ */
+export function buildDocument(
+  routes: readonly RouteInfo[],
+  options: OpenApiOptions,
+  prefix: string | undefined,
+): OpenApiDocument {
   const warn = options.onWarning ?? ((): void => undefined);
   const registry = new SchemaRegistry(options.toJsonSchema, warn);
   const paths: Record<string, Record<string, unknown>> = {};
   const used = { problem: false, validation: false };
   const operationIds = new Set<string>();
-  const under = underPrefix(options.prefix);
+  const under = underPrefix(prefix);
 
   for (const route of routes) {
     if (route.hidden === true) continue;

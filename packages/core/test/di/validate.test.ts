@@ -6,7 +6,7 @@ import {
   NotRegisteredError,
   ServiceNotCreatedError,
   Token,
-  ValidationError,
+  ContainerValidationError,
 } from '../../src/index.js';
 
 describe('Validate', () => {
@@ -15,7 +15,7 @@ describe('Validate', () => {
       () => undefined,
       (e: unknown) => e,
     );
-    return error instanceof ValidationError
+    return error instanceof ContainerValidationError
       ? error.failures.map(({ error: e }) => (e as Error).message)
       : [];
   };
@@ -53,8 +53,8 @@ describe('Validate', () => {
       () => undefined,
       (e: unknown) => e,
     );
-    expect(error).toBeInstanceOf(ValidationError);
-    const { failures, message } = error as ValidationError;
+    expect(error).toBeInstanceOf(ContainerValidationError);
+    const { failures, message } = error as ContainerValidationError;
     expect(failures.map((f) => f.key)).toEqual([
       'db',
       'cache',
@@ -197,7 +197,8 @@ describe('Validate', () => {
     expect(
       await container.validate({ scopeValues: [RequestToken] }).then(
         () => [],
-        (e: unknown) => (e as ValidationError).failures.map(({ key }) => key),
+        (e: unknown) =>
+          (e as ContainerValidationError).failures.map(({ key }) => key),
       ),
     ).toEqual(['mailer']);
   });
@@ -215,7 +216,7 @@ describe('Validate scoped services', () => {
       (e: unknown) => e,
     );
     if (error === undefined) return [];
-    if (!(error instanceof ValidationError)) throw error as Error;
+    if (!(error instanceof ContainerValidationError)) throw error as Error;
     return error.failures.map(({ error: e }) => (e as Error).message);
   };
 

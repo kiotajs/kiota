@@ -5,6 +5,7 @@ import type {
   Scope,
 } from '../di/index.js';
 import type { ResponseValidation } from './responses.js';
+import type { JsonSchemaConverter } from './json-schema.js';
 import type { Schema, StandardSchema } from './schema.js';
 import type { ConfigKey, ConfigSources } from './config.js';
 import type {
@@ -108,23 +109,6 @@ export interface CallOf<
    */
   rawBody(this: void): Promise<Uint8Array>;
   /**
-   * The query string, checked against `schema` (the kinds `readBody` takes,
-   * such as a Zod object with `z.coerce.number()` members). The schema gets
-   * an object with a string for each key given once, and an array of
-   * strings for a key given more than once. A query the schema refuses
-   * answers `400` with Problem Details listing each problem under `errors`.
-   * A route that declares a `query` schema has it checked already, as
-   * `input.query`.
-   */
-  readQuery<T>(this: void, schema: Schema<T>): Promise<T>;
-  /**
-   * The path parameter `name`, such as `id` in `/users/:id`. A missing one
-   * answers `400` with Problem Details. On a route whose path is known,
-   * `name` is one of its parameters, so a typo doesn't compile. To check
-   * or convert parameters, declare a `params` schema on the route.
-   */
-  param(this: void, name: ParamName<P>): string;
-  /**
    * Aborts when the client goes away before the response is complete, such
    * as a closed browser tab or a client timeout, or when `stop` ends the
    * request: pass it to slow work, such as `fetch(url, { signal })` or a
@@ -185,9 +169,6 @@ export type InputOf<O extends RouteInput> = {
       : never
   ]: SchemaOutput<O[K]>;
 };
-
-/** The names `call.param` takes: those of `P`, any string for `Params`. */
-export type ParamName<P extends object> = keyof P & string;
 
 /**
  * Handles a request. What `handle` returns is sent as the response (by the
@@ -312,7 +293,7 @@ export type InterceptorLike<E extends HttpEngine = HttpEngine> =
 export interface RouteInput {
   /** The request body's schema. */
   readonly body?: Schema<unknown>;
-  /** The query string's schema: an object of strings (arrays for repeated keys), as `readQuery` builds it. */
+  /** The query string's schema: an object with a string for each key given once, and an array of strings for a key given more than once. */
   readonly query?: Schema<unknown>;
   /** The path parameters' schema: an object of strings, such as `{ id: '7' }`. */
   readonly params?: Schema<unknown>;
@@ -321,7 +302,7 @@ export interface RouteInput {
 /**
  * One response a route can send, for documentation: its body's schema, or
  * an object with a description, a schema, a content type and headers.
- * With `ApplicationOptions.checks.responses`, the body is checked against
+ * With `ApplicationOptions.responses`, the body is checked against
  * its schema.
  */
 export type ResponseDoc =
@@ -379,9 +360,8 @@ export interface RouteDoc {
    */
   readonly security?: readonly SecurityRequirement[];
   /**
-   * Anything else for tools to read, such as OpenAPI `x-` fields or
-   * security requirements. Group and route entries are merged, the
-   * route's winning.
+   * Anything else for tools to read, such as OpenAPI `x-` fields. Group
+   * and route entries are merged, the route's winning.
    */
   readonly extensions?: Readonly<Record<string, unknown>>;
 }
@@ -668,6 +648,12 @@ export interface ApplicationSetup<
   /** Where the app reports; services get it from the container as `Log`. */
   readonly log: Logger;
   /**
+   * The app's converter for schemas without Standard JSON Schema
+   * (`ApplicationOptions.toJsonSchema`), or `undefined`: tools that turn
+   * the routes' schemas into JSON Schema use it too.
+   */
+  readonly toJsonSchema: JsonSchemaConverter | undefined;
+  /**
    * Register the configuration `key` stands for, read from the app's
    * config source (`ApplicationOptions.config`, by default `process.env`)
    * and checked against the key's schema (only its `section` of the source,
@@ -772,8 +758,31 @@ export interface ApplicationOptions {
    */
   readonly log?: Logger;
   /**
+   * What the app does with what each route sends, by the schema its
+   * `responses` give for the status: `'strip'` only drops the fields the
+   * schema's JSON Schema doesn't list, without checking: the cheap leak
+   * guard for production. `'warn'` checks the body, logs a mismatch to
+   * `log` and sends it anyway; `'throw'` fails the request with
+   * `ResponseValidationError`, as if the handler had thrown it (a 500
+   * unless an exception handler maps it). Both check the body as the
+   * client gets it, in its JSON form, so a `Date` is checked as its ISO
+   * string, and a body that passes is sent as the schema returns it, so
+   * fields a `z.object` doesn't list are dropped and can't leak. Defaults
+   * to `'off'`; use `'throw'` in tests and `'strip'` in production, such
+   * as `process.env.NODE_ENV === 'test' ? 'throw' : 'strip'`.
+   */
+  readonly responses?: ResponseValidation;
+  /**
+   * Turns schemas that don't implement Standard JSON Schema (function
+   * schemas, or libraries without it) into JSON Schema, for `'strip'` and
+   * for tools that describe the app, such as `@kiotajs/openapi`, which
+   * read it as `app.toJsonSchema`. Zod 4 implements Standard JSON Schema,
+   * so it needs none.
+   */
+  readonly toJsonSchema?: JsonSchemaConverter;
+  /**
    * Extra checks, off by default, that catch mistakes the types can't:
-   * turn them on in tests, and `responses` in production too.
+   * turn them on in tests.
    */
   readonly checks?: ApplicationChecks;
 }
@@ -790,19 +799,4 @@ export interface ApplicationChecks {
    * as opening a connection.
    */
   readonly scoped?: boolean;
-  /**
-   * Check what each route sends against the schema its `responses` give
-   * for the status: `'warn'` logs a mismatch to `log` and sends the body
-   * anyway; `'throw'` fails the request with `ResponseValidationError`, as
-   * if the handler had thrown it (a 500 unless an exception handler maps
-   * it). The body is checked as the client gets it, in its JSON form, so a
-   * `Date` is checked as its ISO string. A body that passes is sent as the
-   * schema returns it, so fields a `z.object` doesn't list are dropped and
-   * can't leak. `'strip'` only drops those fields, by the schema's JSON
-   * Schema, without checking: the cheap leak guard for production.
-   * Defaults to `'off'`; use `'throw'` in tests and `'strip'` in
-   * production, such as
-   * `process.env.NODE_ENV === 'test' ? 'throw' : 'strip'`.
-   */
-  readonly responses?: ResponseValidation;
 }

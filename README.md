@@ -16,8 +16,8 @@ TypeScript, with the following features:
 - **[Interceptors](docs/interceptors.md)** around every route, a group of routes, or one route.
 - **[Typed input](docs/requests.md).** Path parameters are typed from the route's path. The body, parameters and query
   string are checked with any [Standard Schema](https://standardschema.dev) library, such as Zod, Valibot or ArkType,
-  or a plain function: declared in the route's options, which hand the handler the checked values as `call.input`, or
-  passed to `call.readBody(schema)` and `call.readQuery(schema)`.
+  or a plain function: declared in the route's options, which hand the handler the checked values as `call.input`, or,
+  for the body, passed to `call.readBody(schema)`.
 - **[OpenAPI](docs/openapi.md)** 3.1 documents built from the same schemas and the routes' documentation, with
   `@kiotajs/openapi`, so they can't drift from the code.
 - **[Errors as Problem Details](docs/errors.md).** Throw an `HttpError`, or map your own error classes to responses

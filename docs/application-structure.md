@@ -34,6 +34,7 @@ import {
   reply,
   service,
   type Call,
+  type HttpEngine,
   type Interceptor,
   type Module,
   type RequestHandler,
@@ -72,8 +73,8 @@ export class CreateUserHandler implements RequestHandler {
 
 export class GetUserHandler implements RequestHandler {
   constructor(private readonly users: UserRepository) {}
-  handle({ param }: Call): unknown {
-    const id = param('id');
+  handle({ params }: Call<HttpEngine, { readonly id: string }>): unknown {
+    const { id } = params;
     return { id, name: this.users.get(id) };
   }
 }

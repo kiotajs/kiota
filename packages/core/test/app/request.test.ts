@@ -2,13 +2,11 @@ import { describe, expect, expectTypeOf, it } from 'vitest';
 import { z } from 'zod';
 import {
   Application,
-  HttpError,
   service,
   type Call,
   type PathParams,
   type RequestHandler,
 } from '../../src/index.js';
-import { testCall } from '@kiotajs/testing';
 import { FakeEngine } from './fake-engine.js';
 
 describe('The request view on the call', () => {
@@ -66,37 +64,6 @@ describe('The request view on the call', () => {
 
     await engine.send('GET', '/missing');
     expect(seen).toEqual({});
-  });
-});
-
-describe('call.param', () => {
-  const app = (engine: FakeEngine) =>
-    new Application(engine)
-      .get('/users/:id', (call) => call.param('id'))
-      // A handler typed for any route can ask for a name the path lacks.
-      .get('/typo/:id', (call: Call) => call.param('idd'));
-
-  it('returns the parameter as a string', async () => {
-    const engine = new FakeEngine();
-    await using started = app(engine);
-    await started.start();
-    expect((await engine.send('GET', '/users/7')).body).toBe('7');
-  });
-
-  it('answers 400 for a missing parameter', async () => {
-    const engine = new FakeEngine();
-    await using started = app(engine);
-    await started.start();
-    const response = await engine.send('GET', '/typo/7');
-    expect(response.status).toBe(400);
-    expect(response.body).toMatchObject({
-      detail: 'The path parameter "idd" is missing.',
-    });
-  });
-
-  it('does not read inherited keys as parameters', async () => {
-    await using call = testCall();
-    expect(() => call.param('toString')).toThrow(HttpError);
   });
 });
 
@@ -182,12 +149,9 @@ describe('Typed path parameters', () => {
     }
     const engine = new FakeEngine();
     await using app = new Application(engine)
-      .get('/users/:id', ({ params, param }) => {
+      .get('/users/:id', ({ params }) => {
         expectTypeOf(params).toEqualTypeOf<{ readonly id: string }>();
-        expectTypeOf(param('id')).toEqualTypeOf<string>();
         expectTypeOf(params).not.toHaveProperty('name');
-        // @ts-expect-error The path has no parameter `idd`.
-        expect(() => param('idd')).toThrow(HttpError);
         return params.id;
       })
       .group('/orgs/:org', (orgs) => {
@@ -203,7 +167,7 @@ describe('Typed path parameters', () => {
         });
       })
       // A handler typed for any route fits a route with parameters.
-      .get('/shared/:id', (call: Call) => call.param('id'))
+      .get('/shared/:id', (call: Call) => call.params.id)
       .get('/plain/:id', service(Plain))
       .get('/object/:id', { handle: ({ params }) => params.id });
     app.container.class(Plain);
@@ -218,7 +182,7 @@ describe('Typed path parameters', () => {
   });
 });
 
-describe('call.readQuery', () => {
+describe('A query schema', () => {
   const Page = z.object({
     page: z.coerce.number().int().min(1).default(1),
     tag: z.union([z.string(), z.array(z.string())]).optional(),
@@ -226,8 +190,10 @@ describe('call.readQuery', () => {
 
   it('checks the query string, repeated keys as arrays', async () => {
     const engine = new FakeEngine();
-    await using app = new Application(engine).get('/posts', ({ readQuery }) =>
-      readQuery(Page),
+    await using app = new Application(engine).get(
+      '/posts',
+      ({ input }) => input.query,
+      { query: Page },
     );
     await app.start();
 
@@ -244,8 +210,10 @@ describe('call.readQuery', () => {
 
   it('answers an invalid query with 400 Problem Details', async () => {
     const engine = new FakeEngine();
-    await using app = new Application(engine).get('/posts', ({ readQuery }) =>
-      readQuery(Page),
+    await using app = new Application(engine).get(
+      '/posts',
+      ({ input }) => input.query,
+      { query: Page },
     );
     await app.start();
 
@@ -257,26 +225,39 @@ describe('call.readQuery', () => {
     });
   });
 
-  it('works on a test call, with a parse function', async () => {
-    await using call = testCall({ query: 'n=3' });
-    const n = await call.readQuery((query) => {
-      const { n } = query as { n?: string };
-      if (n === undefined) throw new Error('n is required');
-      return Number(n);
-    });
-    expect(n).toBe(3);
-    await using empty = testCall();
-    await expect(
-      empty.readQuery((query) => {
-        if (!('n' in (query as object))) throw new Error('n is required');
-        return 1;
-      }),
-    ).rejects.toMatchObject({ status: 400 });
+  it('takes a parse function', async () => {
+    const engine = new FakeEngine();
+    await using app = new Application(engine).get(
+      '/n',
+      ({ input }) => input.query,
+      {
+        query: (query: unknown) => {
+          const { n } = query as { n?: string };
+          if (n === undefined) throw new Error('n is required');
+          return Number(n);
+        },
+      },
+    );
+    await app.start();
+
+    expect((await engine.send('GET', '/n?n=3')).body).toBe(3);
+    expect((await engine.send('GET', '/n')).status).toBe(400);
   });
 
   it('keeps a __proto__ key as data', async () => {
-    await using call = testCall({ query: '__proto__=a&__proto__=b&x=1' });
-    const query = await call.readQuery((value) => value as object);
+    const engine = new FakeEngine();
+    let query: object = {};
+    await using app = new Application(engine).get(
+      '/q',
+      ({ input }) => {
+        query = input.query;
+        return null;
+      },
+      { query: (value: unknown) => value as object },
+    );
+    await app.start();
+
+    await engine.send('GET', '/q?__proto__=a&__proto__=b&x=1');
     expect(Object.getPrototypeOf(query)).toBe(Object.prototype);
     expect(Object.keys(query)).toEqual(['__proto__', 'x']);
     expect(Object.getOwnPropertyDescriptor(query, '__proto__')?.value).toEqual([

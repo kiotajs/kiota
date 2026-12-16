@@ -1,6 +1,6 @@
 import type { HttpEngine, Module } from '@kiotajs/core';
 import {
-  buildOpenApi,
+  buildDocument,
   type OpenApiDocument,
   type OpenApiOptions,
 } from './document.js';
@@ -27,12 +27,12 @@ export interface OpenApiModuleOptions extends OpenApiOptions {
  * otherwise hide the document's own route. Problems, such as a
  * schema that can't be converted, are logged as warnings with `app.log`
  * unless `onWarning` is given. Install it once per document, with
- * `prefix` (or `include`) and a `path` each, to serve several.
+ * `include` and a `path` each, or in each group, to serve several.
  *
  * Installed in a group (`group.install(openapi(...))`), its route is the
  * group's: under the group's prefix, behind the group's interceptors (such
- * as authentication for an admin API's document), and it describes the
- * routes under that prefix unless `prefix` says otherwise.
+ * as authentication for an admin API's document), and it describes only
+ * the routes under that prefix.
  */
 export function openapi<E extends HttpEngine = HttpEngine>(
   options: OpenApiModuleOptions,
@@ -40,19 +40,24 @@ export function openapi<E extends HttpEngine = HttpEngine>(
   return (app) => {
     let document: OpenApiDocument | undefined;
     const { path = '/openapi.json', onBuild, ...build } = options;
-    // Installed in a group, the group's prefix.
-    const prefix = build.prefix ?? (app.prefix === '' ? undefined : app.prefix);
+    // Installed in a group, only the group's routes.
+    const prefix = app.prefix === '' ? undefined : app.prefix;
+    const toJsonSchema = build.toJsonSchema ?? app.toJsonSchema;
     app.onStart(async () => {
       // Its own route is `hidden`, so it is left out.
-      document = buildOpenApi(app.routes(), {
-        ...build,
-        ...(prefix === undefined ? {} : { prefix }),
-        onWarning:
-          build.onWarning ??
-          ((message) => {
-            app.log.warn(`OpenAPI: ${message}`);
-          }),
-      });
+      document = buildDocument(
+        app.routes(),
+        {
+          ...build,
+          ...(toJsonSchema === undefined ? {} : { toJsonSchema }),
+          onWarning:
+            build.onWarning ??
+            ((message) => {
+              app.log.warn(`OpenAPI: ${message}`);
+            }),
+        },
+        prefix,
+      );
       await onBuild?.(document);
     });
     if (path !== false) {

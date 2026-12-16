@@ -147,7 +147,7 @@ describe('Input schemas in route options', () => {
     expect((await engine.send('POST', '/items', {})).status).toBe(401);
   });
 
-  it('keeps readBody(schema) and readQuery(schema) working on any route', async () => {
+  it('keeps readBody(schema) working on any route', async () => {
     const engine = new FakeEngine();
     await using app = new Application(engine)
       .post(
@@ -156,10 +156,9 @@ describe('Input schemas in route options', () => {
           (await readBody(z.object({ name: z.string() }))).name,
         { body: Item },
       )
-      .post('/plain', async ({ readBody, readQuery }) => {
+      .post('/plain', async ({ readBody, query }) => {
         const item = await readBody(Item);
-        const { page } = await readQuery(Page);
-        return `${item.name} ${String(page)}`;
+        return `${item.name} ${query.get('page') ?? ''}`;
       });
     await app.start();
 

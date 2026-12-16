@@ -13,7 +13,7 @@ function imports(file: string): string[] {
 }
 
 function coreFiles(): string[] {
-  const files = [join(src, 'index.ts')];
+  const files = [join(src, 'index.ts'), join(src, 'engine.ts')];
   for (const dir of ['di', 'app']) {
     for (const name of readdirSync(join(src, dir))) {
       files.push(join(src, dir, name));
@@ -39,5 +39,16 @@ describe('The core package', () => {
     expect(Object.keys(core)).not.toContain('testClient');
     expect(Object.keys(core)).not.toContain('testCall');
     expect(Object.keys(core)).not.toContain('TestEngine');
+  });
+});
+
+describe('The engine entry point', () => {
+  it('holds what engines and test tools use, not the app API', async () => {
+    const engine = await import('../src/engine.js');
+    expect(Object.keys(engine).sort()).toEqual([
+      'createCall',
+      'isPlainPath',
+      'matchPath',
+    ]);
   });
 });

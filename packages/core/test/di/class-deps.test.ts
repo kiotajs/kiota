@@ -4,7 +4,7 @@ import {
   NotRegisteredError,
   RegistrationError,
   Token,
-  ValidationError,
+  ContainerValidationError,
 } from '../../src/index.js';
 
 interface MailerOptions {
@@ -42,7 +42,7 @@ const failuresOf = async (
     () => undefined,
     (e: unknown) => e,
   );
-  return error instanceof ValidationError
+  return error instanceof ContainerValidationError
     ? error.failures.map(({ error: e }) => e)
     : [];
 };

@@ -1,5 +1,5 @@
 import { BaseResolver } from './base-resolver.js';
-import { RegistrationError, ValidationError } from './errors.js';
+import { RegistrationError, ContainerValidationError } from './errors.js';
 import { PathResolver } from './path-resolver.js';
 import { checkFactoryOptions } from './options.js';
 import { Resolution } from './resolution.js';
@@ -177,7 +177,7 @@ export class Container extends BaseResolver {
   /**
    * Check the container at startup, before serving anything: build every
    * singleton (waiting for async ones) and follow every alias, then throw one
-   * `ValidationError` listing every failure, instead of failing one request
+   * `ContainerValidationError` listing every failure, instead of failing one request
    * at a time. Scoped and transient services are not built, since that
    * would need a scope or make throwaway instances; resolve one yourself to
    * check it. The singletons it builds stay cached, as if resolved.
@@ -188,7 +188,7 @@ export class Container extends BaseResolver {
    */
   async validate(options: ValidateOptions = {}): Promise<void> {
     const failures = await validateContainer(this.#resolution, options);
-    if (failures.length > 0) throw new ValidationError(failures);
+    if (failures.length > 0) throw new ContainerValidationError(failures);
   }
 
   /**

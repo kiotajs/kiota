@@ -23,6 +23,7 @@ export {
   type ResponseValidation,
 } from './responses.js';
 export type { ValidationIssue, Schema, StandardSchema } from './schema.js';
+export type { JsonSchema, JsonSchemaConverter } from './json-schema.js';
 export type { HttpErrorOptions } from './http.js';
 export type { RequestView } from './request.js';
 export type { Params, PathParams } from './params.js';
@@ -54,16 +55,11 @@ export type {
   RouteResponses,
   Routes,
 } from './types.js';
+// What engines implement is in @kiotajs/core/engine; apps meet only these.
 export type {
   EngineAddress,
-  EngineExchange,
-  EngineRoute,
-  EngineStartOptions,
   HttpEngine,
-  RequestOf,
-  ResponseOf,
   HttpMethod,
-  ListenAddress,
   ListenOptions,
   StopOptions,
 } from './engine.js';

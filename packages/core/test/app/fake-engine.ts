@@ -4,7 +4,7 @@ import type {
   HttpMethod,
   ListenAddress,
   StopOptions,
-} from '../../src/index.js';
+} from '../../src/engine.js';
 import {
   TestEngine,
   type TestRequest,

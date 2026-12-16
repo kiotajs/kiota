@@ -9,24 +9,21 @@ same way on every engine, and holds the input its route's schemas checked.
 
 The call has these members for reading the request, in web-standard types:
 
-| Member              | What it is                                                                           |
-| ------------------- | ------------------------------------------------------------------------------------ |
-| `method`            | The method, in capitals: `'GET'`.                                                    |
-| `path`              | The path without the query string: `'/users/7'`.                                     |
-| `params`            | The route's path parameters as strings: `{ id: '7' }` for `/users/:id`.              |
-| `query`             | The query string as a `URLSearchParams`: `query.get('page')`, `query.getAll('tag')`. |
-| `headers`           | The headers as a `Headers`: `headers.get('x-user')`, in any case.                    |
-| `param(name)`       | The path parameter `name`, as a string.                                              |
-| `input`             | What the route's schemas checked: see [Declare the input](#declare-the-input).       |
-| `readQuery(schema)` | The query string, checked against `schema`.                                          |
-| `readBody(schema)`  | The body, checked against `schema`: see [Reading the body](#reading-the-body).       |
+| Member             | What it is                                                                           |
+| ------------------ | ------------------------------------------------------------------------------------ |
+| `method`           | The method, in capitals: `'GET'`.                                                    |
+| `path`             | The path without the query string: `'/users/7'`.                                     |
+| `params`           | The route's path parameters as strings: `{ id: '7' }` for `/users/:id`.              |
+| `query`            | The query string as a `URLSearchParams`: `query.get('page')`, `query.getAll('tag')`. |
+| `headers`          | The headers as a `Headers`: `headers.get('x-user')`, in any case.                    |
+| `input`            | What the route's schemas checked: see [Declare the input](#declare-the-input).       |
+| `readBody(schema)` | The body, checked against `schema`: see [Reading the body](#reading-the-body).       |
 
 A function handler's `params` is typed from its route's path, and its group's prefixes: on `/users/:id`, `params.id`
 is a `string`, and a name the path doesn't declare doesn't compile. A parameter inside braces (`/users{/:id}`) is
-optional. A handler class, which doesn't know its path, gets `Readonly<Record<string, string>>`.
-
-`param(name)` returns the parameter as a string, and answers `400` when it is missing. On a route whose path is known,
-`name` must be one of its parameters, so `param('idd')` on `/users/:id` doesn't compile.
+optional. A handler class doesn't know its path, so it types the parameters it reads itself, with
+`Call<HttpEngine, { readonly id: string }>`; a route that takes it as `service(Handler)` must then have them, or it
+doesn't compile. Typed as plain `Call`, it gets `Readonly<Record<string, string>>`, whose values may be missing.
 
 ## Declare the input
 
@@ -182,8 +179,8 @@ parameters aren't typed: then it types the handler first, without them. Give suc
 Code that doesn't know its route's schemas, such as a handler class or an interceptor, reads the body itself:
 `call.readBody(schema)` reads it, checks it against `schema` (the kinds a route's schemas take), and returns it typed.
 An invalid body answers `400` as above, and the code doesn't run past `readBody`. The engine reads the body once per
-request, so `readBody` can be called more than once, and alongside a route's `body` schema. `call.readQuery(schema)`
-does the same for the query string.
+request, so `readBody` can be called more than once, and alongside a route's `body` schema. For the query string,
+declare a `query` schema on the route, which [OpenAPI](openapi.md) documents too, or read `call.query` as it is.
 
 ```ts
 import { z } from 'zod';
@@ -282,7 +279,6 @@ the response is complete, nor on an engine that can't tell (`EngineExchange.sign
 ## Details
 
 - The call asks the engine about the request (`readRequest`) the first time `method`, `path`, `params`, `query`,
-  `headers` or `param` is read, once per request; a request that reads none costs nothing. An interceptor that passes
-  on a changed call (`{ ...call, request }`) copies those values as they are then, and the copy's `readBody`,
-  `readQuery` and `param` still read the request the engine received: override them in the copy too to change what
-  they read. The route's schemas check what the copy's members read.
+  or `headers` is read, once per request; a request that reads none costs nothing. An interceptor that passes on a
+  changed call (`{ ...call, request }`) copies those values as they are then, and the copy's `readBody` still reads
+  the request the engine received: override it in the copy too to change what it reads. The route's schemas check what the copy's members read.

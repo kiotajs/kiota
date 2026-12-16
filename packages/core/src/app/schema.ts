@@ -31,8 +31,8 @@ export interface StandardSchema<T = unknown> {
 }
 
 /**
- * How a value is checked, by a route's input schemas, `call.readBody`,
- * `call.readQuery` and configuration keys: a Standard Schema, or a function
+ * How a value is checked, by a route's input schemas, `call.readBody`
+ * and configuration keys: a Standard Schema, or a function
  * (sync or async) that takes the value, `In`, and returns the typed value,
  * throwing when the value is invalid. A configuration schema's function
  * takes the source, `Schema<T, ConfigSource>`.
@@ -51,14 +51,6 @@ export interface ValidationIssue {
    * itself), starting with the parameter's name for path parameters.
    */
   readonly path: readonly (string | number)[];
-}
-
-/**
- * Check `body` against `schema` and return the typed value, or throw an
- * `HttpError` 400 whose Problem Details list each issue under `errors`.
- */
-export function validateBody<T>(body: unknown, schema: Schema<T>): Promise<T> {
-  return validate(body, schema, 'The request body is invalid.', []);
 }
 
 /**

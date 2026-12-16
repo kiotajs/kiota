@@ -130,7 +130,7 @@ describe('testCall request view', () => {
     });
     expect(call.method).toBe('POST');
     expect(call.path).toBe('/users/7');
-    expect(call.param('id')).toBe('7');
+    expect(call.params).toEqual({ id: '7' });
     expect(call.query.get('page')).toBe('2');
     expect(call.headers.get('X-User')).toBe('ada');
   });
@@ -174,27 +174,17 @@ describe('testCall params', () => {
     expect(plain.input).toEqual({});
   });
 
-  it('checks body and query as a request would', async () => {
-    await using call = testCall({ body: { name: 'tea' }, query: 'page=2' });
+  it('checks the body as a request would', async () => {
+    await using call = testCall({ body: { name: 'tea' } });
     expect(await call.readBody(z.object({ name: z.string() }))).toEqual({
       name: 'tea',
     });
-    expect(await call.readQuery(z.object({ page: z.coerce.number() }))).toEqual(
-      { page: 2 },
-    );
-    await using invalid = testCall({ body: {}, query: 'page=x' });
+    await using invalid = testCall({ body: {} });
     await expect(
       invalid.readBody(z.object({ name: z.string() })),
     ).rejects.toMatchObject({
       status: 400,
       message: 'The request body is invalid.',
-    });
-    await expect(
-      invalid.readQuery(z.object({ page: z.coerce.number() })),
-    ).rejects.toMatchObject({
-      status: 400,
-      message: 'The query string is invalid.',
-      extensions: { errors: [{ path: ['page'] }] },
     });
   });
 
@@ -207,12 +197,9 @@ describe('testCall params', () => {
     const engine = new TestEngine();
     await using app = new Application(engine)
       .post('/schema', ({ readBody }) => readBody(Body))
-      .post('/function', ({ readBody }) => readBody(parse))
-      .get('/query', ({ readQuery }) =>
-        readQuery(z.object({ page: z.coerce.number() })),
-      );
+      .post('/function', ({ readBody }) => readBody(parse));
     await app.start();
-    await using call = testCall({ body, query: 'page=x' });
+    await using call = testCall({ body });
     const answers = async (
       read: Promise<unknown>,
       request: Promise<{ body: unknown }>,
@@ -226,9 +213,5 @@ describe('testCall params', () => {
     };
     await answers(call.readBody(Body), engine.post('/schema', { body }));
     await answers(call.readBody(parse), engine.post('/function', { body }));
-    await answers(
-      call.readQuery(z.object({ page: z.coerce.number() })),
-      engine.get('/query?page=x'),
-    );
   });
 });

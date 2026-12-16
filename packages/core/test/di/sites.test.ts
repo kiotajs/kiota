@@ -21,7 +21,7 @@ import {
   RegistrationError,
   ScopeError,
   ServiceNotCreatedError,
-  ValidationError,
+  ContainerValidationError,
 } from '../../src/index.js';
 
 const run = promisify(execFile);
@@ -139,13 +139,13 @@ describe('Registration sites in errors', () => {
     expect(error.sites.get('b')).toMatch(b);
   });
 
-  it('indents the sites under each failure of a ValidationError', async () => {
+  it('indents the sites under each failure of a ContainerValidationError', async () => {
     const container = new Container();
     const site = nextLine();
     container.factory('db', () => { throw new Error('offline'); }, { lifetime: 'singleton' }); // prettier-ignore
     const error = await container.validate().catch((e: unknown) => e);
-    expect(error).toBeInstanceOf(ValidationError);
-    expect((error as ValidationError).message).toMatch(
+    expect(error).toBeInstanceOf(ContainerValidationError);
+    expect((error as ContainerValidationError).message).toMatch(
       new RegExp(
         `- "db": Could not create "db": offline\\n      "db": registered at ${site}`,
       ),

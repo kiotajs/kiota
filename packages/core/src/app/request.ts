@@ -1,5 +1,4 @@
 import { validate, type Schema } from './schema.js';
-import { HttpError } from './http.js';
 
 /**
  * What every engine can tell about a request, in web-standard types, so
@@ -23,24 +22,9 @@ export interface RequestView {
 }
 
 /**
- * The path parameter `name` of `view`, for `call.param`: a missing one
- * throws an `HttpError` 400.
- */
-export function readParam(view: RequestView, name: string): string {
-  const value = Object.hasOwn(view.params, name)
-    ? view.params[name]
-    : undefined;
-  if (value === undefined) {
-    throw new HttpError(400, `The path parameter "${name}" is missing.`);
-  }
-  return value;
-}
-
-/**
- * The query string of `view`, checked against `schema`, for
- * `call.readQuery` and a route's `query` schema. The schema gets an object
- * with a string for each key given once, and an array of strings for a
- * key given more than once, so `?page=2&tag=a&tag=b` is
+ * The query string of `view`, checked against a route's `query` schema.
+ * The schema gets an object with a string for each key given once, and an
+ * array of strings for a key given more than once, so `?page=2&tag=a&tag=b` is
  * `{ page: '2', tag: ['a', 'b'] }`. A query the schema refuses rejects
  * with an `HttpError` 400 whose Problem Details list each issue under
  * `errors`.
