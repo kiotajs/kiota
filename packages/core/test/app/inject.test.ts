@@ -8,7 +8,7 @@ import {
   type Call,
   type RequestHandler,
 } from '../../src/index.js';
-import type { TestRequest, TestResponse } from '@kiotajs/testing';
+import type { TestRequest } from '@kiotajs/testing';
 import { FakeEngine } from './fake-engine.js';
 
 class Products {
@@ -62,12 +62,12 @@ describe('inject', () => {
     const app = new Application(engine)
       .intercept(
         inject([Prefix], (prefix, call, next) => {
-          expectTypeOf(call).toEqualTypeOf<Call<TestRequest, TestResponse>>();
+          expectTypeOf(call).toEqualTypeOf<Call<FakeEngine>>();
           call.scope.value(User, { name: prefix });
           return next.handle(call);
         }),
       )
-      .declareScopeValue(User)
+      .scopeValue(User)
       .get(
         '/me',
         inject([User], (user) => user.name),
@@ -112,7 +112,7 @@ describe('inject', () => {
   it("accepts the engine's request and declared scope values", async () => {
     const engine = new FakeEngine();
     const app = new Application(engine)
-      .declareScopeValue(User)
+      .scopeValue(User)
       .intercept((call, next) => {
         call.scope.value(User, { name: 'grace' });
         return next.handle(call);
@@ -146,9 +146,9 @@ describe('inject', () => {
       .post(
         '/body',
         inject([Products], async (_products, call) => {
-          const body = await call.receive();
+          const body = call.input.body;
           expectTypeOf(body).toEqualTypeOf<{ id: string }>();
-          return body;
+          return Promise.resolve(body);
         }),
         { body: Product, responses: { 200: Product } },
       );

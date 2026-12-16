@@ -7,10 +7,10 @@ import {
   responded,
   service,
   type Call,
-  type JsonOf,
   type RequestHandler,
   type Routes,
 } from '../../src/index.js';
+import type { JsonOf } from '../../src/app/returns.js';
 import { FakeEngine } from './fake-engine.js';
 
 // Type checks: each `@ts-expect-error` marks a handler whose return doesn't

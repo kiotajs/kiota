@@ -220,14 +220,16 @@ where each key it names was registered (see [below](#messages-say-where-each-ser
 
 `RegistrationError` covers mistakes in the wiring itself:
 
-- a duplicate key under the `'error'` conflict policy;
+- a duplicate key registered without `{ override: true }`;
+- `{ override: true }` once the container has resolved services;
+- an argument to `new Container()`, which takes none;
 - a key or alias target that isn't a string, a symbol, a `Token` or a class (only possible from plain JavaScript or a
   cast);
 - an alias to itself;
 - a factory that isn't a function, or a class that isn't a constructor;
-- an unknown lifetime or conflict policy;
+- an unknown lifetime;
 - a dispose hook on a transient, or a dispose hook that isn't a function;
-- registering a key both as a multi list and as a single service (whatever the conflict policy), or shadowing a multi
+- registering a key both as a multi list and as a single service (with or without `override`), or shadowing a multi
   list with a scope value;
 - `get` on a multi key, or `getAll` on a single one.
 

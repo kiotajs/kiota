@@ -186,7 +186,7 @@ requirements, such as `[{ bearerAuth: [] }]`, or `[]` for a public route), `resp
 to every route in the group: tags are added before the route's own, and the route's own values win (a route's
 `security` replaces the group's).
 
-`app.routes()` lists the routes added so far, with their full paths, [declared input](requests.md#declare-the-input-in-the-route-options)
+`app.routes()` lists the routes added so far, with their full paths, [declared input](requests.md#declare-the-input)
 and merged documentation, never their handlers. Tools that describe the app, such as an OpenAPI generator, read it. A
 module reads it in an `onStart` hook, when every route has been added.
 

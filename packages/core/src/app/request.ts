@@ -4,7 +4,7 @@ import { HttpError } from './http.js';
 /**
  * What every engine can tell about a request, in web-standard types, so
  * code reads the request the same way on any engine. An engine builds one
- * in `HttpEngine.readRequest`.
+ * in `EngineExchange.readRequest`.
  */
 export interface RequestView {
   /** The method, in capitals, such as `GET`. */
@@ -23,54 +23,27 @@ export interface RequestView {
 }
 
 /**
- * The path parameter `name` of `view`: what `call.param` does, for code
- * that has a `RequestView` and no call. Without a schema it returns the
- * string at once; with one, a promise of the checked value. A missing
- * parameter, or one the schema refuses, throws (or rejects with) an
- * `HttpError` 400 whose Problem Details list each issue under `errors`.
+ * The path parameter `name` of `view`, for `call.param`: a missing one
+ * throws an `HttpError` 400.
  */
-export function readParam(view: RequestView, name: string): string;
-export function readParam<T>(
-  view: RequestView,
-  name: string,
-  schema: Schema<T>,
-): Promise<T>;
-/** For code that forwards a schema it may not have, as `call.param` does. */
-export function readParam<T>(
-  view: RequestView,
-  name: string,
-  schema?: Schema<T>,
-): string | Promise<T>;
-export function readParam<T>(
-  view: RequestView,
-  name: string,
-  schema?: Schema<T>,
-): string | Promise<T> {
+export function readParam(view: RequestView, name: string): string {
   const value = Object.hasOwn(view.params, name)
     ? view.params[name]
     : undefined;
   if (value === undefined) {
-    const error = new HttpError(
-      400,
-      `The path parameter "${name}" is missing.`,
-    );
-    if (schema === undefined) throw error;
-    return Promise.reject(error);
+    throw new HttpError(400, `The path parameter "${name}" is missing.`);
   }
-  if (schema === undefined) return value;
-  return validate(value, schema, `The path parameter "${name}" is invalid.`, [
-    name,
-  ]);
+  return value;
 }
 
 /**
- * The query string of `view`, checked against `schema`: what
- * `call.parseQuery` does, for code that has a `RequestView` and no call.
- * The schema gets an object with a string for each key given once, and an
- * array of strings for a key given more than once, so
- * `?page=2&tag=a&tag=b` is `{ page: '2', tag: ['a', 'b'] }`. A query the
- * schema refuses rejects with an `HttpError` 400 whose Problem Details list
- * each issue under `errors`.
+ * The query string of `view`, checked against `schema`, for
+ * `call.readQuery` and a route's `query` schema. The schema gets an object
+ * with a string for each key given once, and an array of strings for a
+ * key given more than once, so `?page=2&tag=a&tag=b` is
+ * `{ page: '2', tag: ['a', 'b'] }`. A query the schema refuses rejects
+ * with an `HttpError` 400 whose Problem Details list each issue under
+ * `errors`.
  */
 export function readQuery<T>(view: RequestView, schema: Schema<T>): Promise<T> {
   // fromEntries defines own properties, so a key such as `__proto__` is

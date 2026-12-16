@@ -318,7 +318,7 @@ can take it from the `x-request-id` header a proxy or the client sent, or make o
 [`call.setHeader`](responses.md#headers-on-every-response), which reaches error responses too, and put it on every
 line of the [request's logger](logging.md#a-logger-per-request) with `call.addLogFields`. Keep the incoming id only if
 it looks like one, so a client can't write anything it likes into the logs. To hand it to services, make it a scope
-value: declare its key with `app.declareScopeValue` so `start` knows the request's scope holds it.
+value: declare its key with `app.scopeValue` so `start` knows the request's scope holds it.
 
 ```ts
 import { randomUUID } from 'node:crypto';
@@ -329,7 +329,7 @@ const RequestId = new Token<string>('RequestId');
 const valid = /^[\w.:-]{1,128}$/;
 
 const requestIds: Module = (app) => {
-  app.declareScopeValue(RequestId).intercept((call, next) => {
+  app.scopeValue(RequestId).intercept((call, next) => {
     const given = call.headers.get('x-request-id');
     const id = given !== null && valid.test(given) ? given : randomUUID();
     call.scope.value(RequestId, id);
@@ -405,14 +405,9 @@ const signed: InterceptorFunction = async (call, next) => {
 
 const app = new Application(new ExpressEngine()).group('/hooks', (hooks) => {
   hooks.intercept(signed);
-  hooks.post(
-    '/payments',
-    async ({ receive }) => {
-      const event = await receive();
-      return { received: event.type };
-    },
-    { body: z.object({ type: z.string() }) },
-  );
+  hooks.post('/payments', ({ input }) => ({ received: input.body.type }), {
+    body: z.object({ type: z.string() }),
+  });
 });
 
 const client = await testClient(app);

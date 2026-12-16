@@ -4,7 +4,6 @@ export { ConfigError, ConfigKey, mergeConfig, readConfig } from './config.js';
 export type {
   ConfigIssue,
   ConfigOptions,
-  ConfigSchema,
   ConfigSource,
   ConfigSources,
   ReadConfigOptions,
@@ -19,21 +18,11 @@ export type {
 } from './log.js';
 export { ServiceRef, service } from './service.js';
 export { inject } from './inject.js';
-export type { Injected } from './inject.js';
-export { validateBody } from './schema.js';
 export {
   ResponseValidationError,
   type ResponseValidation,
 } from './responses.js';
-export { readParam, readQuery } from './request.js';
-export { addressUrl } from './engine.js';
-export type {
-  ValidationIssue,
-  Schema,
-  SchemaIssue,
-  SchemaResult,
-  StandardSchema,
-} from './schema.js';
+export type { ValidationIssue, Schema, StandardSchema } from './schema.js';
 export type { HttpErrorOptions } from './http.js';
 export type { RequestView } from './request.js';
 export type { Params, PathParams } from './params.js';
@@ -42,47 +31,39 @@ export type {
   ApplicationOptions,
   ApplicationSetup,
   Call,
-  CallParams,
+  CallInput,
   ExceptionHandler,
   GroupOptions,
   HandlerFunction,
   HandlerLike,
   Interceptor,
   InterceptorFunction,
-  InputOf,
   InterceptorLike,
-  JoinPath,
   LifecycleHook,
   ReadyHook,
   Module,
-  ParamName,
-  ParseQuery,
-  Receive,
   SecurityRequirement,
   RequestHandler,
   ResponseDoc,
   ResponseHook,
   ResponseInfo,
   RouteDoc,
-  RouteHandler,
   RouteInfo,
   RouteInput,
   RouteOptions,
-  RouteParams,
   RouteResponses,
   Routes,
-  RoutesOf,
-  SchemaOutput,
 } from './types.js';
 export type {
   EngineAddress,
+  EngineExchange,
   EngineRoute,
   EngineStartOptions,
   HttpEngine,
   RequestOf,
   ResponseOf,
   HttpMethod,
+  ListenAddress,
   ListenOptions,
   StopOptions,
 } from './engine.js';
-export type { CheckReturn, JsonOf } from './returns.js';

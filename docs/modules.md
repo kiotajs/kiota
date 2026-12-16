@@ -52,15 +52,15 @@ try {
 ```
 
 Order matters only where it would anyway: interceptors run in the order they were added, and two modules registering the
-same key follow the container's [conflict policy](di/testing.md#conflict-policy). Pass your own container to use another
-policy: `new Application(engine, { container: new Container({ onConflict: 'keep-first' }) })`.
+same key throw, unless the second passes `{ override: true }`, as a test that replaces a service with a double does
+(see [Replacing a registration](di/testing.md#replacing-a-registration)).
 
 ## Modules in a group
 
-A group can install a module too: `group.install(module)`. The module's routes and interceptors then go into the group,
-so they take its prefix, its documentation (tags, responses) and its interceptors, and the module's own interceptors
-wrap only its group's routes. Everything else it adds (services, configuration, hooks, exception handlers) is the app's,
-as if it were installed on the app. The module's paths are relative to wherever it is installed; `app.prefix` reads the
+A group can install a module too: `group.install(module)`. The module's routes, interceptors and exception handlers then
+go into the group, so they take its prefix, its documentation (tags, responses) and its interceptors, and the module's
+own interceptors and exception handlers apply only to its group's routes. Everything else it adds (services,
+configuration, hooks) is the app's, as if it were installed on the app. The module's paths are relative to wherever it is installed; `app.prefix` reads the
 group's prefix.
 
 ```ts

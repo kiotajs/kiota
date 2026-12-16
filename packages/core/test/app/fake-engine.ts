@@ -1,8 +1,8 @@
 import type {
-  EngineAddress,
+  EngineExchange,
   EngineStartOptions,
   HttpMethod,
-  RequestView,
+  ListenAddress,
   StopOptions,
 } from '../../src/index.js';
 import {
@@ -23,13 +23,28 @@ export class FakeEngine extends TestEngine {
   startOptions: EngineStartOptions | undefined;
   listening = false;
   readRequests = 0;
+  bodyReads = 0;
 
-  override readRequest(request: TestRequest): RequestView {
-    this.readRequests += 1;
-    return super.readRequest(request);
+  protected override exchange(
+    request: TestRequest,
+    response: TestResponse,
+  ): EngineExchange<TestRequest, TestResponse> {
+    const exchange = super.exchange(request, response);
+    const readRequest = exchange.readRequest.bind(exchange);
+    const readBody = exchange.readBody.bind(exchange);
+    return Object.assign(exchange, {
+      readRequest: () => {
+        this.readRequests += 1;
+        return readRequest();
+      },
+      readBody: () => {
+        this.bodyReads += 1;
+        return readBody();
+      },
+    });
   }
 
-  override async start(options: EngineStartOptions): Promise<EngineAddress> {
+  override async start(options: EngineStartOptions): Promise<ListenAddress> {
     this.startOptions = options;
     this.events.push('engine start');
     if (this.failStart !== undefined) throw this.failStart;

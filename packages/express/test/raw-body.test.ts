@@ -5,10 +5,10 @@ import { testClient } from '@kiotajs/testing';
 import { ExpressEngine, keepRawBody } from '../src/index.js';
 
 const echo = (engine: ExpressEngine) =>
-  new Application(engine).post('/hooks', async ({ receive, rawBody }) => {
+  new Application(engine).post('/hooks', async ({ readBody, rawBody }) => {
     const bytes = await rawBody();
     return {
-      parsed: await receive((body) => body),
+      parsed: await readBody((body) => body),
       raw: new TextDecoder().decode(bytes),
       buffer: Buffer.isBuffer(bytes),
     };

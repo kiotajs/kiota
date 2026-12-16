@@ -11,7 +11,6 @@ export type {
   TestLoggerOptions,
 } from './logger.js';
 export type {
-  Startable,
   TestClient,
   TestClientDefaults,
   TestClientOptions,

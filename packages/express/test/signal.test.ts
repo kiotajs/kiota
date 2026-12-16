@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { Application, addressUrl } from '@kiotajs/core';
+import { Application } from '@kiotajs/core';
 import { testLogger } from '@kiotajs/testing';
 import { ExpressEngine } from '../src/index.js';
 
@@ -38,7 +38,7 @@ describe('call.signal on Express', () => {
     const address = await app.start({ host: '127.0.0.1', port: 0 });
     try {
       const client = new AbortController();
-      const request = fetch(`${addressUrl(address)}/slow`, {
+      const request = fetch(`${address.url}/slow`, {
         signal: client.signal,
       }).catch(() => undefined);
       await entered.promise;
@@ -60,7 +60,7 @@ describe('call.signal on Express', () => {
     });
     const address = await app.start({ host: '127.0.0.1', port: 0 });
     try {
-      const response = await fetch(`${addressUrl(address)}/`);
+      const response = await fetch(`${address.url}/`);
       expect(await response.text()).toBe('ok');
       const signal = await seen.promise;
       await new Promise((resolve) => setTimeout(resolve, 20));
@@ -84,7 +84,7 @@ describe('call.signal on Express', () => {
       },
     );
     const address = await app.start({ host: '127.0.0.1', port: 0 });
-    const request = fetch(`${addressUrl(address)}/hang`).catch(() => undefined);
+    const request = fetch(`${address.url}/hang`).catch(() => undefined);
     await entered.promise;
     await app.stop({ timeout: 20 });
     expect(await ended.promise).toBe(true);
@@ -110,7 +110,7 @@ describe('call.signal on Express', () => {
     const address = await app.start({ host: '127.0.0.1', port: 0 });
     try {
       const client = new AbortController();
-      const request = fetch(`${addressUrl(address)}/late`, {
+      const request = fetch(`${address.url}/late`, {
         signal: client.signal,
       }).catch(() => undefined);
       await entered.promise;

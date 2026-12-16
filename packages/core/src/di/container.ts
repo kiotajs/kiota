@@ -1,15 +1,15 @@
 import { BaseResolver } from './base-resolver.js';
 import { RegistrationError, ValidationError } from './errors.js';
 import { PathResolver } from './path-resolver.js';
-import { checkConflictPolicy, checkFactoryOptions } from './options.js';
+import { checkFactoryOptions } from './options.js';
 import { Resolution } from './resolution.js';
 import { Scope } from './scope.js';
 import { Site } from './site.js';
 import { describeKey, type Constructor, type Key } from './token.js';
 import type {
   ContainerObserver,
-  ContainerOptions,
   Factory,
+  OverrideOptions,
   RegistrationOptions,
   ValidateOptions,
   ValueOptions,
@@ -38,10 +38,16 @@ import { validateContainer } from './validation.js';
 export class Container extends BaseResolver {
   readonly #resolution: Resolution;
 
-  constructor(options: ContainerOptions = {}) {
-    const resolution = new Resolution(
-      checkConflictPolicy(options.onConflict ?? 'error'),
-    );
+  constructor() {
+    // Plain JavaScript, or code written for an older version, can pass it.
+    // eslint-disable-next-line prefer-rest-params
+    const given: unknown = arguments[0];
+    if (given !== undefined) {
+      throw new RegistrationError(
+        'new Container() takes no options: to replace a registration, such as with a test double, register it again with { override: true }.',
+      );
+    }
+    const resolution = new Resolution();
     super(new PathResolver(resolution, undefined, []));
     this.#resolution = resolution;
   }
@@ -52,6 +58,7 @@ export class Container extends BaseResolver {
       key,
       { kind: 'value', value, site: new Site() },
       options.multi === true,
+      options.override === true,
     );
     return this;
   }
@@ -79,6 +86,7 @@ export class Container extends BaseResolver {
         site: new Site(),
       },
       options.multi === true,
+      options.override === true,
     );
     return this;
   }
@@ -109,7 +117,11 @@ export class Container extends BaseResolver {
   }
 
   /** Make `key` resolve to whatever `target` resolves to, sharing its instance and lifetime. */
-  alias<T>(key: Key<T>, target: Key<NoInfer<T>>): this {
+  alias<T>(
+    key: Key<T>,
+    target: Key<NoInfer<T>>,
+    options: OverrideOptions = {},
+  ): this {
     if (key === target) {
       throw new RegistrationError(
         `${describeKey(key)} cannot be an alias of itself.`,
@@ -119,6 +131,7 @@ export class Container extends BaseResolver {
       key,
       { kind: 'alias', target, site: new Site() },
       false,
+      options.override === true,
     );
     return this;
   }

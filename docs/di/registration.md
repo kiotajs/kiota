@@ -269,7 +269,8 @@ The rules:
 - Each entry has its own lifetime and dispose hook, as if it were a registration of its own.
 - A key is either a list or a single service, never both. Registering a key both ways, or calling `get` on a multi key
   (or `getAll` on a single one), throws `RegistrationError`.
-- Multi registrations never conflict, whatever the [conflict policy](testing.md#conflict-policy).
+- Multi registrations never conflict; one with `{ override: true }` replaces the whole list (see
+  [Replacing a registration](testing.md#replacing-a-registration)).
 - Lists belong to the container. A scope sees the container's list, and can't add to it or shadow it: `getAll` in a
   scope ignores the scope's values.
 

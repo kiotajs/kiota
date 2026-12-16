@@ -285,8 +285,8 @@ describe('Application', () => {
     const engine = new FakeEngine();
     const built: string[] = [];
     const app = new Application(engine, { checks: { scoped: true } })
-      .declareScopeValue(CurrentUser)
-      .declareScopeValue(CurrentUser);
+      .scopeValue(CurrentUser)
+      .scopeValue(CurrentUser);
     app.container
       .factory(
         'profile',
@@ -321,10 +321,10 @@ describe('Application', () => {
   it('counts declared scope values for aliases and refuses them once started', async () => {
     const CurrentUser = new Token<{ name: string }>('CurrentUser');
     const engine = new FakeEngine();
-    await using app = new Application(engine).declareScopeValue(CurrentUser);
+    await using app = new Application(engine).scopeValue(CurrentUser);
     app.container.alias('user', CurrentUser);
     await app.start();
-    expect(() => app.declareScopeValue('other')).toThrow(
+    expect(() => app.scopeValue('other')).toThrow(
       'Cannot declare a scope value: the application is started.',
     );
   });
@@ -339,7 +339,11 @@ describe('Application', () => {
       }),
       { lifetime: 'singleton' },
     );
-    expect(await app.start({ port: 8080 })).toEqual({ host: '::', port: 8080 });
+    expect(await app.start({ port: 8080 })).toEqual({
+      host: '::',
+      port: 8080,
+      url: 'http://[::]:8080',
+    });
     expect(engine.listening).toBe(true);
 
     await app.stop();

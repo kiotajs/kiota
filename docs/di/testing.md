@@ -41,8 +41,8 @@ try {
 }
 ```
 
-**Fakes registered first with `keep-first`.** Register test doubles, then the real wiring, whose registrations for
-those keys are skipped. See [`keep-first` for test doubles](#keep-first-for-test-doubles).
+**Fakes registered over the real wiring with `override`.** Register the real wiring, then each test double with
+`{ override: true }`, which replaces the real registration. See [Replacing a registration](#replacing-a-registration).
 
 **`validate()` in a test.** One test that builds the production container and calls `validate()` catches every
 missing registration and broken singleton before deploy:
@@ -61,22 +61,12 @@ it('wires every singleton', async () => {
 });
 ```
 
-## Conflict policy
+## Replacing a registration
 
-By default, registering a key twice throws `RegistrationError`: two modules claiming the same key is usually a
-mistake. `new Container({ onConflict })` changes that:
-
-| `onConflict`   | A second registration for a key          |
-| -------------- | ---------------------------------------- |
-| `'error'`      | Throws `RegistrationError`. The default. |
-| `'keep-first'` | Is ignored; the first one stays.         |
-
-The policy also applies to scope values. Multi registrations add to their list and never conflict.
-
-### `keep-first` for test doubles
-
-Register your fakes first, then the app's real modules. The app's registrations for keys you already filled are
-skipped:
+Registering a key twice throws `RegistrationError`: two modules claiming the same key is usually a mistake, and a scope
+value can't be set twice either. To replace a registration on purpose, such as with a test double, register again with
+`{ override: true }` (`value`, `factory`, `class` and `alias` all take it). Run the app's real wiring first, then
+override what the test fakes:
 
 ```ts
 import { Container, Token } from '@kiotajs/core';
@@ -107,7 +97,9 @@ function registerApp(container: Container): void {
 }
 
 const sent: string[] = [];
-const container = new Container({ onConflict: 'keep-first' }).value(
+const container = new Container();
+registerApp(container);
+container.value(
   MailerToken,
   {
     send: (to) => {
@@ -115,14 +107,14 @@ const container = new Container({ onConflict: 'keep-first' }).value(
       return Promise.resolve();
     },
   },
+  { override: true }, // replaces the SmtpMailer
 );
-registerApp(container); // its SmtpMailer is skipped
 
 await container.get(Signup).run('ada@example.com');
 console.log(sent); // ['ada@example.com']
 ```
 
-`keep-first` only skips a registration of the same kind. A key is either a list or a single service whatever the
-policy, so a fake for a key the app registers with `{ multi: true }` must be registered with `{ multi: true }` too, and
-then it is added to the app's list rather than replacing it. Registering a single fake for a list key (or the other way
-round) throws `RegistrationError`. To replace a whole list, leave its module out of the test's wiring.
+An override replaces whatever the key has, a whole `multi` list included, and the key takes the new registration's
+kind. It is refused once the container has resolved a service (such as when the app has started), since services built
+by then may hold what it would replace: override right after the wiring. With nothing registered under the key, it
+registers as usual.

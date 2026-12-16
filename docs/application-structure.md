@@ -30,7 +30,6 @@ file starts.
 import { z } from 'zod';
 import {
   Application,
-  Container,
   HttpError,
   reply,
   service,
@@ -65,7 +64,7 @@ const NewUser = z.object({ name: z.string().min(1) });
 export class CreateUserHandler implements RequestHandler {
   constructor(private readonly users: UserRepository) {}
   async handle(call: Call): Promise<unknown> {
-    const { name } = await call.receive(NewUser);
+    const { name } = await call.readBody(NewUser);
     const id = this.users.add(name);
     return reply(201, { id, name }, { location: `/users/${id}` });
   }
@@ -108,9 +107,9 @@ export const users: Module = (app) => {
 };
 
 // users/users.test.ts: the whole feature, through a real engine.
-const app = new Application(new ExpressEngine(), {
-  container: new Container({ onConflict: 'keep-first' }),
-}).install(users);
+const app = new Application(new ExpressEngine()).install(users);
+// A test double in place of the module's repository.
+app.container.class(UserRepository, UserRepository, { override: true });
 const client = await testClient(app);
 try {
   console.log((await client.post('/users', { json: { name: 'Ada' } })).status); // 401
@@ -126,7 +125,7 @@ try {
 }
 ```
 
-In a real test, the `keep-first` container lets the test register doubles before `install(users)`, such as an in-memory
+In a real test, `{ override: true }` replaces what `install(users)` registered with a test double, such as an in-memory
 `UserRepository` in place of one backed by a database.
 
 ## Where to go from here

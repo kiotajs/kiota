@@ -2,10 +2,13 @@ import { describe, expect, it } from 'vitest';
 import {
   Application,
   HttpError,
-  type SchemaResult,
   type StandardSchema,
 } from '../../src/index.js';
 import { FakeEngine } from './fake-engine.js';
+
+type SchemaResult<T> = Awaited<
+  ReturnType<StandardSchema<T>['~standard']['validate']>
+>;
 
 interface User {
   readonly name: string;
@@ -34,11 +37,11 @@ const userSchema: StandardSchema<User> = {
   },
 };
 
-describe('call.receive', () => {
+describe('call.readBody', () => {
   it('returns the body checked by a Standard Schema', async () => {
     const engine = new FakeEngine();
     await using app = new Application(engine).post('/', async (call) => {
-      const user = await call.receive(userSchema);
+      const user = await call.readBody(userSchema);
       return `${user.name} is ${String(user.age)}`;
     });
     await app.start();
@@ -52,7 +55,7 @@ describe('call.receive', () => {
     const engine = new FakeEngine();
     let handled = false;
     await using app = new Application(engine).post('/', async (call) => {
-      await call.receive(userSchema);
+      await call.readBody(userSchema);
       handled = true;
     });
     await app.start();
@@ -90,7 +93,7 @@ describe('call.receive', () => {
       },
     };
     await using app = new Application(engine).post('/', (call) =>
-      call.receive(later),
+      call.readBody(later),
     );
     await app.start();
 
@@ -108,7 +111,7 @@ describe('call.receive', () => {
     };
     await using app = new Application(engine).post(
       '/',
-      async (call) => (await call.receive(parseId)) + 1,
+      async (call) => (await call.readBody(parseId)) + 1,
     );
     await app.start();
 
@@ -123,7 +126,7 @@ describe('call.receive', () => {
   it('keeps an HttpError a parse function throws', async () => {
     const engine = new FakeEngine();
     await using app = new Application(engine).post('/', (call) =>
-      call.receive(() => {
+      call.readBody(() => {
         throw new HttpError(415, 'Send JSON');
       }),
     );
@@ -134,32 +137,26 @@ describe('call.receive', () => {
 
   it('reads the body once per request', async () => {
     const engine = new FakeEngine();
-    let reads = 0;
-    const readBody = engine.readBody.bind(engine);
-    engine.readBody = (request) => {
-      reads += 1;
-      return readBody(request);
-    };
     await using app = new Application(engine).post('/', async (call) => {
-      await call.receive(userSchema);
-      return (await call.receive(userSchema)).name;
+      await call.readBody(userSchema);
+      return (await call.readBody(userSchema)).name;
     });
     await app.start();
 
     expect((await engine.send('POST', '/', { name: 'Ada', age: 1 })).body).toBe(
       'Ada',
     );
-    expect(reads).toBe(1);
+    expect(engine.bodyReads).toBe(1);
   });
 });
 
-describe('call.receive with Zod', () => {
+describe('call.readBody with Zod', () => {
   it('works with a Zod schema', async () => {
     const { z } = await import('zod');
     const User = z.object({ name: z.string(), tags: z.array(z.string()) });
     const engine = new FakeEngine();
     await using app = new Application(engine).post('/', async (call) => {
-      const user = await call.receive(User);
+      const user = await call.readBody(User);
       return user.tags.length;
     });
     await app.start();
@@ -175,7 +172,7 @@ describe('call.receive with Zod', () => {
   });
 });
 
-describe('call.receive schemas', () => {
+describe('call.readBody schemas', () => {
   it('validates a callable Standard Schema (like ArkType) as a schema', async () => {
     const engine = new FakeEngine();
     // Calling it returns errors instead of throwing, as ArkType does.
@@ -190,7 +187,7 @@ describe('call.receive schemas', () => {
       },
     });
     await using app = new Application(engine).post('/', (call) =>
-      call.receive(schema),
+      call.readBody(schema),
     );
     await app.start();
 
@@ -201,7 +198,7 @@ describe('call.receive schemas', () => {
   it('answers 400 when an async parse function rejects', async () => {
     const engine = new FakeEngine();
     await using app = new Application(engine).post('/', (call) =>
-      call.receive(async (body) => {
+      call.readBody(async (body) => {
         await Promise.resolve();
         if (typeof body !== 'number') throw new Error('Expected a number');
         return body;

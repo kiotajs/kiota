@@ -1,11 +1,6 @@
 import { RegistrationError } from './errors.js';
 import { describeKey, isKey, type Key } from './token.js';
-import type {
-  ConflictPolicy,
-  Disposer,
-  Lifetime,
-  RegistrationOptions,
-} from './types.js';
+import type { Disposer, Lifetime, RegistrationOptions } from './types.js';
 
 /*
  * Runtime checks of the options callers pass, which the types can't enforce
@@ -13,8 +8,6 @@ import type {
  */
 
 const LIFETIMES: readonly Lifetime[] = ['singleton', 'transient', 'scoped'];
-
-const CONFLICT_POLICIES: readonly ConflictPolicy[] = ['error', 'keep-first'];
 
 /** The lifetime and dispose hook of a `factory` or `class` registration. */
 export function checkFactoryOptions(
@@ -50,14 +43,4 @@ export function checkKey(key: unknown, role = 'key'): void {
       `Invalid ${role} ${describeKey(key as Key)}. Use a string, a symbol, a Token or a class.`,
     );
   }
-}
-
-/** Checks `ContainerOptions.onConflict` when the container is created. */
-export function checkConflictPolicy(policy: ConflictPolicy): ConflictPolicy {
-  if (!CONFLICT_POLICIES.includes(policy)) {
-    throw new RegistrationError(
-      `Unknown conflict policy ${JSON.stringify(policy)}. Use one of ${CONFLICT_POLICIES.join(', ')}.`,
-    );
-  }
-  return policy;
 }

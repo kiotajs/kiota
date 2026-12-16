@@ -24,7 +24,7 @@ describe('Handlers and interceptors as services', () => {
   it('resolves a handler class from the request scope', async () => {
     const engine = new FakeEngine();
     const built: unknown[] = [];
-    class UserHandler implements RequestHandler<TestRequest> {
+    class UserHandler implements RequestHandler<FakeEngine> {
       constructor(
         private readonly users: Repository,
         private readonly request: TestRequest,

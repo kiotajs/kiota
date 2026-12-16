@@ -1,11 +1,18 @@
-import { Token, type Container, type Key } from '../di/index.js';
+import {
+  Token,
+  type AbstractConstructor,
+  type Container,
+  type Key,
+} from '../di/index.js';
 import { describeKey } from '../di/token.js';
 import type { HttpEngine, HttpMethod } from './engine.js';
 import { ApplicationError } from './errors.js';
+import { ExceptionHandlers, answerWith } from './exceptions.js';
 import { HttpError } from './http.js';
 import { injectedKeys } from './inject.js';
 import { ServiceRef } from './service.js';
 import type {
+  ExceptionHandler,
   GroupOptions,
   HandlerLike,
   InterceptorLike,
@@ -13,20 +20,26 @@ import type {
   RouteDoc,
   RouteInfo,
   RouteInput,
-  RouteOptions,
-  RoutesOf,
   RouteHandler,
+  RouteOptions,
+  Routes,
 } from './types.js';
+
+type Engine<Req, Res> = HttpEngine<Req, Res>;
 
 /** A route as the application keeps it until `start`. */
 export interface Route<Req, Res> {
   readonly method: HttpMethod;
   readonly path: string;
-  readonly handler: HandlerLike<Req, Res>;
+  readonly handler: HandlerLike<Engine<Req, Res>>;
   /** What `app.routes()` lists for it. */
   readonly info: RouteInfo;
   /** The interceptor lists that apply, outermost first: the app's, each group's, the route's own. */
-  readonly interceptors: readonly (readonly InterceptorLike<Req, Res>[])[];
+  readonly interceptors: readonly (readonly InterceptorLike<
+    Engine<Req, Res>
+  >[])[];
+  /** The exception handlers that apply, nearest first: the innermost group's, ..., the app's. */
+  readonly exceptions: readonly ExceptionHandlers<Req, Res>[];
 }
 
 /**
@@ -189,10 +202,13 @@ function joinPath(prefix: string, path: string): string {
 }
 
 /** The app's routes, or a group's. */
-export class RouteGroup<Req, Res> implements RoutesOf<Req, Res, string> {
+export class RouteGroup<Req, Res> implements Routes<string, Engine<Req, Res>> {
   readonly prefix: string;
-  readonly #interceptors: InterceptorLike<Req, Res>[] = [];
-  readonly #outer: readonly (readonly InterceptorLike<Req, Res>[])[];
+  readonly #interceptors: InterceptorLike<Engine<Req, Res>>[] = [];
+  readonly #outer: readonly (readonly InterceptorLike<Engine<Req, Res>>[])[];
+  readonly #exceptions = new ExceptionHandlers<Req, Res>();
+  /** The enclosing groups' exception handlers, nearest first. */
+  readonly #outerExceptions: readonly ExceptionHandlers<Req, Res>[];
   readonly #doc: GroupOptions;
   readonly #add: (route: Route<Req, Res>) => void;
   readonly #assertConfiguring: (action: string) => void;
@@ -200,7 +216,8 @@ export class RouteGroup<Req, Res> implements RoutesOf<Req, Res, string> {
 
   constructor(
     prefix: string,
-    outer: readonly (readonly InterceptorLike<Req, Res>[])[],
+    outer: readonly (readonly InterceptorLike<Engine<Req, Res>>[])[],
+    outerExceptions: readonly ExceptionHandlers<Req, Res>[],
     doc: GroupOptions,
     add: (route: Route<Req, Res>) => void,
     assertConfiguring: (action: string) => void,
@@ -208,13 +225,14 @@ export class RouteGroup<Req, Res> implements RoutesOf<Req, Res, string> {
   ) {
     this.prefix = prefix;
     this.#outer = outer;
+    this.#outerExceptions = outerExceptions;
     this.#doc = doc;
     this.#add = add;
     this.#assertConfiguring = assertConfiguring;
     this.#install = install;
   }
 
-  install(module: Module<HttpEngine<Req, Res>>): this {
+  install(module: Module<Engine<Req, Res>>): this {
     this.#assertConfiguring('install a module');
     if (typeof module !== 'function') {
       throw new ApplicationError('install needs a module: a function.');
@@ -230,16 +248,39 @@ export class RouteGroup<Req, Res> implements RoutesOf<Req, Res, string> {
    */
   static ownInterceptors<Req, Res>(
     group: RouteGroup<Req, Res>,
-  ): readonly InterceptorLike<Req, Res>[] {
+  ): readonly InterceptorLike<Engine<Req, Res>>[] {
     return [...group.#interceptors];
   }
 
+  /** The exception handlers of `group`, nearest first: for the app's root group, the app's own. */
+  static exceptionChain<Req, Res>(
+    group: RouteGroup<Req, Res>,
+  ): readonly ExceptionHandlers<Req, Res>[] {
+    return group.#exceptionChain();
+  }
+
   /** The interceptor lists for this group's routes. */
-  #chain(): readonly (readonly InterceptorLike<Req, Res>[])[] {
+  #chain(): readonly (readonly InterceptorLike<Engine<Req, Res>>[])[] {
     return [...this.#outer, this.#interceptors];
   }
 
-  intercept(interceptor: InterceptorLike<Req, Res>): this {
+  #exceptionChain(): readonly ExceptionHandlers<Req, Res>[] {
+    return [this.#exceptions, ...this.#outerExceptions];
+  }
+
+  exception<Err>(
+    type: AbstractConstructor<Err>,
+    handler: ExceptionHandler<Err, Engine<Req, Res>> | number,
+  ): this {
+    this.#assertConfiguring('add an exception handler');
+    this.#exceptions.add(
+      type,
+      typeof handler === 'number' ? answerWith(handler) : handler,
+    );
+    return this;
+  }
+
+  intercept(interceptor: InterceptorLike<Engine<Req, Res>>): this {
     this.#assertConfiguring('add an interceptor');
     assertTarget(interceptor, 'intercept');
     this.#interceptors.push(interceptor);
@@ -248,15 +289,17 @@ export class RouteGroup<Req, Res> implements RoutesOf<Req, Res, string> {
 
   route<
     Path extends string,
-    const O extends RouteOptions<Req, Res> = RouteOptions<Req, Res>,
+    const O extends RouteOptions<Engine<Req, Res>> = RouteOptions<
+      Engine<Req, Res>
+    >,
     R = unknown,
   >(
     method: HttpMethod,
     path: Path,
-    handler: RouteHandler<Req, Res, string, Path, O, R>,
+    handler: RouteHandler<Engine<Req, Res>, string, Path, O, R>,
     given?: O,
   ): this {
-    const options: RouteOptions<Req, Res> = given ?? {};
+    const options: RouteOptions<Engine<Req, Res>> = given ?? {};
     this.#assertConfiguring('add a route');
     assertTarget(handler, 'handle');
     const own = [...(options.intercept ?? [])];
@@ -273,20 +316,23 @@ export class RouteGroup<Req, Res> implements RoutesOf<Req, Res, string> {
     this.#add({
       method,
       path: full,
-      handler: handler as HandlerLike<Req, Res>,
+      handler: handler as HandlerLike<Engine<Req, Res>>,
       info,
       interceptors: [...this.#chain(), own],
+      exceptions: this.#exceptionChain(),
     });
     return this;
   }
 
   get<
     Path extends string,
-    const O extends RouteOptions<Req, Res> = RouteOptions<Req, Res>,
+    const O extends RouteOptions<Engine<Req, Res>> = RouteOptions<
+      Engine<Req, Res>
+    >,
     R = unknown,
   >(
     path: Path,
-    handler: RouteHandler<Req, Res, string, Path, O, R>,
+    handler: RouteHandler<Engine<Req, Res>, string, Path, O, R>,
     options?: O,
   ): this {
     return this.route('GET', path, handler, options);
@@ -294,11 +340,13 @@ export class RouteGroup<Req, Res> implements RoutesOf<Req, Res, string> {
 
   post<
     Path extends string,
-    const O extends RouteOptions<Req, Res> = RouteOptions<Req, Res>,
+    const O extends RouteOptions<Engine<Req, Res>> = RouteOptions<
+      Engine<Req, Res>
+    >,
     R = unknown,
   >(
     path: Path,
-    handler: RouteHandler<Req, Res, string, Path, O, R>,
+    handler: RouteHandler<Engine<Req, Res>, string, Path, O, R>,
     options?: O,
   ): this {
     return this.route('POST', path, handler, options);
@@ -306,11 +354,13 @@ export class RouteGroup<Req, Res> implements RoutesOf<Req, Res, string> {
 
   put<
     Path extends string,
-    const O extends RouteOptions<Req, Res> = RouteOptions<Req, Res>,
+    const O extends RouteOptions<Engine<Req, Res>> = RouteOptions<
+      Engine<Req, Res>
+    >,
     R = unknown,
   >(
     path: Path,
-    handler: RouteHandler<Req, Res, string, Path, O, R>,
+    handler: RouteHandler<Engine<Req, Res>, string, Path, O, R>,
     options?: O,
   ): this {
     return this.route('PUT', path, handler, options);
@@ -318,11 +368,13 @@ export class RouteGroup<Req, Res> implements RoutesOf<Req, Res, string> {
 
   patch<
     Path extends string,
-    const O extends RouteOptions<Req, Res> = RouteOptions<Req, Res>,
+    const O extends RouteOptions<Engine<Req, Res>> = RouteOptions<
+      Engine<Req, Res>
+    >,
     R = unknown,
   >(
     path: Path,
-    handler: RouteHandler<Req, Res, string, Path, O, R>,
+    handler: RouteHandler<Engine<Req, Res>, string, Path, O, R>,
     options?: O,
   ): this {
     return this.route('PATCH', path, handler, options);
@@ -330,11 +382,13 @@ export class RouteGroup<Req, Res> implements RoutesOf<Req, Res, string> {
 
   delete<
     Path extends string,
-    const O extends RouteOptions<Req, Res> = RouteOptions<Req, Res>,
+    const O extends RouteOptions<Engine<Req, Res>> = RouteOptions<
+      Engine<Req, Res>
+    >,
     R = unknown,
   >(
     path: Path,
-    handler: RouteHandler<Req, Res, string, Path, O, R>,
+    handler: RouteHandler<Engine<Req, Res>, string, Path, O, R>,
     options?: O,
   ): this {
     return this.route('DELETE', path, handler, options);
@@ -343,8 +397,8 @@ export class RouteGroup<Req, Res> implements RoutesOf<Req, Res, string> {
   group(
     prefix: string,
     optionsOrDefine:
-      GroupOptions | ((group: RoutesOf<Req, Res, string>) => void),
-    maybeDefine?: (group: RoutesOf<Req, Res, string>) => void,
+      GroupOptions | ((group: Routes<string, Engine<Req, Res>>) => void),
+    maybeDefine?: (group: Routes<string, Engine<Req, Res>>) => void,
   ): this {
     this.#assertConfiguring('add a group');
     const [options, define] =
@@ -360,6 +414,7 @@ export class RouteGroup<Req, Res> implements RoutesOf<Req, Res, string> {
     const group = new RouteGroup(
       joinPath(this.prefix, prefix),
       this.#chain(),
+      this.#exceptionChain(),
       mergeDoc(this.#doc, options),
       this.#add,
       this.#assertConfiguring,
@@ -383,7 +438,7 @@ export function notFound(): never {
  */
 export function assertKeysRegistered<Req, Res>(
   routes: readonly Route<Req, Res>[],
-  appInterceptors: readonly InterceptorLike<Req, Res>[],
+  appInterceptors: readonly InterceptorLike<Engine<Req, Res>>[],
   container: Container,
   scopeValues: readonly Key[] = [],
 ): void {

@@ -1,11 +1,6 @@
 import type { Key } from '../di/index.js';
 import { Token, describeKey } from '../di/token.js';
-import {
-  check,
-  type ValidationIssue,
-  type Schema,
-  type StandardSchema,
-} from './schema.js';
+import { check, type ValidationIssue, type Schema } from './schema.js';
 
 /**
  * Where configuration comes from: names to values, such as `process.env`
@@ -20,7 +15,7 @@ export type ConfigSource = Readonly<Record<string, unknown>>;
  */
 export type ConfigSources = ConfigSource | readonly ConfigSource[];
 
-/** Options for `readConfig` and `app.config`. */
+/** Options for `readConfig` and `new ConfigKey`. */
 export interface ConfigOptions {
   /**
    * Read only this top-level key of the source, such as `'mail'` for
@@ -29,14 +24,6 @@ export interface ConfigOptions {
    */
   readonly section?: string | undefined;
 }
-
-/**
- * How configuration is checked: a Standard Schema of the whole source,
- * such as a Zod object, or a function that takes the source and returns
- * the typed configuration, throwing when it is invalid.
- */
-export type ConfigSchema<T> =
-  StandardSchema<T> | ((source: ConfigSource) => T | Promise<T>);
 
 /** One problem `readConfig` or `app.config` found. */
 export interface ConfigIssue extends ValidationIssue {
@@ -92,7 +79,7 @@ export class ConfigKey<T> extends Token<T> {
 
   constructor(
     description: string,
-    readonly schema: ConfigSchema<T>,
+    readonly schema: Schema<T, ConfigSource>,
     options: ConfigOptions = {},
   ) {
     super(description);
@@ -114,7 +101,7 @@ export class ConfigKey<T> extends Token<T> {
  * const { PORT } = await readConfig(z.object({ PORT: z.coerce.number().default(3000) }));
  */
 export async function readConfig<T>(
-  schema: ConfigSchema<T> | ConfigKey<T>,
+  schema: Schema<T, ConfigSource> | ConfigKey<T>,
   options: ReadConfigOptions = {},
 ): Promise<T> {
   const [checked, section] =
@@ -213,14 +200,14 @@ function isPlainObject(value: unknown): value is ConfigSource {
  */
 async function checkEntry<T>(
   source: ConfigSource,
-  schema: ConfigSchema<T>,
+  schema: Schema<T, ConfigSource>,
   section: string | undefined,
 ): Promise<
   | { readonly value: T }
   | { readonly issues: readonly ValidationIssue[]; readonly cause?: unknown }
 > {
   if (section === undefined) {
-    return frozen(await check(source, schema as Schema<T>));
+    return frozen(await check(source, schema));
   }
   // A missing or empty section (`mail:` alone in YAML is null) has no settings.
   const value = Object.hasOwn(source, section) ? source[section] : undefined;
@@ -229,7 +216,7 @@ async function checkEntry<T>(
       issues: [{ message: 'Expected an object of settings', path: [section] }],
     };
   }
-  const result = frozen(await check(value ?? {}, schema as Schema<T>));
+  const result = frozen(await check(value ?? {}, schema));
   if (!('issues' in result)) return result;
   return {
     ...result,
@@ -290,7 +277,7 @@ function freeze(
 /** One `app.config` registration, read as the app starts. */
 export interface ConfigEntry {
   readonly key: Key;
-  readonly schema: ConfigSchema<unknown>;
+  readonly schema: Schema<unknown, ConfigSource>;
   readonly section?: string | undefined;
 }
 

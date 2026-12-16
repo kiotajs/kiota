@@ -139,6 +139,47 @@ try {
 }
 ```
 
+### On a group
+
+A group can have exception handlers of its own, for its routes only: `group.exception(type, handler)` takes the same
+arguments. For an error a route throws, the handlers of its innermost group are tried first, then those of each
+enclosing group, then the app's; the first level with a handler for the error answers it, even when an outer level has
+one for a more specific class. So an admin API can answer the errors of its routes its own way, while the app keeps its
+handlers for the rest. Requests no route matched get only the app's handlers.
+
+```ts
+import { Application, reply } from '@kiotajs/core';
+import { ExpressEngine } from '@kiotajs/express';
+import { testClient } from '@kiotajs/testing';
+
+class NotFoundError extends Error {}
+
+const app = new Application(new ExpressEngine())
+  .exception(NotFoundError, 404)
+  .group('/admin', (admin) =>
+    admin
+      .exception(NotFoundError, (error) =>
+        reply(404, { admin: true, missing: error.message }),
+      )
+      .get('/users/:id', ({ params }) => {
+        throw new NotFoundError(`user ${params.id}`);
+      }),
+  )
+  .get('/users/:id', ({ params }) => {
+    throw new NotFoundError(`No user ${params.id}`);
+  });
+
+const client = await testClient(app);
+try {
+  console.log(await (await client.get('/admin/users/7')).json());
+  // { admin: true, missing: 'user 7' }
+  console.log(await (await client.get('/users/7')).json());
+  // { type: 'about:blank', title: 'Not Found', status: 404, detail: 'No user 7' }
+} finally {
+  await client.close();
+}
+```
+
 [Details](#details) lists what happens when an exception handler throws or returns nothing.
 
 ## Details
@@ -149,7 +190,7 @@ try {
   goes to the engine.
 - An error an exception handler throws is mapped too, by its own handler, so a `DbError` handler can rethrow a
   `NotFoundError` and let that handler answer. Each handler runs at most once per request, so one that rethrows its own
-  error sends it on to the engine.
+  error sends it on to an enclosing group's or the app's handler for it, or to the engine when there is none.
 - An exception handler that returns nothing and doesn't respond itself through `call.response` hasn't answered: the
   error is handled as if it had no handler, so an `HttpError` gets its Problem Details and any other error goes on to
   the engine. Logging and returning nothing is safe.

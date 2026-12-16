@@ -1,6 +1,6 @@
 import type { Container, Scope } from '../di/index.js';
 import { validate, validateBody, type Schema } from './schema.js';
-import type { HttpEngine } from './engine.js';
+import type { EngineExchange, HttpEngine } from './engine.js';
 import { ApplicationError } from './errors.js';
 import type { ExceptionHandlers } from './exceptions.js';
 import { HttpError, Reply, isReply, responded } from './http.js';
@@ -10,6 +10,7 @@ import { ResponseValidationError, type ResponseChecker } from './responses.js';
 import { ServiceRef } from './service.js';
 import type {
   Call,
+  CallInput,
   ExceptionHandler,
   HandlerLike,
   InterceptorLike,
@@ -19,6 +20,19 @@ import type {
   RouteInfo,
   RouteInput,
 } from './types.js';
+
+/** A call on an engine whose request and response are `Req` and `Res`. */
+type AnyCall<Req, Res> = Call<HttpEngine<Req, Res>>;
+
+/** What the pipeline runs for one route (or the 404). */
+export interface Target<Req, Res> {
+  readonly handler: HandlerLike<HttpEngine<Req, Res>>;
+  readonly interceptors: readonly InterceptorLike<HttpEngine<Req, Res>>[];
+  /** The route's input schemas and documentation; none for the 404. */
+  readonly input: RouteInput | RouteInfo;
+  /** The exception handlers that apply, nearest (the route's innermost group) first, the app's last. */
+  readonly exceptions: readonly ExceptionHandlers<Req, Res>[];
+}
 
 /** The headers `call.setHeader` set, by lower-case name: the name as given and the value. */
 type CallHeaders = Map<string, readonly [string, string]>;
@@ -39,51 +53,38 @@ type Trace = ((message: string, ...data: unknown[]) => void) | undefined;
 export class RequestPipeline<Req, Res> {
   readonly #engine: HttpEngine<Req, Res>;
   readonly #container: Container;
-  readonly #exceptions: ExceptionHandlers<Req, Res>;
-  readonly #onResponse: readonly ResponseHook<Req, Res>[];
+  readonly #onResponse: readonly ResponseHook<HttpEngine<Req, Res>>[];
   readonly #log: Logger;
   readonly #responses: ResponseChecker;
 
   constructor(
     engine: HttpEngine<Req, Res>,
     container: Container,
-    exceptions: ExceptionHandlers<Req, Res>,
-    onResponse: readonly ResponseHook<Req, Res>[],
+    onResponse: readonly ResponseHook<HttpEngine<Req, Res>>[],
     log: Logger,
     responses: ResponseChecker,
   ) {
     this.#responses = responses;
     this.#engine = engine;
     this.#container = container;
-    this.#exceptions = exceptions;
     this.#onResponse = onResponse;
     this.#log = log;
   }
 
   async handle(
-    handler: HandlerLike<Req, Res>,
-    interceptors: readonly InterceptorLike<Req, Res>[],
-    request: Req,
-    response: Res,
-    input: RouteInput | RouteInfo = {},
+    target: Target<Req, Res>,
+    exchange: EngineExchange<Req, Res>,
   ): Promise<void> {
+    const { input } = target;
     const log = new RequestLogger(this.#log);
     await using scope = this.#container
       .createScope()
-      .value(this.#engine.request, request)
-      .value(this.#engine.response, response)
+      .value(this.#engine.request, exchange.request)
+      .value(this.#engine.response, exchange.response)
       .value(RequestLog, log);
     const headers: CallHeaders = new Map();
     const state: CallState = {};
-    const call = this.#call(
-      request,
-      response,
-      scope,
-      input,
-      log,
-      headers,
-      state,
-    );
+    const call = this.#call(exchange, scope, log, headers, state);
     const started = performance.now();
     // Checked once per request: when trace is off, no message is built.
     const trace = this.#tracer(call);
@@ -94,15 +95,7 @@ export class RequestPipeline<Req, Res> {
     );
     const thrown: { error?: unknown } = {};
     try {
-      await this.#answer(
-        handler,
-        interceptors,
-        call,
-        headers,
-        thrown,
-        input,
-        trace,
-      );
+      await this.#answer(target, exchange, call, headers, thrown, trace);
     } catch (error) {
       if (cancelled(error, state)) {
         // The client is gone: nobody to answer, nothing for the engine to report.
@@ -117,8 +110,8 @@ export class RequestPipeline<Req, Res> {
     }
     // A handler that responds itself may still be sending: wait, so hooks
     // see the final status and the scope outlives the response.
-    await this.#engine.finished(response);
-    const status = this.#engine.statusCode(response);
+    await exchange.finished();
+    const status = exchange.statusCode();
     // An error answered with a server error status, such as by
     // `exception(Error, 500)`, is still a fault to look into. One thrown as
     // an `HttpError` was meant as the answer, and one that is `call.signal`'s
@@ -142,7 +135,7 @@ export class RequestPipeline<Req, Res> {
    * off. Tracing is best effort: a logger (or a request view) that throws
    * never changes how the request is answered.
    */
-  #tracer(call: Call<Req, Res>): Trace {
+  #tracer(call: AnyCall<Req, Res>): Trace {
     const log = call.log;
     if (!safely(() => levelEnabled(log, 'trace'))) return undefined;
     return (message, ...data) => {
@@ -157,18 +150,18 @@ export class RequestPipeline<Req, Res> {
    * in `thrown`), and send the result.
    */
   async #answer(
-    handler: HandlerLike<Req, Res>,
-    interceptors: readonly InterceptorLike<Req, Res>[],
-    call: Call<Req, Res>,
+    target: Target<Req, Res>,
+    exchange: EngineExchange<Req, Res>,
+    call: AnyCall<Req, Res>,
     headers: CallHeaders,
     thrown: { error?: unknown },
-    input: RouteInput | RouteInfo,
     trace: Trace,
   ): Promise<void> {
-    const { scope, response } = call;
+    const { handler, interceptors, input } = target;
+    const { scope } = call;
     const run = async (
       index: number,
-      current: Call<Req, Res>,
+      current: AnyCall<Req, Res>,
     ): Promise<unknown> => {
       const interceptor = interceptors[index];
       if (interceptor === undefined) {
@@ -182,11 +175,11 @@ export class RequestPipeline<Req, Res> {
         );
         // Inside the chain, so interceptors see a mismatch as the handler's
         // error (a transaction interceptor rolls back).
-        return this.#checkResponse(value, current, input);
+        return this.#checkResponse(value, exchange, input);
       }
       let called = false;
-      const next: RequestHandler<Req, Res> = {
-        handle: (passed: Call<Req, Res> | undefined) => {
+      const next: RequestHandler<HttpEngine<Req, Res>> = {
+        handle: (passed: AnyCall<Req, Res> | undefined) => {
           if (called) {
             return Promise.reject(
               new ApplicationError(
@@ -216,53 +209,28 @@ export class RequestPipeline<Req, Res> {
     } catch (error) {
       thrown.error = error;
       // Too late to answer: the engine cuts the response.
-      if (this.#engine.headersSent(response)) throw error;
-      value = await this.#recover(error, call, input, thrown, trace);
+      if (exchange.headersSent()) throw error;
+      value = await this.#recover(error, call, target, exchange, thrown, trace);
     }
     // The handler responds itself, later.
     if (value === responded) return;
     if (value === undefined) {
       // It responded itself already, or has nothing to send: say so, rather
       // than leave the client waiting. A status it set is kept.
-      if (this.#engine.headersSent(response)) return;
-      const status =
-        this.#engine.statusCode(response) === 200 ? 204 : undefined;
-      await this.#engine.respond(
-        response,
-        this.#withHeaders(new Reply(status, undefined), headers, response),
+      if (exchange.headersSent()) return;
+      const status = exchange.statusCode() === 200 ? 204 : undefined;
+      await exchange.respond(
+        withHeaders(new Reply(status, undefined), headers, exchange),
       );
       return;
     }
-    await this.#engine.respond(
-      response,
-      this.#withHeaders(
+    await exchange.respond(
+      withHeaders(
         isReply(value) ? value : new Reply(undefined, value),
         headers,
-        response,
+        exchange,
       ),
     );
-  }
-
-  /**
-   * `reply` with the headers `call.setHeader` set, under the ones it has of
-   * the same name (whatever their case) and the ones the engine's response
-   * already has: `reply` itself when none were set.
-   */
-  #withHeaders(reply: Reply, headers: CallHeaders, response: Res): Reply {
-    if (headers.size === 0) return reply;
-    const own = new Set(
-      Object.keys(reply.headers).map((name) => name.toLowerCase()),
-    );
-    const merged: Record<string, string> = {};
-    for (const [lower, [name, value]] of headers) {
-      if (own.has(lower)) continue;
-      if (this.#engine.hasHeader?.(response, name) === true) continue;
-      merged[name] = value;
-    }
-    return new Reply(reply.status, reply.body, {
-      ...merged,
-      ...reply.headers,
-    });
   }
 
   /**
@@ -271,7 +239,7 @@ export class RequestPipeline<Req, Res> {
    * request's own error) first when there is one.
    */
   async #notify(
-    call: Call<Req, Res>,
+    call: AnyCall<Req, Res>,
     outcome: { readonly status: number | undefined; readonly error?: unknown },
     started: number,
     ...unanswered: unknown[]
@@ -302,16 +270,15 @@ export class RequestPipeline<Req, Res> {
    */
   async #checkResponse(
     value: unknown,
-    call: Call<Req, Res>,
+    exchange: EngineExchange<Req, Res>,
     input: RouteInput | RouteInfo,
   ): Promise<unknown> {
     if (!this.#responses.enabled || !('method' in input)) return value;
     if (value === undefined || value === responded) return value;
     // Answered through `call.response` already: the value is never sent.
-    if (this.#engine.headersSent(call.response)) return value;
+    if (exchange.headersSent()) return value;
     const status =
-      (isReply(value) ? value.status : undefined) ??
-      this.#engine.statusCode(call.response);
+      (isReply(value) ? value.status : undefined) ?? exchange.statusCode();
     return this.#responses.check(
       value,
       status,
@@ -322,26 +289,22 @@ export class RequestPipeline<Req, Res> {
 
   /** The call for one request; it asks the engine about the request only when read. */
   #call(
-    request: Req,
-    response: Res,
+    exchange: EngineExchange<Req, Res>,
     scope: Scope,
-    input: RouteInput,
     log: RequestLogger,
     headers: CallHeaders,
     state: CallState,
-  ): Call<Req, Res> {
-    const engine = this.#engine;
+  ): AnyCall<Req, Res> {
     let body: Promise<unknown> | undefined;
-    let checkedBody: Promise<unknown> | undefined;
-    let checkedQuery: Promise<unknown> | undefined;
     let raw: Promise<Uint8Array> | undefined;
     let view: RequestView | undefined;
-    const read = (): RequestView => (view ??= engine.readRequest(request));
+    const read = (): RequestView => (view ??= exchange.readRequest());
     return {
-      request,
-      response,
+      request: exchange.request,
+      response: exchange.response,
       scope,
       log,
+      input: NO_INPUT,
       setHeader: (name: string, value: string) => {
         checkHeader(name, value);
         headers.set(name.toLowerCase(), [name, value]);
@@ -366,24 +329,15 @@ export class RequestPipeline<Req, Res> {
       },
       get signal() {
         return (state.signal ??=
-          engine.signal?.(request, response) ?? new AbortController().signal);
+          exchange.signal?.() ?? new AbortController().signal);
       },
-      receive: (async (schema?: Schema<unknown>) => {
-        body ??= Promise.resolve(engine.readBody(request));
-        if (schema !== undefined) return validateBody(await body, schema);
-        const declared = declaredSchema(input, 'body', 'receive');
-        checkedBody ??= body.then((value) => validateBody(value, declared));
-        return checkedBody;
-      }) as Call<Req, Res>['receive'],
-      rawBody: () => (raw ??= readRawBody(engine, request)),
-      param: ((name: string, schema?: Schema<unknown>) =>
-        readParam(read(), name, schema)) as Call<Req, Res>['param'],
-      parseQuery: (async (schema?: Schema<unknown>) => {
-        if (schema !== undefined) return readQuery(read(), schema);
-        const declared = declaredSchema(input, 'query', 'parseQuery');
-        checkedQuery ??= readQuery(read(), declared);
-        return checkedQuery;
-      }) as Call<Req, Res>['parseQuery'],
+      readBody: async <T>(schema: Schema<T>): Promise<T> => {
+        body ??= Promise.resolve(exchange.readBody());
+        return validateBody(await body, schema);
+      },
+      rawBody: () => (raw ??= readRawBody(exchange)),
+      param: (name: string) => readParam(read(), name),
+      readQuery: <T>(schema: Schema<T>) => readQuery(read(), schema),
     };
   }
 
@@ -398,14 +352,15 @@ export class RequestPipeline<Req, Res> {
    */
   async #recover(
     error: unknown,
-    call: Call<Req, Res>,
-    input: RouteInput | RouteInfo,
+    call: AnyCall<Req, Res>,
+    target: Target<Req, Res>,
+    exchange: EngineExchange<Req, Res>,
     thrown: { error?: unknown },
     trace: Trace,
-    used = new Set<ExceptionHandler<never, Req, Res>>(),
+    used = new Set<ExceptionHandler<never, HttpEngine<Req, Res>>>(),
   ): Promise<unknown> {
-    const handler = this.#exceptions.find(error);
-    if (handler !== undefined && !used.has(handler)) {
+    const handler = findHandler(target.exceptions, error, used);
+    if (handler !== undefined) {
       used.add(handler);
       trace?.(`${describe(error)} passed to its exception handler`, error);
       let value: unknown;
@@ -419,15 +374,15 @@ export class RequestPipeline<Req, Res> {
         ) {
           value = new Reply(error.status, value);
         }
-        value = await this.#checkResponse(value, call, input);
+        value = await this.#checkResponse(value, exchange, target.input);
       } catch (next) {
         if (next instanceof ResponseValidationError) thrown.error = next;
         trace?.(`the exception handler threw ${describe(next)}`, next);
-        return this.#recover(next, call, input, thrown, trace, used);
+        return this.#recover(next, call, target, exchange, thrown, trace, used);
       }
       if (value !== undefined) return value;
       // It responded itself through `call.response`.
-      if (this.#engine.headersSent(call.response)) return undefined;
+      if (exchange.headersSent()) return undefined;
     }
     if (
       error instanceof HttpError ||
@@ -438,6 +393,51 @@ export class RequestPipeline<Req, Res> {
     }
     throw error;
   }
+}
+
+/**
+ * The handler for `error` from the nearest of `levels` that has one not
+ * `used` yet (by an earlier attempt to answer the request).
+ */
+function findHandler<Req, Res>(
+  levels: readonly ExceptionHandlers<Req, Res>[],
+  error: unknown,
+  used: ReadonlySet<ExceptionHandler<never, HttpEngine<Req, Res>>>,
+): ExceptionHandler<never, HttpEngine<Req, Res>> | undefined {
+  for (const level of levels) {
+    const handler = level.find(error);
+    if (handler !== undefined && !used.has(handler)) return handler;
+  }
+  return undefined;
+}
+
+/** What `call.input` holds before the route's schemas are checked. */
+const NO_INPUT: CallInput = Object.freeze({});
+
+/**
+ * `reply` with the headers `call.setHeader` set, under the ones it has of
+ * the same name (whatever their case) and the ones the engine's response
+ * already has: `reply` itself when none were set.
+ */
+function withHeaders<Req, Res>(
+  reply: Reply,
+  headers: CallHeaders,
+  exchange: EngineExchange<Req, Res>,
+): Reply {
+  if (headers.size === 0) return reply;
+  const own = new Set(
+    Object.keys(reply.headers).map((name) => name.toLowerCase()),
+  );
+  const merged: Record<string, string> = {};
+  for (const [lower, [name, value]] of headers) {
+    if (own.has(lower)) continue;
+    if (exchange.hasHeader?.(name) === true) continue;
+    merged[name] = value;
+  }
+  return new Reply(reply.status, reply.body, {
+    ...merged,
+    ...reply.headers,
+  });
 }
 
 /** A header name: an HTTP token (RFC 9110). */
@@ -467,51 +467,45 @@ export function checkHeader(name: string, value: string): void {
   }
 }
 
-/** The schema `input` declares under `name`, or an error for `method()` without one. */
-function declaredSchema(
-  input: RouteInput,
-  name: 'body' | 'query',
-  method: string,
-): Schema<unknown> {
-  const schema = input[name];
-  if (schema === undefined) {
-    throw new ApplicationError(
-      `call.${method}() needs a schema: pass one, or declare ${name} in the route's options.`,
-    );
-  }
-  return schema;
-}
-
 /**
  * Check the input the route declares, path parameters first, then the
  * query, then the body, and return the call the handler gets: `call`, with
- * the checked parameters as `params` when the route declares them.
+ * what the schemas returned as `input`.
  */
 async function checkInput<Req, Res>(
-  call: Call<Req, Res>,
+  call: AnyCall<Req, Res>,
   input: RouteInput,
-): Promise<Call<Req, Res>> {
-  let checked = call;
+): Promise<AnyCall<Req, Res>> {
+  if (
+    input.params === undefined &&
+    input.query === undefined &&
+    input.body === undefined
+  ) {
+    return call;
+  }
+  const checked: Record<string, unknown> = {};
   if (input.params !== undefined) {
-    const params = await validate(
+    checked.params = await validate(
       call.params,
       input.params,
       'The path parameters are invalid.',
       [],
     );
-    // A copy with every member, getters included, so spreading it keeps them.
-    checked = Object.defineProperties(
-      {},
-      {
-        ...Object.getOwnPropertyDescriptors(call),
-        params: { value: params, enumerable: true },
-      },
-    ) as Call<Req, Res>;
   }
-  // Without a schema, each reads the one the route declares.
-  if (input.query !== undefined) await (call.parseQuery as () => unknown)();
-  if (input.body !== undefined) await (call.receive as () => unknown)();
-  return checked;
+  if (input.query !== undefined) {
+    checked.query = await call.readQuery(input.query);
+  }
+  if (input.body !== undefined) {
+    checked.body = await call.readBody(input.body);
+  }
+  // A copy with every member, getters included, so spreading it keeps them.
+  return Object.defineProperties(
+    {},
+    {
+      ...Object.getOwnPropertyDescriptors(call),
+      input: { value: Object.freeze(checked), enumerable: true },
+    },
+  ) as AnyCall<Req, Res>;
 }
 
 /**
@@ -556,13 +550,12 @@ function safely<T>(work: () => T): T | undefined {
 
 /** `call.rawBody`: the engine's bytes, or an `ApplicationError` when it kept none. */
 async function readRawBody<Req, Res>(
-  engine: HttpEngine<Req, Res>,
-  request: Req,
+  exchange: EngineExchange<Req, Res>,
 ): Promise<Uint8Array> {
-  const bytes = await engine.readRawBody?.(request);
+  const bytes = await exchange.readRawBody?.();
   if (bytes === undefined) {
     throw new ApplicationError(
-      engine.readRawBody === undefined
+      exchange.readRawBody === undefined
         ? 'call.rawBody: this engine gives no raw request bodies.'
         : "call.rawBody: the engine didn't keep this request's body bytes (see its docs on raw bodies).",
     );

@@ -17,7 +17,7 @@ const Db = z.object({
   DATABASE_POOL: z.coerce.number().int().default(5),
 });
 type DbConfig = z.infer<typeof Db>;
-const DbConfig = new Token<DbConfig>('DbConfig');
+const DbConfig = new ConfigKey('DbConfig', Db);
 
 class Database {
   constructor(readonly config: DbConfig) {}
@@ -25,7 +25,7 @@ class Database {
 
 const database: Module = (app) => {
   app
-    .config(DbConfig, Db)
+    .config(DbConfig)
     .container.factory(Database, (r) => new Database(r.get(DbConfig)), {
       lifetime: 'singleton',
     });
@@ -101,14 +101,14 @@ describe('app.config', () => {
 
   it('fails start with every key’s problems, before the engine starts', async () => {
     const engine = new FakeEngine();
-    const Port = new Token<number>('Port');
+    const Port = new ConfigKey('Port', (source) => {
+      const port = Number(source.PORT);
+      if (Number.isNaN(port)) throw new Error('PORT must be a number');
+      return port;
+    });
     const app = new Application(engine, { config: { PORT: 'x' } })
       .install(database)
-      .config(Port, (source) => {
-        const port = Number(source.PORT);
-        if (Number.isNaN(port)) throw new Error('PORT must be a number');
-        return port;
-      });
+      .config(Port);
 
     const error = await app.start().catch((e: unknown) => e);
     expect(error).toBeInstanceOf(ConfigError);
@@ -144,23 +144,19 @@ describe('app.config', () => {
       .install(one)
       .install(two)
       .install(database)
-      .config(DbConfig, Db);
+      .config(DbConfig);
     await app.start();
     expect(read).toEqual(['one eu', 'two eu']);
   });
 
-  it('refuses another schema or section for one key, and changes after start', async () => {
+  it('refuses configuration after start', async () => {
     const app = new Application(new FakeEngine(), {
       config: { DATABASE_URL: 'postgres://db/app' },
     }).install(database);
-    expect(() => app.config(DbConfig, Db.extend({}))).toThrow(
-      /already registered, with another schema or section/,
-    );
-    expect(() => app.config(DbConfig, Db, { section: 'db' })).toThrow(
+    await app.start();
+    expect(() => app.config(new ConfigKey('Other', Db))).toThrow(
       ApplicationError,
     );
-    await app.start();
-    expect(() => app.config(new Token('Other'), Db)).toThrow(ApplicationError);
     await app.stop();
   });
 });
@@ -239,7 +235,7 @@ describe('structured sources', () => {
     port: z.coerce.number().default(25),
   });
   type Mail = z.infer<typeof Mail>;
-  const MailConfig = new Token<Mail>('MailConfig');
+  const MailConfig = new ConfigKey('MailConfig', Mail, { section: 'mail' });
 
   it('reads a section of layered sources', async () => {
     const file = { mail: { host: 'smtp.test', port: 587 } };
@@ -283,19 +279,19 @@ describe('structured sources', () => {
 
   it('registers sections of the app’s merged sources', async () => {
     const engine = new FakeEngine();
-    const Origins = new Token<string[]>('Origins');
+    const Origins = new ConfigKey(
+      'Origins',
+      z.object({ origins: z.array(z.string()) }).transform((c) => c.origins),
+      { section: 'cors' },
+    );
     await using app = new Application(engine, {
       config: [
         { mail: { host: 'localhost' }, cors: { origins: ['a'] } },
         { mail: { host: 'smtp.test' } },
       ],
     })
-      .config(MailConfig, Mail, { section: 'mail' })
-      .config(
-        Origins,
-        z.object({ origins: z.array(z.string()) }).transform((c) => c.origins),
-        { section: 'cors' },
-      );
+      .config(MailConfig)
+      .config(Origins);
     await app.start();
     expect(app.container.get(MailConfig)).toEqual({
       host: 'smtp.test',
@@ -307,8 +303,6 @@ describe('structured sources', () => {
   it('reports a section’s issues with its key', async () => {
     const app = new Application(new FakeEngine(), { config: {} }).config(
       MailConfig,
-      Mail,
-      { section: 'mail' },
     );
     const error = await app.start().catch((e: unknown) => e);
     expect((error as ConfigError).issues).toEqual([
@@ -359,11 +353,11 @@ describe('ConfigKey', () => {
     ]);
   });
 
-  it('refuses app.config without a schema for any other key', () => {
+  it('refuses app.config for any other key', () => {
     const app = new Application(new FakeEngine());
     const config = app.config.bind(app) as (key: unknown) => unknown;
     expect(() => config(new Token('Plain'))).toThrow(
-      /Token\(Plain\) needs a schema/,
+      /app.config needs a ConfigKey, not Token\(Plain\)/,
     );
   });
 });

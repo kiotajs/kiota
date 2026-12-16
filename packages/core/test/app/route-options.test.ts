@@ -9,9 +9,8 @@ import {
   type RequestHandler,
   type RouteResponses,
   type Routes,
-  type RoutesOf,
 } from '../../src/index.js';
-import type { TestEngine, TestRequest, TestResponse } from '@kiotajs/testing';
+import type { TestEngine } from '@kiotajs/testing';
 import { FakeEngine } from './fake-engine.js';
 
 const Item = z.object({ name: z.string(), quantity: z.number() });
@@ -19,14 +18,14 @@ const Page = z.object({ page: z.coerce.number().default(1) });
 const ById = z.object({ id: z.coerce.number().int() });
 
 describe('Input schemas in route options', () => {
-  it('checks a declared body before the handler, and receive() returns it typed', async () => {
+  it('checks a declared body before the handler, which gets it typed as input.body', async () => {
     const engine = new FakeEngine();
     let handled = 0;
     await using app = new Application(engine).post(
       '/items',
-      async ({ receive }) => {
+      ({ input }) => {
         handled += 1;
-        const item = await receive();
+        const item = input.body;
         expectTypeOf(item).toEqualTypeOf<{ name: string; quantity: number }>();
         return `${item.name} x${String(item.quantity)}`;
       },
@@ -46,14 +45,15 @@ describe('Input schemas in route options', () => {
     expect(handled).toBe(1);
   });
 
-  it('checks a declared query, and parseQuery() returns it typed', async () => {
+  it('checks a declared query, and the handler gets it typed as input.query', async () => {
     const engine = new FakeEngine();
     await using app = new Application(engine).get(
       '/items',
-      async ({ parseQuery }) => {
-        const query = await parseQuery();
-        expectTypeOf(query).toEqualTypeOf<{ page: number }>();
-        return query;
+      ({ input }) => {
+        expectTypeOf(input).toEqualTypeOf<{
+          readonly query: { page: number };
+        }>();
+        return input.query;
       },
       { query: Page },
     );
@@ -66,14 +66,19 @@ describe('Input schemas in route options', () => {
     expect((await engine.send('GET', '/items?page=x')).status).toBe(400);
   });
 
-  it('checks declared params, and the handler gets their output as params', async () => {
+  it('checks declared params, and the handler gets their output as input.params', async () => {
     const engine = new FakeEngine();
     let seenByInterceptor: unknown;
     await using app = new Application(engine).get(
       '/items/:id',
-      ({ params }) => {
-        expectTypeOf(params).toEqualTypeOf<{ id: number }>();
-        return { id: params.id, next: params.id + 1 };
+      ({ params, input }) => {
+        expectTypeOf(input.params).toEqualTypeOf<{ id: number }>();
+        expectTypeOf(params).toEqualTypeOf<{ readonly id: string }>();
+        return {
+          id: input.params.id,
+          next: input.params.id + 1,
+          raw: params.id,
+        };
       },
       {
         params: ById,
@@ -81,7 +86,7 @@ describe('Input schemas in route options', () => {
         // TypeScript type the handler before it reads the schemas.
         intercept: [
           (call: Call, next: RequestHandler) => {
-            seenByInterceptor = call.params;
+            seenByInterceptor = call.input;
             return next.handle(call);
           },
         ],
@@ -92,9 +97,10 @@ describe('Input schemas in route options', () => {
     expect((await engine.send('GET', '/items/7')).body).toEqual({
       id: 7,
       next: 8,
+      raw: '7',
     });
-    // Interceptors run before the check, with the strings.
-    expect(seenByInterceptor).toEqual({ id: '7' });
+    // Interceptors run before the check: no input yet.
+    expect(seenByInterceptor).toEqual({});
     const invalid = await engine.send('GET', '/items/x');
     expect(invalid.status).toBe(400);
     expect(invalid.body).toMatchObject({
@@ -109,9 +115,9 @@ describe('Input schemas in route options', () => {
       '/items/:id',
       async (call) => {
         const copy = { ...call, extra: true };
-        const item = await copy.receive(Item);
+        const item = await copy.readBody(Item);
         return {
-          id: copy.params.id,
+          id: copy.input.params.id,
           name: item.name,
           scope: 'get' in copy.scope,
         };
@@ -141,18 +147,18 @@ describe('Input schemas in route options', () => {
     expect((await engine.send('POST', '/items', {})).status).toBe(401);
   });
 
-  it('keeps receive(schema) and parseQuery(schema) working on any route', async () => {
+  it('keeps readBody(schema) and readQuery(schema) working on any route', async () => {
     const engine = new FakeEngine();
     await using app = new Application(engine)
       .post(
         '/declared',
-        async ({ receive }) =>
-          (await receive(z.object({ name: z.string() }))).name,
+        async ({ readBody }) =>
+          (await readBody(z.object({ name: z.string() }))).name,
         { body: Item },
       )
-      .post('/plain', async ({ receive, parseQuery }) => {
-        const item = await receive(Item);
-        const { page } = await parseQuery(Page);
+      .post('/plain', async ({ readBody, readQuery }) => {
+        const item = await readBody(Item);
+        const { page } = await readQuery(Page);
         return `${item.name} ${String(page)}`;
       });
     await app.start();
@@ -167,31 +173,24 @@ describe('Input schemas in route options', () => {
     ).toBe('tea 2');
   });
 
-  it('refuses receive() and parseQuery() without a schema on a route that declares none', async () => {
+  it('gives no input for schemas a route does not declare', async () => {
     const engine = new FakeEngine();
-    const errors: unknown[] = [];
-    await using app = new Application(engine).post(
-      '/',
-      async ({ receive, parseQuery }) => {
-        // @ts-expect-error The route declares no body.
-        await receive().catch((error: unknown) => errors.push(error));
-        // @ts-expect-error The route declares no query.
-        await parseQuery().catch((error: unknown) => errors.push(error));
-      },
-    );
+    let seen: unknown;
+    await using app = new Application(engine).post('/', ({ input }) => {
+      expectTypeOf<keyof typeof input>().toEqualTypeOf<never>();
+      seen = input;
+      return 'ok';
+    });
     await app.start();
     await engine.send('POST', '/', {});
 
-    expect(errors).toHaveLength(2);
-    expect(errors[0]).toBeInstanceOf(ApplicationError);
-    expect(String(errors[0])).toContain('call.receive() needs a schema');
-    expect(String(errors[1])).toContain('call.parseQuery() needs a schema');
+    expect(seen).toEqual({});
   });
 
   it('accepts handlers written for a plain call on routes that declare input', async () => {
     class Plain implements RequestHandler {
-      async handle({ receive }: Call): Promise<unknown> {
-        return receive(Item);
+      async handle({ readBody }: Call): Promise<unknown> {
+        return readBody(Item);
       }
     }
     const engine = new FakeEngine();
@@ -204,11 +203,9 @@ describe('Input schemas in route options', () => {
 
     const item = { name: 'tea', quantity: 1 };
     expect((await engine.send('POST', '/service', item)).body).toEqual(item);
-    // A params schema changes what params holds, so these no longer fit.
+    // A params schema leaves params as strings, so these fit too.
     const other = new Application(new FakeEngine());
-    // @ts-expect-error Plain reads params as strings.
     other.get('/service/:id', service(Plain), { params: ById });
-    // @ts-expect-error The function reads params as strings.
     other.get('/function/:id', (call: Call) => call.params, { params: ById });
     expect((await engine.send('POST', '/object', item)).body).toBe('object');
     expect((await engine.send('POST', '/function', item)).body).toBe('POST');
@@ -381,11 +378,8 @@ describe('Group prefixes in route helpers', () => {
   });
 
   it('types a helper for any engine with the prefix alone', async () => {
-    expectTypeOf<Routes<'/admin'>>().toEqualTypeOf<
-      RoutesOf<unknown, unknown, '/admin'>
-    >();
     expectTypeOf<ShopRoutes>().toEqualTypeOf<
-      RoutesOf<TestRequest, TestResponse, '/shops/:shopId', TestEngine>
+      Routes<'/shops/:shopId', TestEngine>
     >();
 
     function settings(routes: Routes<`${string}/:shopId`>): void {

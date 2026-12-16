@@ -12,7 +12,6 @@ import {
   type Module,
   type RequestHandler,
   type Routes,
-  type RoutesOf,
   Token,
 } from '@kiotajs/core';
 import {
@@ -317,7 +316,7 @@ describe('ExpressEngine', () => {
   });
 
   it('resolves handler classes and runs group interceptors', async () => {
-    class MeHandler implements RequestHandler<express.Request> {
+    class MeHandler implements RequestHandler<ExpressEngine> {
       constructor(private readonly user: string) {}
       handle(): unknown {
         return { user: this.user };
@@ -348,7 +347,7 @@ describe('ExpressEngine', () => {
     expect(await me.json()).toEqual({ user: 'ada' });
   });
 
-  it('validates JSON bodies with call.receive', async () => {
+  it('validates JSON bodies with call.readBody', async () => {
     const parseUser = (body: unknown): { name: string } => {
       if (
         typeof body !== 'object' ||
@@ -361,7 +360,7 @@ describe('ExpressEngine', () => {
     };
     await using app = new Application(new ExpressEngine()).post(
       '/users',
-      async (call) => reply(201, await call.receive(parseUser)),
+      async (call) => reply(201, await call.readBody(parseUser)),
     );
     const request = await serve(app);
     const post = (body: string) =>
@@ -515,7 +514,7 @@ describe('ExpressEngine', () => {
     await using app = new Application(new ExpressEngine(), {
       log: recordErrors(errors),
     })
-      .post('/echo', (call) => call.receive((body) => body))
+      .post('/echo', (call) => call.readBody((body) => body))
       .get('/users/:id', (call) => call.params);
     const request = await serve(app);
 
@@ -919,7 +918,7 @@ describe('ExpressRoutes', () => {
       Routes<'/admin', ExpressEngine>
     >();
     expectTypeOf<ExpressRoutes<'/admin'>>().toEqualTypeOf<
-      RoutesOf<express.Request, express.Response, '/admin', ExpressEngine>
+      Routes<'/admin', ExpressEngine>
     >();
     function shops(routes: ExpressRoutes<'/admin/shops/:shopId'>): void {
       routes.get('/', ({ params, request }) => {

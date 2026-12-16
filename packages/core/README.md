@@ -60,8 +60,8 @@ To serve HTTP, see the example in the [`@kiotajs/express`](https://www.npmjs.com
   - errors as Problem Details, with `HttpError` and `app.exception`;
   - typed, validated configuration from the environment or settings files, with `app.config` and `readConfig`;
   - a logger, lifecycle hooks, and a graceful `stop`.
-- **For engine authors**, the `HttpEngine` interface and the helpers `addressUrl`, `validateBody`, `readParam` and
-  `readQuery`, so an engine reads requests as the built-in one does.
+- **For engine authors**, the `HttpEngine` and `EngineExchange` interfaces: an engine hands the application each
+  request as an exchange, and the application reads and answers it through that.
 
 ## Documentation
 

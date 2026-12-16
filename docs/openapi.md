@@ -1,7 +1,7 @@
 # OpenAPI
 
 `@kiotajs/openapi` builds an [OpenAPI 3.1](https://spec.openapis.org/oas/v3.1.1) document from the routes of an app:
-their paths, the input schemas they [declare](requests.md#declare-the-input-in-the-route-options) and the
+their paths, the input schemas they [declare](requests.md#declare-the-input) and the
 [documentation](routing.md#describe-routes) in their options. Clients and tools (code generators, API explorers, contract
 tests) build against it, and it can't drift from the code, since the same schemas check the requests.
 
@@ -39,15 +39,11 @@ const app = new Application(new ExpressEngine())
         summary: 'Get a product',
         responses: { 200: Product, 404: { description: 'No such product' } },
       })
-      .post(
-        '/',
-        async ({ receive }) => reply(201, { id: 'p1', ...(await receive()) }),
-        {
-          summary: 'Add a product',
-          body: Product.omit({ id: true }),
-          responses: { 201: Product },
-        },
-      );
+      .post('/', ({ input }) => reply(201, { id: 'p1', ...input.body }), {
+        summary: 'Add a product',
+        body: Product.omit({ id: true }),
+        responses: { 201: Product },
+      });
   });
 
 const client = await testClient(app);
@@ -107,7 +103,7 @@ describe the string at the edge:
   describes (`type: string`, `format: date-time`). `z.iso.date()` is the same for a day, such as `2026-12-13`, when the
   handler sends one as a string.
 - **Input**: `z.iso.datetime().transform((value) => new Date(value))`. The document shows what the client sends (input
-  schemas are converted as what they accept), and `receive()` or `parseQuery()` hands the handler a `Date`.
+  schemas are converted as what they accept), and `call.input` hands the handler a `Date`.
 
 ```ts
 import { z } from 'zod';
@@ -133,8 +129,8 @@ const orders: Order[] = [
 
 const app = new Application(new ExpressEngine()).get(
   '/orders',
-  async ({ parseQuery }) => {
-    const { since } = await parseQuery(); // a Date
+  ({ input }) => {
+    const { since } = input.query; // a Date
     return orders.filter((order) => order.placedAt >= since);
   },
   { query: Since, responses: { 200: z.array(OrderJson) } },

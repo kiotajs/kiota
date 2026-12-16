@@ -8,7 +8,7 @@ response. This page covers both, setting the status and headers, and hooks that 
 ## Return a value
 
 A handler receives the `Call`: what it needs to read the request on any engine (`method`, `path`, `params`, `query`,
-`headers`, and `param` and `receive`, see [Reading the request](requests.md#reading-the-request)), the request's
+`headers`, `input`, and `param` and `readBody`, see [Reading the request](requests.md#reading-the-request)), the request's
 `scope`, and the engine's own `request` and `response` for the rest. **What it returns is the response**, and the engine
 sends it, keeping any status or headers the handler set on `call.response`. To set the status and headers on any engine,
 return `reply(status, body?, headers?)`: `reply(201, user)`, `reply(204)`. A handler that throws an `HttpError` answers

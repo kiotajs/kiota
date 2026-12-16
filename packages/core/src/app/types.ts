@@ -6,12 +6,7 @@ import type {
 } from '../di/index.js';
 import type { ResponseValidation } from './responses.js';
 import type { Schema, StandardSchema } from './schema.js';
-import type {
-  ConfigKey,
-  ConfigOptions,
-  ConfigSchema,
-  ConfigSources,
-} from './config.js';
+import type { ConfigKey, ConfigSources } from './config.js';
 import type {
   EngineAddress,
   HttpEngine,
@@ -26,28 +21,62 @@ import type { RequestView } from './request.js';
 import type { ServiceRef } from './service.js';
 
 /**
+ * The checked input of a request, as `call.input` holds it: `body`,
+ * `query` and `params`, each as its route's schema returned it. A handler
+ * gets the members its route declares schemas for, such as
+ * `{ readonly body: NewUser }`; interceptors run before the checks, so
+ * theirs is empty.
+ */
+export interface CallInput {
+  readonly body?: unknown;
+  readonly query?: unknown;
+  readonly params?: unknown;
+}
+
+/**
  * One request as handlers and interceptors see it. Its `method`, `path`,
  * `params`, `query` and `headers` (from `RequestView`) read the request the
  * same way on every engine; `request` and `response` are the engine's own
  * objects, for the rest.
  *
+ * `E` is the engine, which types `request` and `response`, such as
+ * `Call<ExpressEngine>`; leave it out for code that works on any engine.
  * `P` types `params`: a function handler gets the parameters of its route's
- * path, such as `{ readonly id: string }` for `/users/:id`.
+ * path, such as `{ readonly id: string }` for `/users/:id`. `In` types
+ * `input`: what the route's schemas checked, such as
+ * `{ readonly body: NewUser }`.
  */
-export interface Call<
+export type Call<
+  E extends HttpEngine = HttpEngine,
+  P extends object = Params,
+  In extends CallInput = CallInput,
+> = CallOf<RequestOf<E>, ResponseOf<E>, P, In>;
+
+/**
+ * `Call` by the engine's request and response types rather than the engine.
+ * `Call<E>` is this type, so that an engine-neutral handler fits a class
+ * engine's routes without a lint rule taking it for a fake instance of the
+ * engine class.
+ */
+export interface CallOf<
   Req = unknown,
   Res = unknown,
   P extends object = Params,
-  I extends RouteInput = RouteInput,
+  In extends CallInput = CallInput,
 > extends Omit<RequestView, 'params'> {
   /**
-   * The route's path parameters, such as `{ id: '7' }` for `/users/:id`;
-   * empty when no route matched. When the route declares a `params`
-   * schema, the handler gets what the schema returns instead, such as
-   * `{ id: 7 }`; interceptors, which run before the check, get the
-   * strings.
+   * The route's path parameters as strings, such as `{ id: '7' }` for
+   * `/users/:id`; empty when no route matched. A route's `params` schema
+   * doesn't change them: its output is `input.params`.
    */
   readonly params: P;
+  /**
+   * What the route's input schemas (`body`, `query`, `params` in its
+   * options) returned, checked before the handler ran, such as
+   * `{ body: { name: 'Ada' } }`. Empty in interceptors, which run before
+   * the checks, and for a route that declares none.
+   */
+  readonly input: In;
   /** The engine's request object. */
   readonly request: Req;
   /** The engine's response object. */
@@ -63,22 +92,38 @@ export interface Call<
    * `schema`: a Standard Schema (Zod, Valibot, ArkType...) or a function
    * that returns the typed body and throws when it is invalid. An invalid
    * body answers `400` with Problem Details listing each problem under
-   * `errors`.
-   *
-   * On a route that declares a `body` schema, `receive()` with no argument
-   * returns the body that schema checked before the handler ran.
+   * `errors`. A route that declares a `body` schema has it checked already,
+   * as `input.body`. Like the other methods here, it needs no `this`, so
+   * `({ readBody }) => ...` works.
    */
-  readonly receive: Receive<I>;
+  readBody<T>(this: void, schema: Schema<T>): Promise<T>;
   /**
    * The request body's bytes exactly as they arrived, such as to check a
    * webhook's signature, which covers them and not the parsed value: an
-   * empty array when there is no body. It works whether or not `receive`
-   * read the body too. It rejects with an `ApplicationError` when the
-   * engine didn't keep the bytes (see your engine's docs; `ExpressEngine`
-   * keeps them for the bodies its default app parses, or with
-   * `keepRawBody`).
+   * empty array when there is no body. It works whether or not the body
+   * was read and checked too. It rejects with an `ApplicationError` when
+   * the engine didn't keep the bytes (see your engine's docs;
+   * `ExpressEngine` keeps them for the bodies its default app parses, or
+   * with `keepRawBody`).
    */
   rawBody(this: void): Promise<Uint8Array>;
+  /**
+   * The query string, checked against `schema` (the kinds `readBody` takes,
+   * such as a Zod object with `z.coerce.number()` members). The schema gets
+   * an object with a string for each key given once, and an array of
+   * strings for a key given more than once. A query the schema refuses
+   * answers `400` with Problem Details listing each problem under `errors`.
+   * A route that declares a `query` schema has it checked already, as
+   * `input.query`.
+   */
+  readQuery<T>(this: void, schema: Schema<T>): Promise<T>;
+  /**
+   * The path parameter `name`, such as `id` in `/users/:id`. A missing one
+   * answers `400` with Problem Details. On a route whose path is known,
+   * `name` is one of its parameters, so a typo doesn't compile. To check
+   * or convert parameters, declare a `params` schema on the route.
+   */
+  param(this: void, name: ParamName<P>): string;
   /**
    * Aborts when the client goes away before the response is complete, such
    * as a closed browser tab or a client timeout, or when `stop` ends the
@@ -88,31 +133,9 @@ export interface Call<
    * reason, as `fetch` and `signal.throwIfAborted()` reject with, ends the
    * request quietly: nobody is there to answer, so it isn't logged as a
    * failure or left to the engine. It never aborts on an engine that
-   * can't tell (see `HttpEngine.signal`).
+   * can't tell (see `EngineExchange.signal`).
    */
   readonly signal: AbortSignal;
-  /**
-   * The path parameter `name`, such as `id` in `/users/:id`, as a string.
-   * With `schema` (the kinds `receive` takes, such as `z.coerce.number()`),
-   * it resolves to the checked value instead. A missing parameter, or one
-   * the schema refuses, answers `400` with Problem Details; the errors'
-   * paths start with `name`. On a route whose path is known, `name` is one
-   * of its parameters, so a typo doesn't compile. Like `receive`, it needs
-   * no `this`, so `({ param }) => ...` works.
-   */
-  param(this: void, name: ParamName<P>): string;
-  param<T>(this: void, name: ParamName<P>, schema: Schema<T>): Promise<T>;
-  /**
-   * The query string, checked against `schema` (the kinds `receive` takes,
-   * such as a Zod object with `z.coerce.number()` members). The schema gets
-   * an object with a string for each key given once, and an array of
-   * strings for a key given more than once. A query the schema refuses
-   * answers `400` with Problem Details listing each problem under `errors`.
-   *
-   * On a route that declares a `query` schema, `parseQuery()` with no
-   * argument returns the query that schema checked before the handler ran.
-   */
-  readonly parseQuery: ParseQuery<I>;
   /**
    * Send the header `name` with this request's response, whatever answers
    * it: the handler's value or `reply`, an exception handler, an
@@ -122,7 +145,7 @@ export interface Call<
    * response itself sets, such as a `reply`'s `headers` or Problem
    * Details' `content-type`, wins. Not sent when the handler responds
    * itself through `call.response`, or when an error is left to the
-   * engine. Like `receive`, it needs no `this`.
+   * engine.
    */
   setHeader(this: void, name: string, value: string): void;
   /**
@@ -148,76 +171,53 @@ export interface Call<
 export type SchemaOutput<S> =
   S extends StandardSchema<infer T>
     ? T
-    : S extends (value: unknown) => infer R
+    : S extends (value: never) => infer R
       ? Awaited<R>
       : never;
 
-/**
- * What a route's handler gets as `call.params`: the output of the
- * `params` schema `O` declares, or the parameters of the route's path.
- */
-export type CallParams<
-  Prefix extends string,
-  Path extends string,
-  O extends RouteInput,
-> = O extends { readonly params: infer S extends Schema<unknown> }
-  ? SchemaOutput<S> extends object
-    ? SchemaOutput<S>
-    : Params
-  : RouteParams<Prefix, Path>;
-
-/** The input schemas `options` declares, without its other options. */
+/** What the input schemas `options` declares return: the handler's `call.input`. */
 export type InputOf<O extends RouteInput> = {
-  readonly [K in keyof O as K extends keyof RouteInput ? K : never]: Exclude<
-    O[K],
-    undefined
-  >;
+  readonly [
+    K in keyof O as K extends keyof RouteInput
+      ? undefined extends O[K]
+        ? never
+        : K
+      : never
+  ]: SchemaOutput<O[K]>;
 };
-
-/** `call.receive`: with no argument too when the route declares `body`. */
-export type Receive<I extends RouteInput = RouteInput> = I extends {
-  readonly body: infer S extends Schema<unknown>;
-}
-  ? {
-      (): Promise<SchemaOutput<S>>;
-      <T>(schema: Schema<T>): Promise<T>;
-    }
-  : <T>(schema: Schema<T>) => Promise<T>;
-
-/** `call.parseQuery`: with no argument too when the route declares `query`. */
-export type ParseQuery<I extends RouteInput = RouteInput> = I extends {
-  readonly query: infer S extends Schema<unknown>;
-}
-  ? {
-      (): Promise<SchemaOutput<S>>;
-      <T>(schema: Schema<T>): Promise<T>;
-    }
-  : <T>(schema: Schema<T>) => Promise<T>;
 
 /** The names `call.param` takes: those of `P`, any string for `Params`. */
 export type ParamName<P extends object> = keyof P & string;
 
 /**
  * Handles a request. What `handle` returns is sent as the response (by the
- * engine's `respond`): a value, or `reply(status, body)` to set the status.
- * Returning nothing (`undefined`) answers `204 No Content`, unless the
- * handler already responded itself through `call.response`; one that
- * responds later (a file, a callback) returns `responded`, so nothing is
- * sent for it. Throw an `HttpError` to answer with an error; returning one
- * answers the same way.
+ * engine): a value, or `reply(status, body)` to set the status. Returning
+ * nothing (`undefined`) answers `204 No Content`, unless the handler
+ * already responded itself through `call.response`; one that responds
+ * later (a file, a callback) returns `responded`, so nothing is sent for
+ * it. Throw an `HttpError` to answer with an error; returning one answers
+ * the same way.
  *
  * A route can take one as an object, or as a service: `service(UserHandler)`
  * resolves it from each request's scope. It is also what an interceptor's
  * `next` is.
  */
-export interface RequestHandler<
+export type RequestHandler<
+  E extends HttpEngine = HttpEngine,
+  P extends object = Params,
+  In extends CallInput = CallInput,
+  R = unknown,
+> = RequestHandlerOf<RequestOf<E>, ResponseOf<E>, P, In, R>;
+
+/** `RequestHandler` by the engine's request and response types (see `CallOf`). */
+export interface RequestHandlerOf<
   Req = unknown,
   Res = unknown,
   P extends object = Params,
-  I extends RouteInput = RouteInput,
+  In extends CallInput = CallInput,
   R = unknown,
 > {
-  handle(call: Call<Req, Res, P, I>): R;
+  handle(call: CallOf<Req, Res, P, In>): R;
 }
 
 /**
@@ -232,23 +232,28 @@ export interface RequestHandler<
  * `{ handle: () => 'stub' }`. Routes take one as an object, or as a
  * service: `service(Auth)`.
  */
-export interface Interceptor<Req = unknown, Res = unknown> {
-  intercept(call: Call<Req, Res>, next: RequestHandler<Req, Res>): unknown;
+export type Interceptor<E extends HttpEngine = HttpEngine> = InterceptorOf<
+  RequestOf<E>,
+  ResponseOf<E>
+>;
+
+/** `Interceptor` by the engine's request and response types (see `CallOf`). */
+export interface InterceptorOf<Req = unknown, Res = unknown> {
+  intercept(call: CallOf<Req, Res>, next: RequestHandlerOf<Req, Res>): unknown;
 }
 
 /** A handler as a function: `RequestHandler.handle` on its own. */
 export type HandlerFunction<
-  Req = unknown,
-  Res = unknown,
+  E extends HttpEngine = HttpEngine,
   P extends object = Params,
-  I extends RouteInput = RouteInput,
+  In extends CallInput = CallInput,
   R = unknown,
-> = (call: Call<Req, Res, P, I>) => R;
+> = (call: Call<E, P, In>) => R;
 
 /** An interceptor as a function: `Interceptor.intercept` on its own. */
-export type InterceptorFunction<Req = unknown, Res = unknown> = (
-  call: Call<Req, Res>,
-  next: RequestHandler<Req, Res>,
+export type InterceptorFunction<E extends HttpEngine = HttpEngine> = (
+  call: Call<E>,
+  next: RequestHandler<E>,
 ) => unknown;
 
 /**
@@ -257,15 +262,14 @@ export type InterceptorFunction<Req = unknown, Res = unknown> = (
  * `RequestHandler` resolved from each request's scope.
  */
 export type HandlerLike<
-  Req = unknown,
-  Res = unknown,
+  E extends HttpEngine = HttpEngine,
   P extends object = Params,
-  I extends RouteInput = RouteInput,
+  In extends CallInput = CallInput,
   R = unknown,
 > =
-  | HandlerFunction<Req, Res, P, I, R>
-  | RequestHandler<Req, Res, P, I, R>
-  | ServiceRef<RequestHandler<Req, Res, P, I>>;
+  | HandlerFunction<E, P, In, R>
+  | RequestHandler<E, P, In, R>
+  | ServiceRef<RequestHandler<E, P, In>>;
 
 /**
  * What a route method (`get`, `post`...) takes as its handler: a
@@ -274,19 +278,12 @@ export type HandlerLike<
  * `CheckReturn`).
  */
 export type RouteHandler<
-  Req,
-  Res,
+  E extends HttpEngine,
   Prefix extends string,
   Path extends string,
   O extends RouteInput,
   R,
-> = HandlerLike<
-  Req,
-  Res,
-  CallParams<Prefix, Path, InputOf<NoInfer<Given<O>>>>,
-  InputOf<NoInfer<Given<O>>>,
-  R
-> &
+> = HandlerLike<E, RouteParams<Prefix, Path>, InputOf<NoInfer<Given<O>>>, R> &
   CheckReturn<NoInfer<O>, NoInfer<R>>;
 
 /**
@@ -302,23 +299,20 @@ type Given<O> = [O] extends [never] ? RouteInput : O;
  * object, whose `intercept` is called; or `service(key)`, an `Interceptor`
  * resolved from each request's scope.
  */
-export type InterceptorLike<Req = unknown, Res = unknown> =
-  | InterceptorFunction<Req, Res>
-  | Interceptor<Req, Res>
-  | ServiceRef<Interceptor<Req, Res>>;
+export type InterceptorLike<E extends HttpEngine = HttpEngine> =
+  InterceptorFunction<E> | Interceptor<E> | ServiceRef<Interceptor<E>>;
 
 /**
  * The schemas a route declares for its input. The app checks each one
  * before the handler runs (after the interceptors), answering `400` with
- * Problem Details when it fails, and the handler gets the checked values:
- * `params` as `call.params`, the body from `receive()` and the query from
- * `parseQuery()`, both with no argument. Tools such as `@kiotajs/openapi`
- * read them from `app.routes()` to describe the route.
+ * Problem Details when it fails, and the handler gets what they returned
+ * as `call.input`. Tools such as `@kiotajs/openapi` read them from
+ * `app.routes()` to describe the route.
  */
 export interface RouteInput {
   /** The request body's schema. */
   readonly body?: Schema<unknown>;
-  /** The query string's schema: an object of strings, as `parseQuery` builds it. */
+  /** The query string's schema: an object of strings (arrays for repeated keys), as `readQuery` builds it. */
   readonly query?: Schema<unknown>;
   /** The path parameters' schema: an object of strings, such as `{ id: '7' }`. */
   readonly params?: Schema<unknown>;
@@ -403,13 +397,13 @@ export type GroupOptions = Pick<
 >;
 
 /** Options for one route, the last argument of `route`, `get` and the rest. */
-export interface RouteOptions<Req = unknown, Res = unknown>
+export interface RouteOptions<E extends HttpEngine = HttpEngine>
   extends RouteDoc, RouteInput {
   /**
    * Interceptors for this route only. They run inside the app's and its
    * groups' interceptors, first listed outermost.
    */
-  readonly intercept?: readonly InterceptorLike<Req, Res>[];
+  readonly intercept?: readonly InterceptorLike<E>[];
 }
 
 /**
@@ -434,20 +428,9 @@ export interface RouteInfo extends RouteDoc, RouteInput {
  * the group's prefix, `Routes<'/admin'>`, or with a pattern, such as
  * ``Routes<`${string}/:shopId`>``, to fit any prefix that ends that way.
  */
-export type Routes<
+export interface Routes<
   Prefix extends string = '',
   E extends HttpEngine = HttpEngine,
-> = RoutesOf<RequestOf<E>, ResponseOf<E>, Prefix, E>;
-
-/**
- * `Routes`, typed by the engine's request and response objects instead of
- * the engine: what the application and its groups implement.
- */
-export interface RoutesOf<
-  Req = unknown,
-  Res = unknown,
-  Prefix extends string = '',
-  E extends HttpEngine = HttpEngine<Req, Res>,
 > {
   /**
    * The path prefix of these routes, such as `/admin/shops/:shopId` in a
@@ -462,14 +445,14 @@ export interface RoutesOf<
    * they were added, the first outermost; the app's run outside a group's.
    * The app's own also run for requests no route matched, around the 404.
    */
-  intercept(interceptor: InterceptorLike<Req, Res>): this;
+  intercept(interceptor: InterceptorLike<E>): this;
   /**
    * Run a module now, to add its services, routes and interceptors. In a
-   * group, the module's routes and interceptors go into the group: they
-   * take its prefix, its documentation and its interceptors, such as one
-   * that puts an admin API's OpenAPI document behind authentication.
-   * Everything else the module adds (services, configuration, hooks,
-   * exception handlers) is the app's, wherever it is installed.
+   * group, the module's routes, interceptors and exception handlers go
+   * into the group: they take its prefix, its documentation and its
+   * interceptors, such as one that puts an admin API's OpenAPI document
+   * behind authentication. Everything else the module adds (services,
+   * configuration, hooks) is the app's, wherever it is installed.
    */
   install(module: Module<E>): this;
   /**
@@ -481,62 +464,62 @@ export interface RoutesOf<
    */
   route<
     Path extends string,
-    const O extends RouteOptions<Req, Res> = RouteOptions<Req, Res>,
+    const O extends RouteOptions<E> = RouteOptions<E>,
     R = unknown,
   >(
     method: HttpMethod,
     path: Path,
-    handler: RouteHandler<Req, Res, Prefix, Path, O, R>,
+    handler: RouteHandler<E, Prefix, Path, O, R>,
     options?: O,
   ): this;
   /** Add a `GET` route, as `route('GET', ...)`. */
   get<
     Path extends string,
-    const O extends RouteOptions<Req, Res> = RouteOptions<Req, Res>,
+    const O extends RouteOptions<E> = RouteOptions<E>,
     R = unknown,
   >(
     path: Path,
-    handler: RouteHandler<Req, Res, Prefix, Path, O, R>,
+    handler: RouteHandler<E, Prefix, Path, O, R>,
     options?: O,
   ): this;
   /** Add a `POST` route, as `route('POST', ...)`. */
   post<
     Path extends string,
-    const O extends RouteOptions<Req, Res> = RouteOptions<Req, Res>,
+    const O extends RouteOptions<E> = RouteOptions<E>,
     R = unknown,
   >(
     path: Path,
-    handler: RouteHandler<Req, Res, Prefix, Path, O, R>,
+    handler: RouteHandler<E, Prefix, Path, O, R>,
     options?: O,
   ): this;
   /** Add a `PUT` route, as `route('PUT', ...)`. */
   put<
     Path extends string,
-    const O extends RouteOptions<Req, Res> = RouteOptions<Req, Res>,
+    const O extends RouteOptions<E> = RouteOptions<E>,
     R = unknown,
   >(
     path: Path,
-    handler: RouteHandler<Req, Res, Prefix, Path, O, R>,
+    handler: RouteHandler<E, Prefix, Path, O, R>,
     options?: O,
   ): this;
   /** Add a `PATCH` route, as `route('PATCH', ...)`. */
   patch<
     Path extends string,
-    const O extends RouteOptions<Req, Res> = RouteOptions<Req, Res>,
+    const O extends RouteOptions<E> = RouteOptions<E>,
     R = unknown,
   >(
     path: Path,
-    handler: RouteHandler<Req, Res, Prefix, Path, O, R>,
+    handler: RouteHandler<E, Prefix, Path, O, R>,
     options?: O,
   ): this;
   /** Add a `DELETE` route, as `route('DELETE', ...)`. */
   delete<
     Path extends string,
-    const O extends RouteOptions<Req, Res> = RouteOptions<Req, Res>,
+    const O extends RouteOptions<E> = RouteOptions<E>,
     R = unknown,
   >(
     path: Path,
-    handler: RouteHandler<Req, Res, Prefix, Path, O, R>,
+    handler: RouteHandler<E, Prefix, Path, O, R>,
     options?: O,
   ): this;
   /**
@@ -550,9 +533,7 @@ export interface RoutesOf<
    */
   group<Path extends string>(
     prefix: Path,
-    define: (
-      group: RoutesOf<Req, Res, JoinPath<Prefix, NoInfer<Path>>, E>,
-    ) => void,
+    define: (group: Routes<JoinPath<Prefix, NoInfer<Path>>, E>) => void,
   ): this;
   /**
    * Add routes under a path prefix, passing `options` (tags, responses...)
@@ -561,10 +542,33 @@ export interface RoutesOf<
   group<Path extends string>(
     prefix: Path,
     options: GroupOptions,
-    define: (
-      group: RoutesOf<Req, Res, JoinPath<Prefix, NoInfer<Path>>, E>,
-    ) => void,
+    define: (group: Routes<JoinPath<Prefix, NoInfer<Path>>, E>) => void,
   ): this;
+  /**
+   * Answer errors of class `type` (and its subclasses) with `handler`, for
+   * the routes here: on the app, every request, the 404 included; in a
+   * group, the group's routes, before the app's handlers. The nearest
+   * level with a handler for the error wins (the route's innermost group
+   * first), and within one level the most specific class. An `HttpError`
+   * goes only to a handler for `HttpError` or a subclass, never to one for
+   * a base class such as `Error`. Registering `HttpError` replaces the
+   * Problem Details response; the errors its handler returns nothing for
+   * keep their Problem Details, and a plain value it returns is sent with
+   * the error's status.
+   */
+  exception<Err>(
+    type: AbstractConstructor<Err>,
+    handler: ExceptionHandler<Err, E>,
+  ): this;
+  /**
+   * Answer errors of class `type` (and its subclasses) with `status`, an
+   * error status such as `404`: as if the handler threw
+   * `new HttpError(status, error.message)`. For a client error (`4xx`) the
+   * message becomes the Problem Details' `detail`, so it reaches the
+   * client; a server error (`5xx`) sends no `detail`, since its message is
+   * about the server. Write a handler to send something else.
+   */
+  exception(type: AbstractConstructor<unknown>, status: number): this;
 }
 
 /**
@@ -622,8 +626,8 @@ export interface ResponseInfo {
  * Runs once each request is answered, such as to log or measure it: with
  * the call (its scope still open) and how it ended.
  */
-export type ResponseHook<Req = unknown, Res = unknown> = (
-  call: Call<Req, Res>,
+export type ResponseHook<E extends HttpEngine = HttpEngine> = (
+  call: Call<E>,
   info: ResponseInfo,
 ) => unknown;
 
@@ -632,10 +636,10 @@ export type ResponseHook<Req = unknown, Res = unknown> = (
  * response, as handlers do: what it returns is sent. It can throw an
  * `HttpError` to answer with that instead.
  */
-export type ExceptionHandler<E = unknown, Req = unknown, Res = unknown> = (
-  error: E,
-  call: Call<Req, Res>,
-) => unknown;
+export type ExceptionHandler<
+  Err = unknown,
+  E extends HttpEngine = HttpEngine,
+> = (error: Err, call: Call<E>) => unknown;
 
 /**
  * What a module sees of the application: everything used to set it up,
@@ -662,25 +666,17 @@ export interface ApplicationSetup<
   /** Where the app reports; services get it from the container as `Log`. */
   readonly log: Logger;
   /**
-   * Register configuration under `key`, read from the app's config source
-   * (`ApplicationOptions.config`, by default `process.env`) and checked
-   * against `schema` as the app starts, before the container is validated.
+   * Register the configuration `key` stands for, read from the app's
+   * config source (`ApplicationOptions.config`, by default `process.env`)
+   * and checked against the key's schema (only its `section` of the source,
+   * when it has one) as the app starts, before the container is validated.
    * Services take it as a dependency like any value. If any configuration
    * is invalid, `start` fails with one `ConfigError` listing every problem.
    * The value is frozen: its plain objects and arrays can't be changed.
-   *
-   * Pass a `ConfigKey`, which carries its schema and section, or a key with
-   * a schema; with `options.section`, the schema checks only that top-level
-   * key of the source, such as `'mail'`. Registering a key again with the
-   * same schema and section does nothing, so modules that share a setting
-   * can each register it; another schema or section throws.
+   * Registering the same key again does nothing, so modules that share a
+   * setting can each register it.
    */
-  config<T>(key: ConfigKey<T>): this;
-  config<T>(
-    key: Key<T>,
-    schema: ConfigSchema<T>,
-    options?: ConfigOptions,
-  ): this;
+  config(key: ConfigKey<unknown>): this;
   /**
    * Name a key that an interceptor gives each request's scope with
    * `call.scope.value`, such as the signed-in user, as the module that adds
@@ -691,7 +687,7 @@ export interface ApplicationSetup<
    * request and response keys are always counted. Declaring a key twice is
    * harmless.
    */
-  declareScopeValue(key: Key): this;
+  scopeValue(key: Key): this;
   /**
    * Run `hook` as the app starts: once the configuration is read, the
    * container validated and the routes handed to the engine, before the
@@ -732,29 +728,7 @@ export interface ApplicationSetup<
    * request's scope is disposed, in the order added; an error it throws
    * goes to the engine.
    */
-  onResponse(hook: ResponseHook<RequestOf<E>, ResponseOf<E>>): this;
-  /**
-   * Answer errors of class `type` (and its subclasses) with `handler`. The
-   * most specific class registered wins. An `HttpError` goes only to a
-   * handler for `HttpError` or a subclass, never to one for a base class
-   * such as `Error`. Registering `HttpError` replaces the Problem Details
-   * response, the 404 included; the errors its handler returns nothing for
-   * keep their Problem Details, and a plain value it returns is sent with
-   * the error's status.
-   */
-  exception<Err>(
-    type: AbstractConstructor<Err>,
-    handler: ExceptionHandler<Err, RequestOf<E>, ResponseOf<E>>,
-  ): this;
-  /**
-   * Answer errors of class `type` (and its subclasses) with `status`, an
-   * error status such as `404`: as if the handler threw
-   * `new HttpError(status, error.message)`. For a client error (`4xx`) the
-   * message becomes the Problem Details' `detail`, so it reaches the
-   * client; a server error (`5xx`) sends no `detail`, since its message is
-   * about the server. Write a handler to send something else.
-   */
-  exception(type: AbstractConstructor<unknown>, status: number): this;
+  onResponse(hook: ResponseHook<E>): this;
 }
 
 /**
@@ -807,7 +781,7 @@ export interface ApplicationChecks {
   /**
    * Also check the scoped services as the app starts: build each once, in
    * a throwaway scope disposed right after, with a stand-in for the
-   * engine's request and response and for each `declareScopeValue` key.
+   * engine's request and response and for each `scopeValue` key.
    * A service that uses a stand-in while it is built (reads the request,
    * say) is skipped, since only a real request can build it. Off by
    * default, since building a scoped service may have side effects, such

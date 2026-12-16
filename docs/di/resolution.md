@@ -251,8 +251,7 @@ The rules for scope values:
   `RegistrationError`.
 - Register scope values before resolving anything that needs them. A scoped instance is built once, with whatever it
   saw then.
-- A scope value follows the container's [conflict policy](testing.md#conflict-policy): by default, a second value for
-  the same key in the same scope throws.
+- A second value for the same key in the same scope throws `RegistrationError`.
 
 ### A scope per request
 

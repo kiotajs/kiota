@@ -1,4 +1,4 @@
-import type { NextFunction, Request, RequestHandler, Response } from 'express';
+import type { NextFunction, RequestHandler } from 'express';
 import {
   HttpError,
   responded,
@@ -6,6 +6,7 @@ import {
   type InterceptorFunction,
   type RequestHandler as KiotaHandler,
 } from '@kiotajs/core';
+import type { ExpressEngine } from './engine.js';
 
 /**
  * Express middleware as an interceptor, to put it on a group or a route
@@ -31,7 +32,7 @@ import {
  */
 export function middleware(
   ...handlers: readonly RequestHandler[]
-): InterceptorFunction<Request, Response> {
+): InterceptorFunction<ExpressEngine> {
   if (handlers.length === 0) {
     throw new TypeError('middleware() needs at least one middleware.');
   }
@@ -46,8 +47,8 @@ export function middleware(
 function run(
   handlers: readonly RequestHandler[],
   index: number,
-  call: Call<Request, Response>,
-  next: KiotaHandler<Request, Response>,
+  call: Call<ExpressEngine>,
+  next: KiotaHandler<ExpressEngine>,
 ): Promise<unknown> {
   const handler = handlers[index];
   if (handler === undefined) return Promise.resolve(next.handle(call));

@@ -1,8 +1,4 @@
-import {
-  addressUrl,
-  type EngineAddress,
-  type ListenOptions,
-} from '@kiotajs/core';
+import type { EngineAddress, ListenOptions } from '@kiotajs/core';
 
 /** What `testClient` needs of an application. */
 export interface Startable {
@@ -92,8 +88,7 @@ export async function testClient(
   options: TestClientOptions = {},
 ): Promise<TestClient> {
   const host = options.host ?? '127.0.0.1';
-  const { port } = await app.start({ host, port: 0 });
-  const url = addressUrl({ host, port });
+  const { url } = await app.start({ host, port: 0 });
   const close = (): Promise<void> => app.stop();
   return client(url, new Headers(), close);
 }

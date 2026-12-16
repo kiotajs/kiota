@@ -21,7 +21,6 @@ import {
 import type { FactoryProvider, Provider } from './registration.js';
 import { Registry } from './registry.js';
 import { describeKey, type Key } from './token.js';
-import type { ConflictPolicy } from './types.js';
 
 /**
  * Resolves services: the algorithm a container, its scopes and the
@@ -37,8 +36,8 @@ export class Resolution {
   /** The provider whose own factory raised each `ServiceNotCreatedError`. */
   readonly failedProviders = new WeakMap<object, FactoryProvider>();
 
-  constructor(policy: ConflictPolicy) {
-    this.registry = new Registry(policy, this.ownership, this.root);
+  constructor() {
+    this.registry = new Registry(this.ownership, this.root);
   }
 
   /** A new scope's store. */
@@ -55,6 +54,7 @@ export class Resolution {
 
   resolve(key: Key, scope: InstanceStore | undefined, path: Path): unknown {
     this.#assertOpen(scope);
+    this.registry.markResolved();
     if (isOnPath(path, key)) throw this.#cycle(path, key);
 
     const registration = this.registry.lookup(key, scope);
