@@ -52,12 +52,14 @@ gracefully.
 
 `new Application(engine, options?)` takes these options:
 
-| Option        | Type            | Default           | Description                                                                         |
-| ------------- | --------------- | ----------------- | ----------------------------------------------------------------------------------- |
-| `container`   | `Container`     | a new container   | The container to use. The application disposes it on stop.                          |
-| `stopTimeout` | `number`        | none (wait)       | Milliseconds `stop` waits for requests in flight before closing their connections.  |
-| `config`      | `ConfigSources` | `process.env`     | Where `app.config` reads configuration from: one source, or a list merged in order. |
-| `log`         | `Logger`        | `consoleLogger()` | Where the app and engine report; `app.log`, and `Log` in the container.             |
+| Option             | Type                                    | Default           | Description                                                                                                                                       |
+| ------------------ | --------------------------------------- | ----------------- | ------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `container`        | `Container`                             | a new container   | The container to use. The application disposes it on stop.                                                                                        |
+| `stopTimeout`      | `number`                                | none (wait)       | Milliseconds `stop` waits for requests in flight before closing their connections.                                                                |
+| `config`           | `ConfigSources`                         | `process.env`     | Where `app.config` reads configuration from: one source, or a list merged in order.                                                               |
+| `log`              | `Logger`                                | `consoleLogger()` | Where the app and engine report; `app.log`, and `Log` in the container.                                                                           |
+| `checks.scoped`    | `boolean`                               | `false`           | Also build each scoped service once on start (see [Check scoped services at start](lifecycle.md#check-scoped-services-at-start)).                 |
+| `checks.responses` | `'off' \| 'strip' \| 'warn' \| 'throw'` | `'off'`           | Trim or check each response against its schema (see [Check responses against their schemas](responses.md#check-responses-against-their-schemas)). |
 
 Settings of your own, such as a database URL, come from [Configuration](configuration.md).
 
@@ -68,8 +70,9 @@ Settings of your own, such as a database URL, come from [Configuration](configur
 | `ExpressEngine` | `@kiotajs/express` | Express 5, over real HTTP. See [Express engine](express.md).                               |
 | `TestEngine`    | `@kiotajs/testing` | Nothing: requests are calls in memory. See [Testing](testing.md#testing-without-a-server). |
 
-Code written against `Call`, `Module` and the other core types, with their default `unknown` request and response,
-runs on any engine. Code that needs the engine's own request or response uses its types, such as `ExpressModule`.
+Code written against `Call`, `Module` and the other core types with no engine named runs on any engine. Code that
+needs the engine's own request or response names the engine, such as `Call<ExpressEngine>` or `ExpressModule`, and
+`call.request` and `call.response` are then typed as Express's.
 
 ## What's next
 

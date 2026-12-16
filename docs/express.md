@@ -10,9 +10,9 @@ npm install --save-dev @types/express # for TypeScript
 `new ExpressEngine(options?)`, from `@kiotajs/express`, serves the application with Express 5 (install `express` 5 next
 to it: it is a peer dependency). By default it creates an Express app that parses JSON bodies and doesn't send
 `X-Powered-By`. Pass your own `app` to set it up as you like (it is used as it is, so it sends `X-Powered-By` unless you
-`app.disable('x-powered-by')`); the application's routes are added to it on `start`, after whatever you added. `engine.app` is
-the Express app either way, for anything the application doesn't cover, such as settings, middleware for every request,
-or an error handler.
+`app.disable('x-powered-by')`); the application's routes are added to it on `start`, after whatever you added.
+`engine.app` is the Express app either way, for anything the application doesn't cover, such as settings, middleware for
+every request, or an error handler.
 
 ## Options
 
@@ -21,8 +21,9 @@ or an error handler.
 | `app`  | `Express` | `express().use(express.json({ verify: keepRawBody }))`, without `X-Powered-By` | The Express app to serve the application on. |
 
 `ExpressRequest` and `ExpressResponse` are the tokens for the current request and response, `ExpressModule` is
-`Module<ExpressEngine>`, a module whose `app.engine` is the `ExpressEngine` (so
-`app.engine.app.use(...)` adds middleware), and `ExpressRoutes<Prefix>` is `Routes<Prefix, ExpressEngine>`, for a function that adds a group's routes (see [Split routes across files](routing.md#split-routes-across-files)).
+`Module<ExpressEngine>`, a module whose `app.engine` is the `ExpressEngine` (so `app.engine.app.use(...)` adds
+middleware), and `ExpressRoutes<Prefix>` is `Routes<Prefix, ExpressEngine>`, for a function that adds a group's routes
+(see [Split routes across files](routing.md#split-routes-across-files)).
 
 ## Responses
 
@@ -40,10 +41,11 @@ joined by `, ` as `Headers` does.
 
 ## Raw request bodies
 
-`call.rawBody()` gives the body's bytes, typed `Uint8Array` and a `Buffer` at run time. The default app keeps them for the JSON bodies it parses, and a
-request with no body gives an empty `Buffer`. With an app you pass, add `keepRawBody` as the `verify` option of its body
-parsers (`express.json`, `express.urlencoded`, `express.text`), or use `express.raw()` on the paths that need the bytes,
-whose `Buffer` body `rawBody` returns as is. Otherwise `rawBody` rejects, as it does for a body no parser read.
+`call.rawBody()` gives the body's bytes, typed `Uint8Array` and a `Buffer` at run time. The default app keeps them for
+the JSON bodies it parses, and a request with no body gives an empty `Buffer`. With an app you pass, add `keepRawBody`
+as the `verify` option of its body parsers (`express.json`, `express.urlencoded`, `express.text`), or use
+`express.raw()` on the paths that need the bytes, whose `Buffer` body `rawBody` returns as is. Otherwise `rawBody`
+rejects, as it does for a body no parser read.
 
 ```ts
 import express from 'express';
@@ -93,10 +95,11 @@ or a route's `intercept` option, and it applies wherever the routes go, with no 
 interceptor's place with the route's `req` and `res`:
 
 - `next()` goes on to the next interceptor and the handler.
-- `next(error)`, a throw or a rejected promise is an error of the route: the app's [exception handlers](errors.md) answer
-  it, and an `HttpError` is sent as Problem Details, as anywhere else. An Express-style client error, one with a `4xx` `status` or
-  `statusCode` such as `express.json()`'s for a malformed body, becomes an `HttpError` with that status (its message as
-  `detail` only when marked `expose`), so a catch-all `.exception(Error, 500)` doesn't turn it into a `500`.
+- `next(error)`, a throw or a rejected promise is an error of the route: the app's [exception handlers](errors.md)
+  answer it, and an `HttpError` is sent as Problem Details, as anywhere else. An Express-style client error, one with a
+  `4xx` `status` or `statusCode` such as `express.json()`'s for a malformed body, becomes an `HttpError` with that
+  status (its message as `detail` only when marked `expose`), so a catch-all `.exception(Error, 500)` doesn't turn it
+  into a `500`.
 - Answering without calling `next`, such as a rate limiter's `429`, answers the request: the handler doesn't run, and
   `onResponse` sees the status sent.
 
@@ -145,8 +148,9 @@ try {
 }
 ```
 
-A package's middleware works the same way, such as [`express-rate-limit`](https://www.npmjs.com/package/express-rate-limit)
-with `handler: (_req, _res, next) => next(new HttpError(429, ...))`, so its `429` is Problem Details too. Middleware that
+A package's middleware works the same way, such as
+[`express-rate-limit`](https://www.npmjs.com/package/express-rate-limit) with
+`handler: (_req, _res, next) => next(new HttpError(429, ...))`, so its `429` is Problem Details too. Middleware that
 needs [configuration](configuration.md), which is read as the app starts, can be a service:
 `group.intercept(service(AuthLimit))` with a factory that returns `{ intercept: middleware(...) }` built from the
 settings. It is a singleton by default, so its counters last as long as the app.
@@ -162,11 +166,12 @@ error handler of yours answers it, the engine sends Problem Details, as for an `
 mistake: it keeps its status and isn't logged. Any other is a server error: it is answered with its `5xx` status, or
 `500`, and logged. Either way the error's message is the `detail` only when it is marked `expose` (as Express's client
 errors are), so a server error's message and stack never reach the client, and string `headers` it carries (such as
-`Retry-After`) are sent. Add an error handler to `engine.app` to answer errors your own way, after the routes: the engine adds
-them to Express as it starts listening, after the start hooks, so add error handlers in an `onReady` hook or once
-`start` has resolved. One added before then, `onStart` included, comes before the routes and never sees their errors. An error after the response has begun can't be answered any more, so Express cuts the connection
-and the client sees the response is incomplete. An error after the response is complete, such as a scoped service
-failing to dispose, and one no error handler answered go to the app's [log](logging.md), with `log.error`.
+`Retry-After`) are sent. Add an error handler to `engine.app` to answer errors your own way, after the routes: the
+engine adds them to Express as it starts listening, after the start hooks, so add error handlers in an `onReady` hook or
+once `start` has resolved. One added before then, `onStart` included, comes before the routes and never sees their
+errors. An error after the response has begun can't be answered any more, so Express cuts the connection and the client
+sees the response is incomplete. An error after the response is complete, such as a scoped service failing to dispose,
+and one no error handler answered go to the app's [log](logging.md), with `log.error`.
 
 ```ts
 import express, { type ErrorRequestHandler } from 'express';

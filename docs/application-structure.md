@@ -91,11 +91,8 @@ export class RequireUser implements Interceptor {
 export const users: Module = (app) => {
   app.container
     .class(UserRepository)
-    .factory(
-      CreateUserHandler,
-      (r) => new CreateUserHandler(r.get(UserRepository)),
-    )
-    .factory(GetUserHandler, (r) => new GetUserHandler(r.get(UserRepository)))
+    .class(CreateUserHandler, [UserRepository])
+    .class(GetUserHandler, [UserRepository])
     .class(RequireUser);
   app.exception(UserNotFoundError, 404).group('/users', (group) => {
     group

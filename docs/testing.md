@@ -23,12 +23,12 @@ npm install --save-dev @kiotajs/testing
   (see [Checking the log](#checking-the-log)).
 
 The client has `request(path, init?)`, which takes `fetch` options plus `json` (sent as a JSON body), and a shortcut per
-method: `get`, `post`, `put`, `patch` and `delete`. Each returns the `fetch` `Response`, whose `json<T>()` takes the type
-you expect the body to have (it is parsed, not checked; `unknown` without one). `client.with({ headers })` returns a client for
-the same app that sends `headers` with every request, as an object, a `Headers` or a list of pairs, such as an admin's
-token beside an anonymous client. Calling `with` again adds more, replacing the earlier ones by name, and a request's
-own headers replace them all. The clients share the app, so close one of them, once.
-Most examples in these docs use the client.
+method: `get`, `post`, `put`, `patch` and `delete`. Each returns the `fetch` `Response`, whose `json<T>()` takes the
+type you expect the body to have (it is parsed, not checked; `unknown` without one). `client.with({ headers })` returns
+a client for the same app that sends `headers` with every request, as an object, a `Headers` or a list of pairs, such as
+an admin's token beside an anonymous client. Calling `with` again adds more, replacing the earlier ones by name, and a
+request's own headers replace them all. The clients share the app, so close one of them, once. Most examples in these
+docs use the client.
 
 ```ts
 import { Application, HttpError } from '@kiotajs/core';
@@ -69,10 +69,10 @@ these docs use `finally`, and their examples run on Node.js 22 as they are.
 
 `new TestEngine()` takes the place of `ExpressEngine`: start the app on it, then send requests with `engine.call(method,
 path, options?)` or its shortcuts `get`, `post`, `put`, `patch` and `delete`. `options.body` is the body as a parsed
-value and `options.headers` the headers; abort `options.signal` to act as a client that goes away (`call.signal` follows it). Each resolves to the response the app made, `{ sent, status, headers, body }`,
-with the body as the handler returned it, not encoded, so a test compares values. It needs no web framework, so it fits
-a [`Module`](modules.md) written for any engine, and an error the app doesn't answer rejects the call, so the
-test sees it rather than a `500`.
+value and `options.headers` the headers; abort `options.signal` to act as a client that goes away (`call.signal` follows
+it). Each resolves to the response the app made, `{ sent, status, headers, body }`, with the body as the handler
+returned it, not encoded, so a test compares values. It needs no web framework, so it fits a [`Module`](modules.md)
+written for any engine, and an error the app doesn't answer rejects the call, so the test sees it rather than a `500`.
 
 ```ts
 import { z } from 'zod';

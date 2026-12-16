@@ -8,11 +8,11 @@ response. This page covers both, setting the status and headers, and hooks that 
 ## Return a value
 
 A handler receives the `Call`: what it needs to read the request on any engine (`method`, `path`, `params`, `query`,
-`headers`, `input`, and `param` and `readBody`, see [Reading the request](requests.md#reading-the-request)), the request's
-`scope`, and the engine's own `request` and `response` for the rest. **What it returns is the response**, and the engine
-sends it, keeping any status or headers the handler set on `call.response`. To set the status and headers on any engine,
-return `reply(status, body?, headers?)`: `reply(201, user)`, `reply(204)`. A handler that throws an `HttpError` answers
-with that error (see [Handling errors](errors.md)).
+`headers`, `input`, and `param` and `readBody`, see [Reading the request](requests.md#reading-the-request)), the
+request's `scope`, and the engine's own `request` and `response` for the rest. **What it returns is the response**, and
+the engine sends it, keeping any status or headers the handler set on `call.response`. To set the status and headers on
+any engine, return `reply(status, body?, headers?)`: `reply(201, user)`, `reply(204)`. A handler that throws an
+`HttpError` answers with that error (see [Handling errors](errors.md)).
 
 ## Headers on every response
 
@@ -46,13 +46,12 @@ try {
 ```
 
 Setting a name again replaces its value; names ignore case. A header the response sets itself wins: a `reply`'s
-`headers`, an `HttpError`'s `headers`, Problem Details' `content-type`, or one the handler set on `call.response` (on
-an engine with `hasHeader`, such as Express and `TestEngine`). A name or value the engine couldn't send, such as one
-with a line break or a character beyond Latin-1, throws where it is set, and so do `content-length` and
-`transfer-encoding`, which the engine sets for each body. A `content-type` set this way goes on every response that
-doesn't set its own, JSON ones included, so set it only where that is what you want. The headers aren't sent by a handler that responds itself
-through `call.response`, nor with an error the app leaves to the engine (its `500`); set them on `call.response`
-there.
+`headers`, an `HttpError`'s `headers`, Problem Details' `content-type`, or one the handler set on `call.response` (on an
+engine with `hasHeader`, such as Express and `TestEngine`). A name or value the engine couldn't send, such as one with a
+line break or a character beyond Latin-1, throws where it is set, and so do `content-length` and `transfer-encoding`,
+which the engine sets for each body. A `content-type` set this way goes on every response that doesn't set its own, JSON
+ones included, so set it only where that is what you want. The headers aren't sent by a handler that responds itself
+through `call.response`, nor with an error the app leaves to the engine (its `500`); set them on `call.response` there.
 
 ## Respond yourself
 
@@ -153,10 +152,10 @@ console.log(app.routes().length); // 2
 With a status that may be one of several, as in `reply(found ? 200 : 404, found ? order : problem)`, the types don't
 say which body goes with which status, so each body need only fit one of them.
 
-Left unchecked, since the types can't tell: a handler typed to return `unknown` (write `(): unknown => ...` to opt
-out) or only `object`, properties typed `any` or `unknown`, a `service(...)` handler, a status that is only a `number` (`reply(status, body)` with a variable), statuses the
-route doesn't document with a schema, its groups' `responses`, binary bodies, streams, `undefined`, `responded` and
-`HttpError`s. The run-time check covers them.
+Left unchecked, since the types can't tell: a handler typed to return `unknown` (write `(): unknown => ...` to opt out)
+or only `object`, properties typed `any` or `unknown`, a `service(...)` handler, a status that is only a `number`
+(`reply(status, body)` with a variable), statuses the route doesn't document with a schema, its groups' `responses`,
+binary bodies, streams, `undefined`, `responded` and `HttpError`s. The run-time check covers them.
 
 The check lets a body carry fields its schema doesn't list, as TypeScript lets an object have more properties than its
 type names. With the run-time check on, they are dropped before the body is sent (below); to make them fail a test
@@ -165,7 +164,7 @@ instead, make the response schemas strict (`z.strictObject`).
 ### At run time
 
 Turn on `checks.responses` and the app checks each response against the schema documented for the status it is sent
-with. A body that passes is sent as the schema returns it, as Fastify does with its response schemas: a `z.object`
+with. A body that passes is sent as the schema returns it: a `z.object`
 drops the fields it doesn't list, so an internal field (a password hash, a cost price) can't leak into a response
 whose schema leaves it out. A `z.looseObject` keeps them. Interceptors around the handler see the body the schema
 returned, too.
@@ -177,8 +176,8 @@ returned, too.
   goes only to an [exception handler](errors.md#exception-handlers) for `ResponseValidationError` itself, never to a
   catch-all such as `exception(Error, 500)`. A body the check can't handle (one `JSON.stringify` throws on, such as a
   `BigInt`) fails the request too. Use it in tests, since the `500` tells the client about your schemas.
-- `'warn'` logs the mismatch to [`app.log`](logging.md) and sends the body as it is. It never fails a request: a body
-  the check can't handle is logged too. Each checked response costs a walk to its JSON form and a schema parse.
+- `'warn'` logs the mismatch to [`app.log`](logging.md) and sends the failing body as it is. It never fails a request: a
+  body the check can't handle is logged too. Each checked response costs a walk to its JSON form and a schema parse.
 - `'strip'` only drops the fields the schema doesn't list, without checking anything else: a wrong type goes out as it
   is. It trims by the schema's JSON Schema (as [`@kiotajs/openapi`](openapi.md) documents it), built once per schema,
   so it costs one walk over the body. A schema without JSON Schema (Standard JSON Schema, which Zod 4 has) is checked as
@@ -188,12 +187,12 @@ returned, too.
 
 What `'strip'` keeps follows the JSON Schema: an object keeps the fields its `properties` list, and the others only when
 `additionalProperties` allows them (as for `z.looseObject` and `z.record`); arrays, tuples, `$ref`s and intersections
-are followed, and an object under a union keeps the fields any branch lists. A value the schema says nothing about,
-such as a `Date` under a string schema, goes out as it is. A field its schema doesn't list is dropped even when the JSON Schema leaves
-`additionalProperties` out, which in plain JSON Schema allows it: that matches Zod's `z.object`, and dropping is the
-safe side for a leak guard. With a library whose objects keep unknown keys by default, `'warn'` and `'strip'` can then
-differ; say so in the schema (an open object) to keep them. The projectors are built as the app starts, so a schema
-that can't become a JSON Schema, such as one with `z.date()`, is reported in the log then.
+are followed, and an object under a union keeps the fields any branch lists. A value the schema says nothing about, such
+as a `Date` under a string schema, goes out as it is. A field its schema doesn't list is dropped even when the JSON
+Schema leaves `additionalProperties` out, which in plain JSON Schema allows it: that matches Zod's `z.object`, and
+dropping is the safe side for a leak guard. With a library whose objects keep unknown keys by default, `'warn'` and
+`'strip'` can then differ; say so in the schema (an open object) to keep them. The projectors are built as the app
+starts, so a schema that can't become a JSON Schema, such as one with `z.date()`, is reported in the log then.
 
 ```ts
 import { z } from 'zod';
@@ -231,8 +230,9 @@ try {
 What is checked:
 
 - **The body as the client gets it.** A value goes through `JSON.stringify` first, so a `Date` is checked as its ISO
-  string, which `z.iso.datetime()` accepts, and `toJSON` methods apply. The body is sent as returned: the check never
-  changes it. Engine settings that change the JSON, such as Express's `json replacer`, aren't applied to what is
+  string, which `z.iso.datetime()` accepts, and `toJSON` methods apply. A body that passes is sent as the schema
+  returned it, so fields it doesn't list are dropped; one that fails under `'warn'` is sent as the handler returned it.
+  Engine settings that change the JSON, such as Express's `json replacer`, aren't applied to what is
   checked.
 - **What handlers and exception handlers return**, whether a plain value (with the status set on the response, `200`
   by default) or a `reply(status, body)`. A handler's value is checked as it returns, before the interceptors around it

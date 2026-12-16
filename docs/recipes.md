@@ -113,14 +113,11 @@ class CheckoutHandler implements RequestHandler {
 const checkout: ExpressModule = (app) => {
   app.container
     .value(Database, new MemoryDb())
-    .factory(CartService, (r) => new CartService(r.get(Database)), {
-      lifetime: 'scoped',
-    })
-    .factory(OrderService, (r) => new OrderService(r.get(Database)), {
-      lifetime: 'scoped',
-    })
+    .class(CartService, [Database], { lifetime: 'scoped' })
+    .class(OrderService, [Database], { lifetime: 'scoped' })
+    // The container itself isn't a service, so this one takes a factory.
     .factory(UnitOfWork, (r) => new UnitOfWork(app.container, r.get(Database)))
-    .factory(CheckoutHandler, (r) => new CheckoutHandler(r.get(UnitOfWork)));
+    .class(CheckoutHandler, [UnitOfWork]);
   app.post('/carts/:cart/checkout', service(CheckoutHandler));
 };
 
@@ -150,8 +147,9 @@ Things to know:
 - A singleton that depends on `Database` keeps the container's database even inside a unit of work. If a service must
   join the transaction, make it `scoped`; if it must not (an audit log that should survive a rollback), a singleton is
   the way to say so.
-- `start` builds singletons but not scoped services (see [validation](di/validation.md#validation-at-startup)), so by
-  default a broken `CartService` factory shows up on the first checkout. Turn on
+- `start` builds singletons but not scoped services (see [validation](di/validation.md#validation-at-startup)). It
+  checks that the keys `CartService` names are registered, but a `CartService` constructor that throws shows up on the
+  first checkout. Turn on
   [`checks.scoped`](lifecycle.md#check-scoped-services-at-start) to have `start` build each scoped service once, or
   test the route.
 - The other way is to keep the services singletons and pass the transaction to each method (`create(tx, cart)`). It
@@ -189,10 +187,10 @@ same Express response.
 ### Origins from configuration
 
 The allowed origins usually differ per environment, so they belong in [configuration](configuration.md). The
-configuration is only read as the app starts, so add the middleware in an `onStart` hook: it runs once the
-configuration is read, and `ExpressEngine` adds the routes to Express only as it starts listening, after the start hooks, so the
-middleware still runs before them. An `ExpressModule` can do it, keeping the setting and its middleware together: its `app.engine` is the
-`ExpressEngine`, so it reaches the Express app as `app.engine.app`.
+configuration is only read as the app starts, so add the middleware in an `onStart` hook: it runs once the configuration
+is read, and `ExpressEngine` adds the routes to Express only as it starts listening, after the start hooks, so the
+middleware still runs before them. An `ExpressModule` can do it, keeping the setting and its middleware together: its
+`app.engine` is the `ExpressEngine`, so it reaches the Express app as `app.engine.app`.
 
 ```ts
 import cors from 'cors';

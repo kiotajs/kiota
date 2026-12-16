@@ -130,8 +130,8 @@ try {
 A function that adds a group's routes can live in a file of its own. Type its argument with the group's prefix, and its
 handlers see the prefix's parameters: `Routes<Prefix>` from `@kiotajs/core` for a helper that works on any engine, or
 `ExpressRoutes<Prefix>` from `@kiotajs/express` (short for `Routes<Prefix, ExpressEngine>`), which also types
-`call.request` and `call.response` as Express's. A helper typed for one prefix doesn't compile under another, so it can't
-be mounted where its parameters don't exist:
+`call.request` and `call.response` as Express's. A helper typed for one prefix doesn't compile under another, so it
+can't be mounted where its parameters don't exist:
 
 - With the full prefix, such as `ExpressRoutes<'/admin/shops/:shopId'>`, for a helper mounted in one place. Inside
   nested groups the full prefix includes the outer ones.

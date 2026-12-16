@@ -84,9 +84,7 @@ class CreateUser implements RequestHandler {
 }
 
 const users: Module = (app) => {
-  app.container
-    .class(Users)
-    .factory(CreateUser, (r) => new CreateUser(r.get(Users)));
+  app.container.class(Users).class(CreateUser, [Users]);
   app.post('/users', service(CreateUser)).exception(DuplicateNameError, 409);
 };
 
