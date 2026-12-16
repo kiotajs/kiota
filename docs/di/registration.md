@@ -213,8 +213,7 @@ try {
 ```
 
 A string or symbol key fits any parameter, since it carries no type. Because the keys are named up front,
-[`validate`](validation.md) checks them even for services it doesn't build, such as transient ones. For an optional
-service, a multi list or any setup, use `factory`.
+[`validate`](validation.md) checks them even for services it doesn't build, such as transient ones. For an async service (its key typed as a promise), an optional one, a multi list or any setup, use `factory`.
 
 ### `alias(key, target)`
 

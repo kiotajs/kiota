@@ -87,28 +87,34 @@ describe('class with dependencies', () => {
     expectTypeOf(check).toBeFunction();
   });
 
-  it('refuses keys that are not keys, too few keys, and a class that needs arguments without them', () => {
-    const container = new Container();
+  it('refuses keys that are not keys', () => {
     expect(() =>
-      container.class(Mailer, [42] as unknown as [typeof Options]),
+      new Container().class(Mailer, [42] as unknown as [typeof Options]),
     ).toThrow(
       new RegistrationError(
         'The dependencies of Mailer must be an array of keys (classes, tokens, strings or symbols).',
       ),
     );
-    expect(() =>
-      container.class(Signup, [Mailer] as unknown as [
-        typeof Mailer,
-        typeof Greeting,
-      ]),
-    ).toThrow(
-      'Signup takes 2 constructor arguments, but 1 key was given for Signup.',
-    );
-    expect(() =>
-      container.class(Mailer as unknown as new () => Mailer),
-    ).toThrow(
-      'Mailer takes constructor arguments: name the services to pass, in order, such as class(Mailer, [Dependency]), or register it with factory.',
-    );
+  });
+
+  it('takes a class whose constructor parameters are optional, with or without their keys', () => {
+    class Clock {
+      constructor(readonly zone?: string) {}
+    }
+    class Stamp {
+      constructor(
+        readonly clock: Clock,
+        readonly label?: string,
+      ) {}
+    }
+    const container = new Container()
+      .value(Greeting, 'utc')
+      .class(Clock)
+      .class(Stamp, [Clock])
+      .class('labelled', Stamp, [Clock, Greeting]);
+    expect(container.get(Clock).zone).toBeUndefined();
+    expect(container.get(Stamp).label).toBeUndefined();
+    expect(container.get<Stamp>('labelled').label).toBe('utc');
   });
 
   it('reports a missing dependency when building, with the path', () => {
@@ -132,6 +138,17 @@ describe('class with dependencies', () => {
     );
     expect((failures[1] as Error).message).toMatch(
       /^No service is registered for Token\(Greeting\) \(while resolving Signup\)\./,
+    );
+  });
+
+  it('lets validate report a multi key taken as one dependency', async () => {
+    const container = new Container()
+      .value(Options, { host: 'a' }, { multi: true })
+      .class(Mailer, [Options], { lifetime: 'transient' });
+    const failures = await failuresOf(container);
+    expect(failures).toHaveLength(1);
+    expect((failures[0] as Error).message).toMatch(
+      /^Token\(MailerOptions\) has multi registrations, so Mailer can't take it as one dependency/,
     );
   });
 

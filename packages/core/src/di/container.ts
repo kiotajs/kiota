@@ -111,22 +111,14 @@ export class Container extends BaseResolver {
       );
     }
     const Class = ctor as new (...args: unknown[]) => unknown;
+    // No check against `Class.length`: it counts an optional parameter
+    // (`x?: T`) too, which TypeScript lets a class leave out.
     if (deps === undefined) {
-      if (Class.length > 0) {
-        throw new RegistrationError(
-          `${describeKey(Class)} takes constructor arguments: name the services to pass, in order, such as class(${Class.name || 'Service'}, [Dependency]), or register it with factory.`,
-        );
-      }
       return this.#factory(key, () => new Class(), options, undefined);
     }
     if (!Array.isArray(deps) || !deps.every(isKey)) {
       throw new RegistrationError(
         `The dependencies of ${describeKey(key)} must be an array of keys (classes, tokens, strings or symbols).`,
-      );
-    }
-    if (deps.length < Class.length) {
-      throw new RegistrationError(
-        `${describeKey(Class)} takes ${String(Class.length)} constructor arguments, but ${String(deps.length)} ${deps.length === 1 ? 'key was' : 'keys were'} given for ${describeKey(key)}.`,
       );
     }
     const keys: readonly Key[] = Object.freeze([...deps]);

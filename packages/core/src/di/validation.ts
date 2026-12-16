@@ -2,6 +2,7 @@ import type { Resolution } from './resolution.js';
 import {
   CircularDependencyError,
   NotRegisteredError,
+  RegistrationError,
   ServiceNotCreatedError,
 } from './errors.js';
 import { isPromiseLike } from './guards.js';
@@ -141,7 +142,18 @@ function checkDeps(
   const { registry } = resolution;
   for (const dep of provider.deps ?? []) {
     if (scopeValues.has(dep)) continue;
-    if (registry.lookup(dep, undefined) === undefined) {
+    const found = registry.lookup(dep, undefined);
+    if (found?.kind === 'multi') {
+      report(
+        key,
+        new RegistrationError(
+          `${describeKey(dep)} has multi registrations, so ${describeKey(key)} can't take it as one dependency: register it with factory and getAll.`,
+          { sites: registry.sitesOf([key], undefined) },
+        ),
+      );
+      continue;
+    }
+    if (found === undefined) {
       report(
         key,
         new NotRegisteredError(dep, [key], registry.sitesOf([key], undefined)),
