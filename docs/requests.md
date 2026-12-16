@@ -90,7 +90,8 @@ try {
 ```
 
 The checks run in order: path parameters, then the query, then the body, and the first that fails answers. `input` has a
-member for each schema the route declares, and nothing else; interceptors, which run before the checks, see it empty.
+member for each schema the route declares, and nothing else; interceptors, which run before the checks, see it empty, and so do exception handlers and response hooks,
+which get the call the request started with.
 `params` stays the strings, whatever the `params` schema returns.
 
 Declared schemas are also what tools such as an OpenAPI generator read, through [`app.routes()`](routing.md#describe-routes),

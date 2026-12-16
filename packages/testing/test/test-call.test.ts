@@ -2,6 +2,7 @@ import type { Request, Response } from 'express';
 import { describe, expect, expectTypeOf, it } from 'vitest';
 import { z } from 'zod';
 import {
+  Application,
   Container,
   DisposedError,
   HttpError,
@@ -11,7 +12,7 @@ import {
   type Params,
   type RequestHandler,
 } from '@kiotajs/core';
-import { testCall } from '../src/index.js';
+import { TestEngine, testCall } from '../src/index.js';
 
 /** An engine on Express's request and response, as `ExpressEngine` is. */
 type Express = HttpEngine<Request, Response>;
@@ -195,5 +196,39 @@ describe('testCall params', () => {
       message: 'The query string is invalid.',
       extensions: { errors: [{ path: ['page'] }] },
     });
+  });
+
+  it('rejects invalid input with the errors the app answers with', async () => {
+    const Body = z.object({ name: z.string(), tags: z.array(z.string()) });
+    const parse = (): never => {
+      throw new Error('Not a note');
+    };
+    const body = { tags: [1] };
+    const engine = new TestEngine();
+    await using app = new Application(engine)
+      .post('/schema', ({ readBody }) => readBody(Body))
+      .post('/function', ({ readBody }) => readBody(parse))
+      .get('/query', ({ readQuery }) =>
+        readQuery(z.object({ page: z.coerce.number() })),
+      );
+    await app.start();
+    await using call = testCall({ body, query: 'page=x' });
+    const answers = async (
+      read: Promise<unknown>,
+      request: Promise<{ body: unknown }>,
+    ): Promise<void> => {
+      const error = await read.then(
+        () => undefined,
+        (thrown: unknown) => thrown,
+      );
+      expect(error).toBeInstanceOf(HttpError);
+      expect((error as HttpError).toReply().body).toEqual((await request).body);
+    };
+    await answers(call.readBody(Body), engine.post('/schema', { body }));
+    await answers(call.readBody(parse), engine.post('/function', { body }));
+    await answers(
+      call.readQuery(z.object({ page: z.coerce.number() })),
+      engine.get('/query?page=x'),
+    );
   });
 });

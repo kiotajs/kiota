@@ -624,7 +624,8 @@ export interface ResponseInfo {
 
 /**
  * Runs once each request is answered, such as to log or measure it: with
- * the call (its scope still open) and how it ended.
+ * the call (its scope still open) and how it ended. The call is the one
+ * the request started with, so its `input` is empty.
  */
 export type ResponseHook<E extends HttpEngine = HttpEngine> = (
   call: Call<E>,
@@ -634,7 +635,8 @@ export type ResponseHook<E extends HttpEngine = HttpEngine> = (
 /**
  * Turns an error a handler, an interceptor or a service threw into a
  * response, as handlers do: what it returns is sent. It can throw an
- * `HttpError` to answer with that instead.
+ * `HttpError` to answer with that instead. Its call is the one the request
+ * started with, so its `input` is empty.
  */
 export type ExceptionHandler<
   Err = unknown,
