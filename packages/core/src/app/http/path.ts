@@ -106,7 +106,7 @@ export function matchPath(
     if (value === undefined || value === '') return undefined;
     if (segment.kind === 'param') {
       params[segment.name] = decodeURIComponent(value);
-    } else if (!sameText(segment.text, value)) {
+    } else if (comparable(segment) !== fold(value)) {
       return undefined;
     }
   }
@@ -120,7 +120,9 @@ export function samePath(a: RoutePath, b: RoutePath): boolean {
     a.segments.every((segment, index) => {
       const other = b.segments[index];
       if (segment.kind !== 'literal') return other?.kind === segment.kind;
-      return other?.kind === 'literal' && sameText(segment.text, other.text);
+      return (
+        other?.kind === 'literal' && comparable(segment) === comparable(other)
+      );
     })
   );
 }
@@ -138,7 +140,7 @@ export function hides(earlier: RoutePath, later: RoutePath): boolean {
     if (other === undefined || other.kind === 'wildcard') return false;
     if (
       segment.kind === 'literal' &&
-      !(other.kind === 'literal' && sameText(segment.text, other.text))
+      !(other.kind === 'literal' && comparable(segment) === comparable(other))
     ) {
       return false;
     }
@@ -146,8 +148,21 @@ export function hides(earlier: RoutePath, later: RoutePath): boolean {
   return earlier.segments.length === later.segments.length;
 }
 
-function sameText(a: string, b: string): boolean {
-  return encodeText(a).toLowerCase() === encodeText(b).toLowerCase();
+/** Each literal segment's text as compared: every route added is compared with those before it. */
+const comparables = new WeakMap<PathSegment, string>();
+
+function comparable(segment: PathSegment & { kind: 'literal' }): string {
+  let text = comparables.get(segment);
+  if (text === undefined) {
+    text = fold(segment.text);
+    comparables.set(segment, text);
+  }
+  return text;
+}
+
+/** `text` such that two segments that match the same requests are equal. */
+function fold(text: string): string {
+  return encodeText(text).toLowerCase();
 }
 
 /**

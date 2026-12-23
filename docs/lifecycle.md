@@ -119,6 +119,9 @@ A module can run code as the app starts and stops:
   Hooks run in reverse order; one that throws doesn't stop the shutdown, and `stop` rethrows its error. A retried
   `stop` doesn't run them again.
 
+Don't wait for `app.stop()` in a stopping or stop hook: it waits for the hook, so it rejects there. Nor in a request's
+handler, where it waits for that very request to finish: call it without `await`.
+
 ```ts
 import { Application, type Module } from '@kiotajs/core';
 import { ExpressEngine } from '@kiotajs/express';

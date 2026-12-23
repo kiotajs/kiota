@@ -149,6 +149,23 @@ export function engineChecks<Req, Res>(
       ),
     ),
 
+    check('leaves a trailing slash out of a wildcard', () =>
+      withApp(
+        (app) => app.get('/files/*rest', ({ params }) => ({ ...params })),
+        async (request) => {
+          for (const [path, rest] of [
+            ['/files/a/b', 'a/b'],
+            ['/files/a/b/', 'a/b'],
+            ['/files/a%2F', 'a/'],
+          ] as const) {
+            const response = await request({ method: 'GET', path });
+            equal(response.status, 200, `${path} status`);
+            deepEqual(response.body, { rest }, `${path} body`);
+          }
+        },
+      ),
+    ),
+
     check('matches a path a URL has to encode', () =>
       withApp(
         (app) => app.get('/café menu/:id', ({ params }) => ({ id: params.id })),

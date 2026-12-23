@@ -99,8 +99,11 @@ export class Application<E extends HttpEngine = HttpEngine>
   /** Whether `stop` ran the stopping hooks, so a retried `stop` doesn't run them again. */
   #stoppingRan = false;
   #starting: Promise<unknown> | undefined;
-  /** The start or ready hook the current code runs in, to refuse a `stop` that would wait for itself. */
-  readonly #startHook = new AsyncLocalStorage<{ running: boolean }>();
+  /** The lifecycle hook the current code runs in, to refuse a `stop` that would wait for itself. */
+  readonly #hook = new AsyncLocalStorage<{
+    readonly kind: 'start' | 'stop';
+    running: boolean;
+  }>();
   #stopping: Promise<void> | undefined;
 
   constructor(engine: E, options: ApplicationOptions = {}) {
@@ -208,15 +211,19 @@ export class Application<E extends HttpEngine = HttpEngine>
       throw error;
     } finally {
       // Tracking the context slows every promise on some Node.js versions.
-      this.#startHook.disable();
+      this.#hook.disable();
     }
   }
 
-  /** Run a start or ready hook, so that `stop` can tell it is called by one. */
-  async #runStartHook(hook: () => unknown): Promise<void> {
-    const state = { running: true };
+  /**
+   * Run a hook that starting (`start`: start and ready hooks) or stopping
+   * (`stop`: stopping and stop hooks) waits for, so that `stop` can tell it
+   * is called by one.
+   */
+  async #runHook(kind: 'start' | 'stop', hook: () => unknown): Promise<void> {
+    const state = { kind, running: true };
     try {
-      await this.#startHook.run(state, hook);
+      await this.#hook.run(state, hook);
     } finally {
       state.running = false;
     }
@@ -304,7 +311,7 @@ export class Application<E extends HttpEngine = HttpEngine>
     // refuses fails `start` before they have any effect; nothing listens yet.
     this.#hooksStarted = true;
     this.#traceHooks('start', this.#onStart);
-    for (const hook of this.#onStart) await this.#runStartHook(hook);
+    for (const hook of this.#onStart) await this.#runHook('start', hook);
     const address = withUrl(
       await this.#engine.start({ ...options, log: this.log }),
     );
@@ -312,7 +319,7 @@ export class Application<E extends HttpEngine = HttpEngine>
     this.log.info(`Listening on ${address.url}`);
     this.#traceHooks('ready', this.#onReady);
     for (const hook of this.#onReady) {
-      await this.#runStartHook(() => hook(address));
+      await this.#runHook('start', () => hook(address));
     }
     return address;
   }
@@ -344,8 +351,10 @@ export class Application<E extends HttpEngine = HttpEngine>
    * to call more than once (the first call's options apply), and before
    * `start`, which then can't be called. If the engine fails to stop, the
    * container stays open (requests may still use it) and this rejects;
-   * call `stop` again to retry. A start or ready hook can't call it, since
-   * it waits for them: it rejects there. Throw from the hook to stop the app.
+   * call `stop` again to retry. A lifecycle hook can't call it, since it
+   * waits for them: it rejects there. Throw from a start or ready hook to
+   * stop the app; in a stopping or stop hook, it is stopping already. A
+   * request's handler must not wait for it either: it waits for the request.
    *
    * `options.timeout` (or the app's `stopTimeout`) bounds the wait for
    * requests in flight: after that many milliseconds the engine closes
@@ -354,7 +363,18 @@ export class Application<E extends HttpEngine = HttpEngine>
    * `DisposedError`; the client has lost the response either way.
    */
   stop(options: StopOptions = {}): Promise<void> {
-    if (this.#startHook.getStore()?.running === true) {
+    const hook = this.#hook.getStore();
+    if (hook?.running === true && hook.kind === 'stop') {
+      const refused: Promise<void> = Promise.reject(
+        new ApplicationError(
+          'A stopping or stop hook cannot wait for the application to stop: stop waits for the hook to finish. It is stopping already, so leave the call out.',
+        ),
+      );
+      // Only waiting is a mistake: `void app.stop()` does no harm here.
+      refused.catch(() => undefined);
+      return refused;
+    }
+    if (hook?.running === true) {
       return Promise.reject(
         new ApplicationError(
           'A start or ready hook cannot stop the application: stop waits for the hook to finish. Throw from the hook to stop it.',
@@ -381,7 +401,7 @@ export class Application<E extends HttpEngine = HttpEngine>
           this.#traceHooks('stopping', this.#onStopping);
           for (const hook of this.#onStopping.toReversed()) {
             try {
-              await hook();
+              await this.#runHook('stop', hook);
             } catch (error) {
               errors.push(error);
             }
@@ -415,7 +435,7 @@ export class Application<E extends HttpEngine = HttpEngine>
         this.#traceHooks('stop', this.#onStop);
         for (const hook of this.#onStop.toReversed()) {
           try {
-            await hook();
+            await this.#runHook('stop', hook);
           } catch (error) {
             errors.push(error);
           }
@@ -430,7 +450,9 @@ export class Application<E extends HttpEngine = HttpEngine>
       if (errors.length > 1) {
         throw new AggregateError(errors, 'Stopping the application failed.');
       }
-    })();
+    })().finally(() => {
+      this.#hook.disable();
+    });
     return this.#stopping;
   }
 

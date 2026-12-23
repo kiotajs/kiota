@@ -6,6 +6,10 @@ A `Module` is a function that receives the application (as `ApplicationSetup`, w
 registers what one feature needs: services in `app.container`, routes and interceptors. `app.install(module)` runs it at
 once. There is nothing else to it: no decorators, no module metadata.
 
+A module, like a group's function, can't be `async`: nothing waits for it, so a route or an interceptor added after an
+`await` would be missed. `install` and `group` throw for one. Do async work in an [`onStart`
+hook](lifecycle.md#lifecycle-hooks), or before you set the application up.
+
 A plugin is a module with settings, so it is a function that takes the settings and returns a module. A module typed
 `Module` works on any engine; one typed `ExpressModule` (`Module<ExpressEngine>`) can use Express's request and response
 types, and the `ExpressEngine` itself as `app.engine`, such as to add Express middleware to

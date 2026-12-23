@@ -1,3 +1,4 @@
+import { isPromiseLike } from '../../di/guards.js';
 import type { AbstractConstructor, Container, Key } from '../../di/index.js';
 import type { ConfigKey } from '../config.js';
 import type {
@@ -73,7 +74,11 @@ export class RouteBuilder<
     }
     const app = this.#host.app();
     const inApp = this.#level.interceptors.length === 1;
-    module(inApp ? app : new GroupSetup(this.#level, this.#host, app));
+    const setup = inApp ? app : new GroupSetup(this.#level, this.#host, app);
+    refuseAsync(
+      (module as (app: ApplicationSetup<E>) => unknown)(setup),
+      'A module',
+    );
     return this;
   }
 
@@ -241,11 +246,28 @@ export class RouteBuilder<
       },
       outer,
     );
-    (define as (group: Routes<string, E>) => void)(
-      new RouteBuilder<string, E>(level, this.#host),
+    const group = new RouteBuilder<string, E>(level, this.#host);
+    refuseAsync(
+      (define as (group: Routes<string, E>) => unknown)(group),
+      "A group's function",
     );
     return this;
   }
+}
+
+/**
+ * Throw if a module or a group's function returned a promise. TypeScript
+ * takes an async one, but nothing waits for it: what it adds after an
+ * `await` would come too late, such as the interceptor that guards a route
+ * added before it.
+ */
+function refuseAsync(returned: unknown, what: string): void {
+  if (!isPromiseLike(returned)) return;
+  // The error thrown here stands for whatever it does from now on.
+  returned.then(undefined, () => undefined);
+  throw new ApplicationError(
+    `${what} can't be async: the application doesn't wait for it, so what it adds after an await would be missed. Do async work in app.onStart, or before the application is set up.`,
+  );
 }
 
 /**

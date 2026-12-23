@@ -3,6 +3,8 @@ import {
   Application,
   ApplicationError,
   ConfigKey,
+  DisposedError,
+  Log,
   type Logger,
 } from '../../src/index.js';
 import type { EngineRoute } from '../../src/engine.js';
@@ -345,6 +347,31 @@ describe('stop called by a hook', () => {
       );
     },
   );
+
+  it.each(['onStopping', 'onStop'] as const)(
+    'rejects in an %s hook, which it would wait for, and still stops',
+    async (add) => {
+      const engine = new FakeEngine();
+      const app = new Application(engine);
+      app[add](async () => {
+        await Promise.resolve();
+        await app.stop();
+      });
+      await app.start();
+      await expect(app.stop()).rejects.toThrow(
+        'A stopping or stop hook cannot wait for the application to stop',
+      );
+      expect(engine.listening).toBe(false);
+      expect(() => app.container.has(Log)).toThrow(DisposedError);
+    },
+  );
+
+  it('does no harm in a stop hook that does not wait for it', async () => {
+    const app = new Application(new FakeEngine());
+    app.onStopping(() => void app.stop()).onStop(() => void app.stop());
+    await app.start();
+    await expect(app.stop()).resolves.toBeUndefined();
+  });
 
   it('still waits for start when called from outside the hook', async () => {
     const engine = new FakeEngine();
