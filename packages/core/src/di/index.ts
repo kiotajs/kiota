@@ -9,8 +9,8 @@ export type {
   OverrideOptions,
   RegistrationOptions,
   Resolver,
-  ValidateOptions,
-  ValidationFailure,
+  BuildOptions,
+  BuildFailure,
   ValueOptions,
 } from './types.js';
 export {
@@ -21,7 +21,7 @@ export {
   RegistrationError,
   ScopeError,
   ServiceNotCreatedError,
-  ContainerValidationError,
+  ContainerBuildError,
 } from './errors.js';
 export type { RegistrationSites } from './errors.js';
 export { Token } from './token.js';

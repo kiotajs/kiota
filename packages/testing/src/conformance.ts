@@ -450,7 +450,7 @@ export function engineChecks<Req, Res>(
     ),
 
     check(
-      'runs the fallback for unmatched requests: a 404 Problem Details',
+      'runs the fallback for unmatched requests: a 404, or a 405 for another method',
       () =>
         withApp(
           (app) => app.get('/known', () => 'known'),
@@ -466,9 +466,11 @@ export function engineChecks<Req, Res>(
               method: 'PUT',
               path: '/known',
             });
-            ok(
-              wrongMethod.status >= 400,
-              'another method on a known path is not answered by its route',
+            equal(wrongMethod.status, 405, 'status for another method');
+            equal(
+              wrongMethod.headers.get('allow'),
+              'GET, HEAD',
+              'its Allow header',
             );
           },
         ),

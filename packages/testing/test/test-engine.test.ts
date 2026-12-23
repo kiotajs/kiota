@@ -59,14 +59,15 @@ describe('TestEngine', () => {
     expect((await engine.post('/users', { body: {} })).status).toBe(400);
   });
 
-  it('answers unmatched requests with the 404', async () => {
+  it('answers unmatched requests with the 404 or 405', async () => {
     await using ctx = await started();
     const { engine } = ctx;
 
-    for (const path of ['/nowhere', '/users/', '/users/7/posts', '/files']) {
+    for (const path of ['/nowhere', '/users/7/posts', '/files']) {
       expect((await engine.get(path)).status, path).toBe(404);
     }
-    expect((await engine.delete('/users/7')).status).toBe(404);
+    expect((await engine.delete('/users/7')).status).toBe(405);
+    expect((await engine.get('/users/')).headers.allow).toBe('POST');
   });
 
   it('lets a handler respond itself through the response', async () => {

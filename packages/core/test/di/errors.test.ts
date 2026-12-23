@@ -6,71 +6,78 @@ import {
   NotRegisteredError,
   ServiceNotCreatedError,
 } from '../../src/index.js';
+import { key } from '../keys.js';
 
 describe('Resolution errors', () => {
   it('throws NotRegisteredError with the resolution path', () => {
-    const container = new Container().factory('a', (r) => r.get('b'));
-    expect(() => container.get('missing')).toThrow(NotRegisteredError);
-    expect(() => container.get('a')).toThrow(
-      'No service is registered for "b" (while resolving "a").',
+    const container = new Container().factory(key('a'), (r) => r.get(key('b')));
+    expect(() => container.get(key('missing'))).toThrow(NotRegisteredError);
+    expect(() => container.get(key('a'))).toThrow(
+      'No service is registered for Token(b) (while resolving Token(a)).',
     );
   });
 
   it('detects circular dependencies between factories', () => {
     const container = new Container()
-      .factory('a', (r) => r.get('b'))
-      .factory('b', (r) => r.get('c'))
-      .factory('c', (r) => r.get('a'));
-    expect(() => container.get('a')).toThrow(CircularDependencyError);
-    expect(() => container.get('a')).toThrow(
-      'Circular dependency: "a" -> "b" -> "c" -> "a".',
+      .factory(key('a'), (r) => r.get(key('b')))
+      .factory(key('b'), (r) => r.get(key('c')))
+      .factory(key('c'), (r) => r.get(key('a')));
+    expect(() => container.get(key('a'))).toThrow(CircularDependencyError);
+    expect(() => container.get(key('a'))).toThrow(
+      'Circular dependency: Token(a) -> Token(b) -> Token(c) -> Token(a).',
     );
   });
 
   it('detects alias cycles', () => {
-    const container = new Container().alias('x', 'y').alias('y', 'x');
-    expect(() => container.get('x')).toThrow(CircularDependencyError);
+    const container = new Container()
+      .alias(key('x'), key('y'))
+      .alias(key('y'), key('x'));
+    expect(() => container.get(key('x'))).toThrow(CircularDependencyError);
   });
 
   it('allows a factory to resolve lazily after it returns', () => {
-    const container = new Container().value('n', 1).factory(
-      'self',
+    const container = new Container().value(key('n'), 1).factory(
+      key('self'),
       (r) => ({
-        again: () => r.get<{ again: unknown }>('self'),
-        n: r.get('n'),
+        again: () => r.get<{ again: unknown }>(key('self')),
+        n: r.get(key('n')),
       }),
       {
         lifetime: 'singleton',
       },
     );
-    const service = container.get<{ again: () => unknown }>('self');
+    const service = container.get<{ again: () => unknown }>(key('self'));
     expect(service.again()).toBe(service);
   });
 
   it('uses a common base class for every error', () => {
-    expect(() => new Container().get('x')).toThrow(ContainerError);
+    expect(() => new Container().get(key('x'))).toThrow(ContainerError);
   });
 });
 
 describe('A singleton missing a scope value', () => {
   it('hints that the singleton should be scoped', () => {
     const container = new Container()
-      .factory('handler', (r) => ({ user: r.get('user') }))
-      .factory('outer', (r) => r.get('handler'), { lifetime: 'transient' });
-    const scope = container.createScope().value('user', 'ada');
-    expect(() => scope.get('outer')).toThrow(
-      'No service is registered for "user" (while resolving "outer" -> "handler"). If "user" is a value each scope provides (scope.value), "handler" can\'t see it, since it is a singleton: register "handler" as scoped.',
+      .factory(key('handler'), (r) => ({ user: r.get(key('user')) }))
+      .factory(key('outer'), (r) => r.get(key('handler')), {
+        lifetime: 'transient',
+      });
+    const scope = container.createScope().value(key('user'), 'ada');
+    expect(() => scope.get(key('outer'))).toThrow(
+      "No service is registered for Token(user) (while resolving Token(outer) -> Token(handler)). If Token(user) is a value each scope provides (scope.value), Token(handler) can't see it, since it is a singleton: register Token(handler) as scoped.",
     );
   });
 
   it('gives no hint where no singleton is involved', () => {
     const container = new Container()
-      .factory('scoped', (r) => r.get('user'), { lifetime: 'scoped' })
-      .factory('transient', (r) => r.get('user'), { lifetime: 'transient' });
+      .factory(key('scoped'), (r) => r.get(key('user')), { lifetime: 'scoped' })
+      .factory(key('transient'), (r) => r.get(key('user')), {
+        lifetime: 'transient',
+      });
     const scope = container.createScope();
     for (const resolve of [
-      () => scope.get('scoped'),
-      () => container.get('transient'),
+      () => scope.get(key('scoped')),
+      () => container.get(key('transient')),
     ]) {
       expect(resolve).toThrow(NotRegisteredError);
       expect(resolve).not.toThrow(/singleton/);
@@ -82,67 +89,71 @@ describe('Creation errors and getOptional', () => {
   it('wraps a factory error with the chain that led to it and keeps the cause', () => {
     const cause = new Error('boom');
     const container = new Container()
-      .factory('db', () => {
+      .factory(key('db'), () => {
         throw cause;
       })
-      .factory('repo', (r) => r.get('db'))
-      .factory('service', (r) => r.get('repo'));
+      .factory(key('repo'), (r) => r.get(key('db')))
+      .factory(key('service'), (r) => r.get(key('repo')));
     let caught: unknown;
     try {
-      container.get('service');
+      container.get(key('service'));
     } catch (error) {
       caught = error;
     }
     expect(caught).toBeInstanceOf(ServiceNotCreatedError);
     const error = caught as ServiceNotCreatedError;
     expect(error.cause).toBe(cause);
-    expect(error.key).toBe('db');
+    expect(error.key).toBe(key('db'));
     expect(error.message.split('\n')[0]).toBe(
-      'Could not create "db" (while resolving "service" -> "repo" -> "db"): boom',
+      'Could not create Token(db) (while resolving Token(service) -> Token(repo) -> Token(db)): boom',
     );
   });
 
   it('wraps an async factory rejection', async () => {
-    const container = new Container().factory('db', () =>
+    const container = new Container().factory(key('db'), () =>
       Promise.reject(new Error('offline')),
     );
-    await expect(container.get('db')).rejects.toBeInstanceOf(
+    await expect(container.get(key('db'))).rejects.toBeInstanceOf(
       ServiceNotCreatedError,
     );
   });
 
   it('passes container errors through unwrapped', () => {
-    const container = new Container().factory('a', (r) => r.get('missing'));
-    expect(() => container.get('a')).toThrow(NotRegisteredError);
+    const container = new Container().factory(key('a'), (r) =>
+      r.get(key('missing')),
+    );
+    expect(() => container.get(key('a'))).toThrow(NotRegisteredError);
   });
 
   it('returns undefined from getOptional only when nothing is registered', () => {
     const container = new Container()
-      .value('zero', 0)
-      .factory('broken', () => {
+      .value(key('zero'), 0)
+      .factory(key('broken'), () => {
         throw new Error('boom');
       })
-      .factory('uses', (r) => r.getOptional<number>('nothing') ?? 42);
-    expect(container.getOptional('zero')).toBe(0);
-    expect(container.getOptional('nothing')).toBeUndefined();
-    expect(container.get('uses')).toBe(42);
-    expect(container.createScope().getOptional('nothing')).toBeUndefined();
-    expect(() => container.getOptional('broken')).toThrow(
+      .factory(key('uses'), (r) => r.getOptional<number>(key('nothing')) ?? 42);
+    expect(container.getOptional(key('zero'))).toBe(0);
+    expect(container.getOptional(key('nothing'))).toBeUndefined();
+    expect(container.get(key('uses'))).toBe(42);
+    expect(container.createScope().getOptional(key('nothing'))).toBeUndefined();
+    expect(() => container.getOptional(key('broken'))).toThrow(
       ServiceNotCreatedError,
     );
   });
 
   it('throws on alias loops from getOptional, and returns undefined for a dangling alias', () => {
     const container = new Container()
-      .alias('a', 'b')
-      .alias('b', 'a')
-      .alias('dangling', 'missing')
-      .factory('uses', (r) => r.getOptional('a'));
-    expect(() => container.getOptional('a')).toThrow(CircularDependencyError);
-    expect(() => container.get('uses')).toThrow(CircularDependencyError);
-    expect(() => container.createScope().getOptional('a')).toThrow(
+      .alias(key('a'), key('b'))
+      .alias(key('b'), key('a'))
+      .alias(key('dangling'), key('missing'))
+      .factory(key('uses'), (r) => r.getOptional(key('a')));
+    expect(() => container.getOptional(key('a'))).toThrow(
       CircularDependencyError,
     );
-    expect(container.getOptional('dangling')).toBeUndefined();
+    expect(() => container.get(key('uses'))).toThrow(CircularDependencyError);
+    expect(() => container.createScope().getOptional(key('a'))).toThrow(
+      CircularDependencyError,
+    );
+    expect(container.getOptional(key('dangling'))).toBeUndefined();
   });
 });

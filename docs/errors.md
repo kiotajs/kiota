@@ -9,7 +9,8 @@ with an HTTP status as Problem Details, and exception handlers, which map your o
 
 Throw an `HttpError` from a handler, an interceptor or a service they use to answer with an HTTP error. The application
 turns it into a [Problem Details](https://www.rfc-editor.org/rfc/rfc9457) response, `application/problem+json`, the same
-on every engine. A request no route matches is a 404 the same way.
+on every engine. A request no route matches is a `404` the same way, or a `405` with an `Allow` header when the path has
+routes for other methods.
 
 ```ts
 import { Application, HttpError } from '@kiotajs/core';

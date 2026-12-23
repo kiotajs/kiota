@@ -170,7 +170,7 @@ import { ExpressEngine } from '@kiotajs/express';
 import { testClient } from '@kiotajs/testing';
 
 const engine = new ExpressEngine();
-engine.app.use(cors({ origin: ['https://shop.example.com'] }));
+engine.express.use(cors({ origin: ['https://shop.example.com'] }));
 const app = new Application(engine).get('/products', () => [{ id: 1 }]);
 
 const client = await testClient(app);
@@ -193,7 +193,7 @@ The allowed origins usually differ per environment, so they belong in [configura
 configuration is only read as the app starts, so add the middleware in an `onStart` hook: it runs once the configuration
 is read, and `ExpressEngine` adds the routes to Express only as it starts listening, after the start hooks, so the
 middleware still runs before them. An `ExpressModule` can do it, keeping the setting and its middleware together: its
-`app.engine` is the `ExpressEngine`, so it reaches the Express app as `app.engine.app`.
+`app.engine` is the `ExpressEngine`, so it reaches the Express app as `app.engine.express`.
 
 ```ts
 import cors from 'cors';
@@ -212,7 +212,7 @@ const CorsSettings = new ConfigKey(
 const corsFromConfig: ExpressModule = (app) => {
   app.config(CorsSettings).onStart(() => {
     const { CORS_ORIGINS } = app.container.get(CorsSettings);
-    app.engine.app.use(cors({ origin: CORS_ORIGINS }));
+    app.engine.express.use(cors({ origin: CORS_ORIGINS }));
   });
 };
 
@@ -242,7 +242,7 @@ An `ExpressModule` installs only on an app whose engine is known to be an `Expre
 
 The same goes for security headers. [`helmet`](https://www.npmjs.com/package/helmet) sets a sensible set of them and
 removes `X-Powered-By`. The engine's default Express app doesn't send `X-Powered-By` anyway; an app you pass to
-`new ExpressEngine({ app })` does until you call `app.disable('x-powered-by')`.
+`new ExpressEngine({ express: app })` does until you call `app.disable('x-powered-by')`.
 
 ```ts
 import helmet from 'helmet';
@@ -251,7 +251,7 @@ import { ExpressEngine } from '@kiotajs/express';
 import { testClient } from '@kiotajs/testing';
 
 const engine = new ExpressEngine();
-engine.app.use(helmet());
+engine.express.use(helmet());
 const app = new Application(engine).get('/', () => 'home');
 
 const client = await testClient(app);
@@ -319,7 +319,7 @@ can take it from the `x-request-id` header a proxy or the client sent, or make o
 [`call.setHeader`](responses.md#headers-on-every-response), which reaches error responses too, and put it on every
 line of the [request's logger](logging.md#a-logger-per-request) with `call.addLogFields`. Keep the incoming id only if
 it looks like one, so a client can't write anything it likes into the logs. To hand it to services, make it a scope
-value: declare its key with `app.scopeValue` so `start` knows the request's scope holds it.
+value: declare its key with `app.declareScopeValue` so `start` knows the request's scope holds it.
 
 ```ts
 import { randomUUID } from 'node:crypto';
@@ -330,7 +330,7 @@ const RequestId = new Token<string>('RequestId');
 const valid = /^[\w.:-]{1,128}$/;
 
 const requestIds: Module = (app) => {
-  app.scopeValue(RequestId).intercept((call, next) => {
+  app.declareScopeValue(RequestId).intercept((call, next) => {
     const given = call.headers.get('x-request-id');
     const id = given !== null && valid.test(given) ? given : randomUUID();
     call.scope.value(RequestId, id);

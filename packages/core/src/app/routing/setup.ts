@@ -217,7 +217,7 @@ export interface ApplicationSetup<
   /**
    * The engine that serves the app, typed as the app's engine: in an
    * `ExpressModule`, the `ExpressEngine`, so a module can add Express
-   * middleware to `app.engine.app`.
+   * middleware to `app.engine.express`.
    */
   readonly engine: E;
   /** Where the app reports; services get it from the container as `Log`. */
@@ -244,7 +244,7 @@ export interface ApplicationSetup<
    * request and response keys are always counted. Declaring a key twice is
    * harmless.
    */
-  scopeValue(key: Key): this;
+  declareScopeValue(key: Key): this;
   /**
    * Run `hook` as the app starts: once the configuration is read, the
    * container validated and the routes handed to the engine, before the

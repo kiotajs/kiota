@@ -20,7 +20,7 @@ const internal = [
   'di/path-resolver.d.ts',
   'di/registry.d.ts',
   'di/resolution.d.ts',
-  'di/validation.d.ts',
+  'di/build.d.ts',
   'app/request/pipeline.d.ts',
   'app/routing/options.d.ts',
   'app/routing/table.d.ts',
@@ -116,10 +116,10 @@ describe('Published declarations', () => {
     files.set(
       consumer,
       [
-        "import { Container, Scope } from './index.js';",
+        "import { Container, Scope, Token } from './index.js';",
         'const container = new Container();',
         'const scope: Scope = container.createScope();',
-        "scope.get<string>('name');",
+        "scope.get(new Token<string>('name')).trim();",
         '// @ts-expect-error Scope has no public constructor.',
         'new Scope();',
         'export {};',

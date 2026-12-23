@@ -31,8 +31,7 @@ export interface Resolver {
 
 /**
  * The keys for a constructor's parameters `A`, in order, as `class` takes
- * them: a token or class for each, typed by the parameter (a string or
- * symbol key fits any).
+ * them: a token or class for each, typed by the parameter.
  */
 export type DependencyKeys<A extends readonly unknown[]> = {
   readonly [I in keyof A]: Key<A[I]>;
@@ -86,8 +85,8 @@ export type RegistrationOptions<T = unknown> = ValueOptions &
       }
   );
 
-/** Options for `container.validate`. */
-export interface ValidateOptions {
+/** Options for `container.build`. */
+export interface BuildOptions {
   /**
    * Keys that every scope provides with `scope.value`, such as the current
    * request. An alias whose chain ends at one of them counts as resolving,
@@ -103,8 +102,8 @@ export interface ValidateOptions {
   readonly scoped?: boolean;
 }
 
-/** One registration that `validate` could not build or follow. */
-export interface ValidationFailure {
+/** One registration that `build` could not build or follow. */
+export interface BuildFailure {
   readonly key: Key;
   readonly error: unknown;
 }

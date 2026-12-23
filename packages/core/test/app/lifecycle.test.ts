@@ -8,6 +8,7 @@ import {
 import type { EngineRoute } from '../../src/engine.js';
 import type { TestRequest, TestResponse } from '@kiotajs/testing';
 import { FakeEngine } from './fake-engine.js';
+import { key } from '../keys.js';
 
 function quietLog(): Logger {
   const ignore = (): void => undefined;
@@ -48,7 +49,7 @@ describe('Lifecycle hooks', () => {
       })
       .onStart(() => events.push('start 2'))
       .get('/', () => 'home');
-    app.container.factory('db', () => events.push('db built'));
+    app.container.factory(key('db'), () => events.push('db built'));
 
     await app.start();
     await app.stop();
@@ -67,7 +68,7 @@ describe('Lifecycle hooks', () => {
     const engine = new FakeEngine();
     const app = new Application(engine);
     app.container.factory(
-      'db',
+      key('db'),
       () => ({
         [Symbol.dispose]: () => engine.events.push('db disposed'),
       }),
@@ -83,7 +84,9 @@ describe('Lifecycle hooks', () => {
       })
       .onStop(() => engine.events.push('stop 1'))
       .onStop(() =>
-        engine.events.push(`stop 2, db: ${typeof app.container.get('db')}`),
+        engine.events.push(
+          `stop 2, db: ${typeof app.container.get(key('db'))}`,
+        ),
       );
 
     await app.start();
@@ -133,7 +136,7 @@ describe('Lifecycle hooks', () => {
       stopped = true;
     });
     app.container.factory(
-      'broken',
+      key('broken'),
       () => {
         throw new Error('no config');
       },
@@ -153,7 +156,7 @@ describe('Lifecycle hooks', () => {
         throw new Error('job did not stop');
       });
     app.container.factory(
-      'db',
+      key('db'),
       () => ({ [Symbol.dispose]: () => order.push('db disposed') }),
       { lifetime: 'singleton' },
     );

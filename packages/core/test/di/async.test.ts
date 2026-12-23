@@ -7,32 +7,35 @@ import {
   type Resolver,
 } from '../../src/index.js';
 import { Counter, Resource } from './fixtures.js';
+import { key } from '../keys.js';
 
 describe('Re-entrancy and async factories', () => {
   it('throws instead of overflowing when a singleton factory re-enters through a captured container', () => {
     const container = new Container();
-    container.factory('a', () => container.get('a'), { lifetime: 'singleton' });
-    expect(() => container.get('a')).toThrow(CircularDependencyError);
+    container.factory(key('a'), () => container.get(key('a')), {
+      lifetime: 'singleton',
+    });
+    expect(() => container.get(key('a'))).toThrow(CircularDependencyError);
   });
 
   it('never builds a singleton twice through a lazy getter during construction', () => {
     const factory = vi.fn((r: Resolver) => {
-      r.get<{ getA: () => unknown }>('b').getA();
+      r.get<{ getA: () => unknown }>(key('b')).getA();
       return {};
     });
     const container = new Container()
-      .factory('a', factory, { lifetime: 'singleton' })
-      .factory('b', (r) => ({ getA: () => r.get('a') }), {
+      .factory(key('a'), factory, { lifetime: 'singleton' })
+      .factory(key('b'), (r) => ({ getA: () => r.get(key('a')) }), {
         lifetime: 'singleton',
       });
-    expect(() => container.get('a')).toThrow(CircularDependencyError);
+    expect(() => container.get(key('a'))).toThrow(CircularDependencyError);
     expect(factory).toHaveBeenCalledOnce();
   });
 
   it('retries an async singleton whose promise rejected', async () => {
     let calls = 0;
     const container = new Container().factory(
-      'db',
+      key('db'),
       () => {
         calls += 1;
         return calls === 1
@@ -41,19 +44,24 @@ describe('Re-entrancy and async factories', () => {
       },
       { lifetime: 'singleton' },
     );
-    await expect(container.get('db')).rejects.toThrow(ServiceNotCreatedError);
-    await expect(container.get('db')).resolves.toBe(2);
-    await expect(container.get('db')).resolves.toBe(2);
+    await expect(container.get(key('db'))).rejects.toThrow(
+      ServiceNotCreatedError,
+    );
+    await expect(container.get(key('db'))).resolves.toBe(2);
+    await expect(container.get(key('db'))).resolves.toBe(2);
     expect(calls).toBe(2);
   });
 
   it('shares one pending promise between concurrent callers', async () => {
     const factory = vi.fn(() => Promise.resolve(new Counter()));
-    const container = new Container().factory('c', factory, {
+    const container = new Container().factory(key('c'), factory, {
       lifetime: 'scoped',
     });
     const scope = container.createScope();
-    const [a, b] = await Promise.all([scope.get('c'), scope.get('c')]);
+    const [a, b] = await Promise.all([
+      scope.get(key('c')),
+      scope.get(key('c')),
+    ]);
     expect(a).toBe(b);
     expect(factory).toHaveBeenCalledOnce();
   });
@@ -63,9 +71,11 @@ describe('Re-entrancy and async factories', () => {
     const pending = new Resource();
     let release: () => void = () => undefined;
     const container = new Container()
-      .factory('ready', () => Promise.resolve(ready), { lifetime: 'singleton' })
+      .factory(key('ready'), () => Promise.resolve(ready), {
+        lifetime: 'singleton',
+      })
       .factory(
-        'pending',
+        key('pending'),
         () =>
           new Promise<Resource>((resolve) => {
             release = () => {
@@ -74,8 +84,8 @@ describe('Re-entrancy and async factories', () => {
           }),
         { lifetime: 'singleton' },
       );
-    await container.get('ready');
-    void container.get('pending');
+    await container.get(key('ready'));
+    void container.get(key('pending'));
     const disposal = container.dispose();
     release();
     await disposal;
@@ -86,22 +96,24 @@ describe('Re-entrancy and async factories', () => {
   it('rejects a cycle between async factories instead of hanging', async () => {
     const container = new Container()
       .factory(
-        'a',
+        key('a'),
         async (r) => {
           await Promise.resolve();
-          return r.get('b');
+          return r.get(key('b'));
         },
         { lifetime: 'singleton' },
       )
       .factory(
-        'b',
+        key('b'),
         async (r) => {
           await Promise.resolve();
-          return r.get('a');
+          return r.get(key('a'));
         },
         { lifetime: 'singleton' },
       );
-    await expect(container.get('a')).rejects.toThrow(CircularDependencyError);
+    await expect(container.get(key('a'))).rejects.toThrow(
+      CircularDependencyError,
+    );
   });
 
   it('throws DisposedError when a factory disposes its own scope', () => {
@@ -109,7 +121,7 @@ describe('Re-entrancy and async factories', () => {
     const resource = new Resource();
     let scope = container.createScope();
     container.factory(
-      'r',
+      key('r'),
       () => {
         void scope.dispose();
         return resource;
@@ -117,7 +129,7 @@ describe('Re-entrancy and async factories', () => {
       { lifetime: 'scoped' },
     );
     scope = container.createScope();
-    expect(() => scope.get('r')).toThrow(DisposedError);
+    expect(() => scope.get(key('r'))).toThrow(DisposedError);
   });
 
   it('wraps the rejection of a custom thenable like a native promise', async () => {
@@ -125,21 +137,21 @@ describe('Re-entrancy and async factories', () => {
       then: (_onFulfilled, onRejected) =>
         Promise.reject(new Error('down')).then(undefined, onRejected),
     };
-    const container = new Container().factory('job', () => thenable, {
+    const container = new Container().factory(key('job'), () => thenable, {
       lifetime: 'singleton',
     });
-    const job = container.get<Promise<never>>('job');
+    const job = container.get<Promise<never>>(key('job'));
     expect(job).toBeInstanceOf(Promise);
     await expect(job).rejects.toThrow(ServiceNotCreatedError);
   });
 
   it('refuses has() after disposal', async () => {
-    const container = new Container().value('a', 1);
+    const container = new Container().value(key('a'), 1);
     const scope = container.createScope();
     await scope.dispose();
-    expect(() => scope.has('a')).toThrow(DisposedError);
+    expect(() => scope.has(key('a'))).toThrow(DisposedError);
     await container.dispose();
-    expect(() => container.has('a')).toThrow(DisposedError);
+    expect(() => container.has(key('a'))).toThrow(DisposedError);
   });
 
   it('waits on a lazy thenable once, even when observed', async () => {
@@ -150,11 +162,11 @@ describe('Re-entrancy and async factories', () => {
         return Promise.resolve(1).then(onFulfilled);
       },
     };
-    const container = new Container().factory('query', () => query, {
+    const container = new Container().factory(key('query'), () => query, {
       lifetime: 'singleton',
     });
     container.observe(() => undefined);
-    await expect(container.get<Promise<number>>('query')).resolves.toBe(1);
+    await expect(container.get<Promise<number>>(key('query'))).resolves.toBe(1);
     expect(runs).toBe(1);
   });
 });

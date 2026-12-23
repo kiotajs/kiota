@@ -260,7 +260,7 @@ What is checked:
   by default) or a `reply(status, body)`. A handler's value is checked as it returns, before the interceptors around it
   see it; a value an interceptor returns instead isn't checked. Nor is a value returned after the handler answered
   through `call.response` itself, since it is never sent, nor the Problem Details kiota makes from an `HttpError`, nor
-  the `404` for unmatched requests.
+  the `404` or `405` for unmatched requests.
 - **Only a status the route documents with a schema**, its own or its groups'. Other statuses, the `default` entry,
   empty bodies, binary bodies (a `Buffer` or `Uint8Array`) and streams are left alone. A string is checked as it is.
 

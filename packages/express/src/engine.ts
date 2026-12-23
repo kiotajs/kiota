@@ -45,7 +45,7 @@ export const ExpressResponse: Token<Response> = new Token<Response>(
 /**
  * `Module<ExpressEngine>`: a module that uses Express's request and
  * response types, and the `ExpressEngine` itself as `app.engine`, such as
- * to add middleware to `app.engine.app`.
+ * to add middleware to `app.engine.express`.
  */
 export type ExpressModule = Module<ExpressEngine>;
 
@@ -68,7 +68,7 @@ export interface ExpressEngineOptions {
    * is used as it is. Neither needs a body parser for JSON: see
    * `ExpressEngine`.
    */
-  readonly app?: Express;
+  readonly express?: Express;
 }
 
 /**
@@ -88,7 +88,7 @@ export interface ExpressEngineOptions {
  *
  * The application answers `HttpError`s and unmatched requests itself, and
  * the client errors (`4xx`) of Express and its middleware. Other errors go to Express's error handling, so add an
- * error-handling middleware to `app` to change how they look. Without one,
+ * error-handling middleware to `express` to change how they look. Without one,
  * they are sent as Problem Details too: with their own error status or
  * `500`, and their message as `detail` only when they are marked `expose`. Server
  * errors, and errors after a response was complete (such as a request
@@ -98,13 +98,13 @@ export class ExpressEngine implements HttpEngine<Request, Response> {
   readonly request: Token<Request> = ExpressRequest;
   readonly response: Token<Response> = ExpressResponse;
   /** The Express app, for anything the application doesn't cover. */
-  readonly app: Express;
+  readonly express: Express;
   #log: Logger | undefined;
   #server: Server | undefined;
   #fallback: EngineFallback<Request, Response> | undefined;
   /** Requests whose error the application left to the engine: it had its turn. */
   readonly #left = new WeakSet<Request>();
-  /** The application's routes, added to `app` as the engine starts. */
+  /** The application's routes, added to `express` as the engine starts. */
   readonly #routes: (() => void)[] = [];
   /** Responses in progress, so `stop` can end their connections when they finish. */
   readonly #responses = new Set<ServerResponse>();
@@ -112,7 +112,7 @@ export class ExpressEngine implements HttpEngine<Request, Response> {
   #closing: Server | undefined;
 
   constructor(options: ExpressEngineOptions = {}) {
-    this.app = options.app ?? defaultApp();
+    this.express = options.express ?? defaultApp();
   }
 
   /** Report `error` to the application's log (set on `start`, before any request). */
@@ -121,21 +121,21 @@ export class ExpressEngine implements HttpEngine<Request, Response> {
   }
 
   /**
-   * Keep the route, and add it to `app` as the engine starts: middleware
-   * added to `app` before then, such as in an `onStart` hook, runs before
+   * Keep the route, and add it to `express` as the engine starts: middleware
+   * added to `express` before then, such as in an `onStart` hook, runs before
    * every route. Express reads kiota's path syntax the same way.
    */
   route(route: EngineRoute<Request, Response>): void {
     const verb = method(route.method);
     const handler = this.#middleware((exchange) => route.handle(exchange));
     this.#routes.push(() => {
-      this.app[verb](route.path.text, handler);
+      this.express[verb](route.path.text, handler);
     });
   }
 
   /**
    * Runs `handle` once Express is done with a request without answering
-   * it, so after every route and middleware (even ones added to `app`
+   * it, so after every route and middleware (even ones added to `express`
    * later) and after Express's automatic `OPTIONS` responses. A client
    * error from Express or its middleware, such as for a malformed path,
    * goes to it too.
@@ -166,7 +166,7 @@ export class ExpressEngine implements HttpEngine<Request, Response> {
       return Promise.reject(new Error('The Express engine already started.'));
     }
     for (const setting of ['case sensitive routing', 'strict routing']) {
-      if (this.app.enabled(setting)) {
+      if (this.express.enabled(setting)) {
         return Promise.reject(
           new Error(
             `The Express app has "${setting}" on, but kiota's routes ignore case and a trailing slash on every engine. Turn it off, or put the routes that need it on an express.Router of their own.`,
@@ -219,7 +219,7 @@ export class ExpressEngine implements HttpEngine<Request, Response> {
     const done = (error?: unknown): void => {
       this.#answerError(request, response, error);
     };
-    this.app(request, response, (error?: unknown) => {
+    this.express(request, response, (error?: unknown) => {
       const fallback = this.#fallback;
       const refused = error === undefined ? undefined : clientError(error);
       if (

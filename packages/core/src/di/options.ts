@@ -36,11 +36,11 @@ export function checkFactoryOptions(
   return { lifetime, dispose };
 }
 
-/** Refuses a key that is not a string, symbol, `Token` or class. */
+/** Refuses a key that is not a `Token` or class. */
 export function checkKey(key: unknown, role = 'key'): void {
   if (!isKey(key)) {
     throw new RegistrationError(
-      `Invalid ${role} ${describeKey(key as Key)}. Use a string, a symbol, a Token or a class.`,
+      `Invalid ${role} ${describeKey(key as Key)}. Use a Token or a class.`,
     );
   }
 }

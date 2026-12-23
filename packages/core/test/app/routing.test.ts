@@ -14,6 +14,7 @@ import {
 } from '../../src/index.js';
 import type { TestRequest } from '@kiotajs/testing';
 import { FakeEngine } from './fake-engine.js';
+import { key } from '../keys.js';
 
 class PassThroughOnly extends Writable {
   override _write(_chunk: unknown, _encoding: string, done: () => void): void {
@@ -112,13 +113,13 @@ describe('Handlers and interceptors as services', () => {
     }
     const app = new Application(engine)
       .get('/', service(Missing))
-      .get('/token', service<RequestHandler>('missing-handler'), {
+      .get('/token', service(key<RequestHandler>('missing-handler')), {
         intercept: [service(AlsoMissing)],
       });
 
     await expect(app.start()).rejects.toThrow(
       new ApplicationError(
-        'Routes use services that are not registered: Missing, "missing-handler", AlsoMissing.',
+        'Routes use services that are not registered: Missing, Token(missing-handler), AlsoMissing.',
       ),
     );
     expect(engine.events).toEqual([]);
@@ -430,20 +431,20 @@ describe('Handler and interceptor targets', () => {
 
   it('refuses a key that is not wrapped in service()', () => {
     const app = new Application(new FakeEngine());
-    const key = new Token<RequestHandler>('UserHandler');
+    const handler = key('UserHandler');
     const route = app as unknown as {
       get(path: string, handler: unknown): unknown;
       intercept(interceptor: unknown): unknown;
     };
 
-    expect(() => route.get('/', key)).toThrow(
+    expect(() => route.get('/', handler)).toThrow(
       new ApplicationError(
         'A handler must be a function, an object with a handle() method, or service(key). To route to the service Token(UserHandler), pass service(key).',
       ),
     );
-    expect(() => route.intercept('auth')).toThrow(
+    expect(() => route.intercept(key('auth'))).toThrow(
       new ApplicationError(
-        'An interceptor must be a function, an object with an intercept() method, or service(key). To route to the service "auth", pass service(key).',
+        'An interceptor must be a function, an object with an intercept() method, or service(key). To route to the service Token(auth), pass service(key).',
       ),
     );
     expect(() => route.get('/', { intercept: () => 'x' })).toThrow(
@@ -636,5 +637,29 @@ describe('Route paths', () => {
     ).toThrow(
       'The route path "/shops/:id/orders/:id" has two parameters named "id".',
     );
+  });
+});
+
+describe('Requests no route matches', () => {
+  it('answers 405 with Allow where another method has a route', async () => {
+    const engine = new FakeEngine();
+    await using app = new Application(engine)
+      .get('/users/:id', () => 'user')
+      .delete('/users/:id', () => 'gone')
+      .post('/users', () => 'made');
+    await app.start();
+
+    expect(await engine.send('PUT', '/users/7')).toMatchObject({
+      status: 405,
+      headers: { allow: 'GET, HEAD, DELETE' },
+      body: { title: 'Method Not Allowed', status: 405 },
+    });
+    expect(await engine.send('GET', '/users/')).toMatchObject({
+      status: 405,
+      headers: { allow: 'POST' },
+    });
+    const missing = await engine.send('PUT', '/orders');
+    expect(missing.status).toBe(404);
+    expect(missing.headers).not.toHaveProperty('allow');
   });
 });

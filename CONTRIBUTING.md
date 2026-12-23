@@ -46,7 +46,7 @@ with `await using`.
     - `registry.ts`: registrations and the conflict policy; `registration.ts` holds their internal shapes
     - `instance-store.ts`: one container's or scope's instances and its disposal; `disposal.ts` decides who disposes
       what
-    - `validation.ts`, `observers.ts`, `options.ts`, `guards.ts`: `validate()`, `observe()`, option checks, helpers;
+    - `build.ts`, `observers.ts`, `options.ts`, `guards.ts`: `build()`, `observe()`, option checks, helpers;
       `site.ts` finds where a registration was made
   - `src/app/`: the application layer, in folders that each depend only on those before them. ESLint enforces the order
     (`layers` in `eslint.config.js`).
@@ -75,6 +75,8 @@ with `await using`.
 - `docs/`: the documentation, one page per topic, with the container's pages in `docs/di/`; `test/docs.test.ts`
   type-checks and runs every example in it and in the README, and `test/docs-node.mjs` runs them on plain Node.js
   (both find them with `test/docs-examples.mjs`)
+- `benchmarks/`: `pnpm run bench` times requests through `TestEngine` and lookups in the container; run it before and
+  after a change to the request path. It isn't part of CI, whose machines are too noisy
 - `.changeset/`: pending changelog entries, for [Changesets](https://github.com/changesets/changesets)
 - `.github/workflows/ci.yml` runs on every pull request and push to `main`: typecheck, lint, format and package checks
   once, the tests and the docs examples on plain Node (`test:node`) on Node 22.13, 24 and 26, on Bun (`bun --bun run test` locally) and on Deno

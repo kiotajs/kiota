@@ -21,6 +21,7 @@ import {
   type ExpressRoutes,
 } from '../src/index.js';
 import { testClient } from '@kiotajs/testing';
+import { key } from '../../core/test/keys.js';
 
 class Greeter {
   constructor(private readonly name: string) {}
@@ -88,7 +89,7 @@ describe('ExpressEngine', () => {
     expect(response.headers.has('x-powered-by')).toBe(false);
 
     await using given = new Application(
-      new ExpressEngine({ app: express() }),
+      new ExpressEngine({ express: express() }),
     ).get('/', () => 'ok');
     const answer = await (await serve(given))('/');
     expect(answer.headers.get('x-powered-by')).toBe('Express');
@@ -188,7 +189,7 @@ describe('ExpressEngine', () => {
       log: recordErrors(errors),
     });
     app.container.factory(
-      'tx',
+      key('tx'),
       () => ({
         [Symbol.dispose]: () => {
           throw new Error('commit failed');
@@ -197,7 +198,7 @@ describe('ExpressEngine', () => {
       { lifetime: 'scoped' },
     );
     app.get('/', ({ scope }) => {
-      scope.get('tx');
+      scope.get(key('tx'));
       return 'ok';
     });
     const request = await serve(app);
@@ -214,7 +215,7 @@ describe('ExpressEngine', () => {
   it('reports an error no one answered to the app log, and sends a 500', async () => {
     const errors: unknown[] = [];
     const app = new Application(
-      new ExpressEngine({ app: express().set('env', 'test') }),
+      new ExpressEngine({ express: express().set('env', 'test') }),
       { log: recordErrors(errors) },
     ).get('/', () => {
       throw new Error('boom');
@@ -397,7 +398,7 @@ describe('ExpressEngine', () => {
     const engine = new ExpressEngine();
     await using app = new Application(engine).get('/', () => 'home');
     const request = await serve(app);
-    engine.app.get('/health', (_req, res) => {
+    engine.express.get('/health', (_req, res) => {
       res.send('ok');
     });
 
@@ -471,7 +472,7 @@ describe('ExpressEngine', () => {
 
   it('answers client errors as problem details, and passes other errors to Express', async () => {
     const errors: unknown[] = [];
-    const engine = new ExpressEngine({ app: express().set('env', 'test') });
+    const engine = new ExpressEngine({ express: express().set('env', 'test') });
     await using app = new Application(engine, { log: recordErrors(errors) })
       .get('/missing', () => {
         throw Object.assign(new Error('Not here'), { status: 404 });
@@ -558,7 +559,7 @@ describe('ExpressEngine', () => {
     ) => {
       res.status(404).json({ error: error.message });
     };
-    engine.app.use(handler);
+    engine.express.use(handler);
 
     expect(await (await request('/missing')).json()).toEqual({
       error: 'Not here',
@@ -662,10 +663,9 @@ describe('ExpressEngine', () => {
       res.set('x-powered-by-kiota', 'yes');
       next();
     });
-    await using application = new Application(new ExpressEngine({ app })).get(
-      '/',
-      () => 'ok',
-    );
+    await using application = new Application(
+      new ExpressEngine({ express: app }),
+    ).get('/', () => 'ok');
     const request = await serve(application);
 
     const response = await request('/');
@@ -710,20 +710,20 @@ describe('ExpressEngine', () => {
     const app = new Application(new ExpressEngine());
     app.container
       .factory(
-        'db',
+        key('db'),
         () => ({ [Symbol.dispose]: () => events.push('db closed') }),
         { lifetime: 'singleton' },
       )
       .factory(
-        'tx',
+        key('tx'),
         (r) => {
-          r.get('db');
+          r.get(key('db'));
           return { [Symbol.dispose]: () => events.push('tx closed') };
         },
         { lifetime: 'scoped' },
       );
     app.get('/', ({ scope }) => {
-      scope.get('tx');
+      scope.get(key('tx'));
       return 'done';
     });
     const request = await serve(app);
@@ -750,7 +750,7 @@ describe('ExpressEngine', () => {
 describe('ExpressEngine request view', () => {
   it('gives the call the method, path, params, query and headers', async () => {
     const app = new Application(
-      new ExpressEngine({ app: express().set('env', 'test') }),
+      new ExpressEngine({ express: express().set('env', 'test') }),
     ).get('/users/:id', ({ method, path, params, query, headers }) => ({
       method,
       path,
@@ -774,7 +774,7 @@ describe('ExpressEngine request view', () => {
 
   it('joins a wildcard parameter with slashes', async () => {
     const app = new Application(
-      new ExpressEngine({ app: express().set('env', 'test') }),
+      new ExpressEngine({ express: express().set('env', 'test') }),
     ).get('/files/*rest', (call) => call.params.rest);
     await using client = await testClient(app);
 
@@ -786,7 +786,7 @@ describe('ExpressEngine request view', () => {
   it('reports the status Express sent to onResponse hooks', async () => {
     const statuses: (number | undefined)[] = [];
     const app = new Application(
-      new ExpressEngine({ app: express().set('env', 'test') }),
+      new ExpressEngine({ express: express().set('env', 'test') }),
     )
       .onResponse((_call, { status }) => {
         statuses.push(status);
@@ -807,7 +807,7 @@ describe('ExpressEngine request view', () => {
     const seen: unknown[] = [];
     const errors: unknown[] = [];
     const app = new Application(
-      new ExpressEngine({ app: express().set('env', 'test') }),
+      new ExpressEngine({ express: express().set('env', 'test') }),
       { log: recordErrors(errors) },
     ).onResponse(({ method, path, params, query }) => {
       seen.push([method, path, params, query.get('q')]);
@@ -825,7 +825,7 @@ describe('Handlers that respond later', () => {
 
   it('keep the request scope open until the response is sent', async () => {
     const Tx = new Token<{ closed: boolean }>('Tx');
-    const app = new Application(new ExpressEngine({ app: quiet() })).get(
+    const app = new Application(new ExpressEngine({ express: quiet() })).get(
       '/',
       ({ scope, response }) => {
         const tx = scope.get(Tx);
@@ -846,7 +846,7 @@ describe('Handlers that respond later', () => {
 
   it('give onResponse hooks the status they sent, and the time it took', async () => {
     const seen: { status: number | undefined; duration: number }[] = [];
-    const app = new Application(new ExpressEngine({ app: quiet() }))
+    const app = new Application(new ExpressEngine({ express: quiet() }))
       .onResponse((_call, { status, duration }) => {
         seen.push({ status, duration });
       })
@@ -866,7 +866,7 @@ describe('Handlers that respond later', () => {
 
   it('are not cut by a failing onResponse hook', async () => {
     const errors: unknown[] = [];
-    const app = new Application(new ExpressEngine({ app: quiet() }), {
+    const app = new Application(new ExpressEngine({ express: quiet() }), {
       log: recordErrors(errors),
     })
       .onResponse(() => {
@@ -887,7 +887,7 @@ describe('Handlers that respond later', () => {
   it('release the scope when the client goes away', async () => {
     let disposed = false;
     const Tx = new Token<object>('Tx');
-    const app = new Application(new ExpressEngine({ app: quiet() })).get(
+    const app = new Application(new ExpressEngine({ express: quiet() })).get(
       '/',
       ({ scope }) => {
         scope.get(Tx); // and never respond
@@ -941,7 +941,7 @@ describe('ExpressModule', () => {
   it('gives a module the ExpressEngine, to add middleware', async () => {
     const poweredBy: ExpressModule = (app) => {
       expectTypeOf(app.engine).toEqualTypeOf<ExpressEngine>();
-      app.engine.app.use((_request, response, next) => {
+      app.engine.express.use((_request, response, next) => {
         response.set('x-module', 'yes');
         next();
       });
@@ -961,11 +961,11 @@ describe('ExpressModule', () => {
   });
 
   it('runs middleware a start hook adds before every route', async () => {
-    const engine = new ExpressEngine({ app: express() });
+    const engine = new ExpressEngine({ express: express() });
     const app = new Application(engine)
       .get('/', () => 'ok')
       .onStart(() => {
-        engine.app.use((_request, response, next) => {
+        engine.express.use((_request, response, next) => {
           response.set('x-started', 'yes');
           next();
         });
@@ -980,7 +980,7 @@ describe('ExpressModule', () => {
     const engine = new ExpressEngine();
     const app = new Application(engine).get('/a', () => 'a');
     await using client = await testClient(app);
-    engine.app.use((request, response, next) => {
+    engine.express.use((request, response, next) => {
       if (request.method !== 'OPTIONS') {
         next();
         return;
@@ -996,7 +996,7 @@ describe('ExpressModule', () => {
     'refuses an app with %s, which would change what paths match',
     async (setting) => {
       const app = new Application(
-        new ExpressEngine({ app: express().enable(setting) }),
+        new ExpressEngine({ express: express().enable(setting) }),
       ).get('/', () => 'never');
       await expect(app.start()).rejects.toThrow(setting);
     },

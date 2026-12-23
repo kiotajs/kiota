@@ -33,7 +33,7 @@ engine](engines.md) covers `HttpEngine` and the types around it.
 | `exception(type, handler)`               | `this`                   | Answer errors of `type` (and subclasses) with `handler`, or with an error status (`exception(type, 404)`); the most specific wins. On a group, for its routes, before the app's. |
 | `onResponse(hook)`                       | `this`                   | Run `hook(call, { status, error?, duration })` once each request is answered.                                                                                                    |
 | `config(key)`                            | `this`                   | Read and check the configuration a `ConfigKey` names on start (its `section`, when it has one), and register it, frozen, under the key.                                          |
-| `scopeValue(key)`                        | `this`                   | Name a key an interceptor puts in each request's scope, so that `start` counts it as provided.                                                                                   |
+| `declareScopeValue(key)`                 | `this`                   | Name a key an interceptor puts in each request's scope, so that `start` counts it as provided.                                                                                   |
 | `onStart(hook)`                          | `this`                   | Run `hook` on start, once config is read and the routes are with the engine, before it listens.                                                                                  |
 | `onReady(hook)`                          | `this`                   | Run `hook(address)` once the engine listens; `address` is `{ host, port, url }`.                                                                                                 |
 | `onStopping(hook)`                       | `this`                   | Run `hook` as stop begins, before the engine stops (requests are still served).                                                                                                  |
@@ -44,11 +44,11 @@ engine](engines.md) covers `HttpEngine` and the types around it.
 
 ## `new ExpressEngine(options?)`
 
-| Option | Type      | Default                             | Description                                  |
-| ------ | --------- | ----------------------------------- | -------------------------------------------- |
-| `app`  | `Express` | `express()`, without `X-Powered-By` | The Express app to serve the application on. |
+| Option    | Type      | Default                             | Description                                  |
+| --------- | --------- | ----------------------------------- | -------------------------------------------- |
+| `express` | `Express` | `express()`, without `X-Powered-By` | The Express app to serve the application on. |
 
-`ExpressEngine` also has `app`, the Express app. `ExpressRequest` and `ExpressResponse` are the tokens for the current
+`ExpressEngine` also has `express`, the Express app. `ExpressRequest` and `ExpressResponse` are the tokens for the current
 request and response, `ExpressModule` is `Module<ExpressEngine>` (so `app.engine` is the `ExpressEngine`), and
 `ExpressRoutes<Prefix>` is `Routes<Prefix, ExpressEngine>`. `middleware(...handlers)` makes Express middleware an
 interceptor, for a group or a route (see [On a group or a route](express.md#on-a-group-or-a-route)). `keepRawBody` is a

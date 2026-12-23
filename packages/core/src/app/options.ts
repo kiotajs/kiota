@@ -53,7 +53,7 @@ export interface ApplicationChecks {
   /**
    * Also check the scoped services as the app starts: build each once, in
    * a throwaway scope disposed right after, with a stand-in for the
-   * engine's request and response and for each `scopeValue` key.
+   * engine's request and response and for each `declareScopeValue` key.
    * A service that uses a stand-in while it is built (reads the request,
    * say) is skipped, since only a real request can build it. Off by
    * default, since building a scoped service may have side effects, such

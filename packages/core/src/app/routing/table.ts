@@ -7,7 +7,7 @@ import type {
   ResponseOf,
 } from '../engine.js';
 import { ApplicationError } from '../errors.js';
-import { hides, samePath, type RoutePath } from '../http/path.js';
+import { hides, matchPath, samePath, type RoutePath } from '../http/path.js';
 import { ExceptionHandlers } from '../request/exceptions.js';
 import type { HandlerLike, InterceptorLike } from '../request/handlers.js';
 import { injectedKeys } from '../request/inject.js';
@@ -81,6 +81,20 @@ export class RouteTable<Req, Res> {
   }
 
   /**
+   * The methods the routes for `path` answer, as an `Allow` header lists
+   * them: none for a path no route has.
+   */
+  methodsFor(path: string): readonly string[] {
+    const methods = new Set<string>();
+    for (const route of this.#routes) {
+      if (!matches(route.path, path)) continue;
+      methods.add(route.method);
+      if (route.method === 'GET') methods.add('HEAD');
+    }
+    return [...methods];
+  }
+
+  /**
    * Keep `route`, unless a route added before it answers every request it
    * would: it would never run, since the first route that matches wins and
    * a `GET` route answers `HEAD` too.
@@ -102,6 +116,15 @@ export class RouteTable<Req, Res> {
       );
     }
     this.#routes.push(route);
+  }
+}
+
+function matches(route: RoutePath, path: string): boolean {
+  try {
+    return matchPath(route, path) !== undefined;
+  } catch {
+    // A malformed escape: no route answers it.
+    return false;
   }
 }
 

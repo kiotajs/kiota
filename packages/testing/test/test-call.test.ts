@@ -13,6 +13,7 @@ import {
   type RequestHandler,
 } from '@kiotajs/core';
 import { TestEngine, testCall } from '../src/index.js';
+import { key } from '../../core/test/keys.js';
 
 /** An engine on Express's request and response, as `ExpressEngine` is. */
 type Express = HttpEngine<Request, Response>;
@@ -36,7 +37,7 @@ class UserHandler implements RequestHandler<Express> {
 
 describe('testCall', () => {
   it('disposes its scope and its own container with dispose()', async () => {
-    const container = new Container().factory('closer', () => ({}), {
+    const container = new Container().factory(key('closer'), () => ({}), {
       lifetime: 'scoped',
       dispose: () => {
         closed += 1;
@@ -44,17 +45,17 @@ describe('testCall', () => {
     });
     let closed = 0;
     const call = testCall({ container });
-    call.scope.get('closer');
+    call.scope.get(key('closer'));
     await call.dispose();
     await call[Symbol.asyncDispose]();
     expect(closed).toBe(1);
-    expect(() => call.scope.get('closer')).toThrow(DisposedError);
-    expect(container.has('closer')).toBe(true);
+    expect(() => call.scope.get(key('closer'))).toThrow(DisposedError);
+    expect(container.has(key('closer'))).toBe(true);
 
     const own = testCall();
-    expect(own.scope.has('closer')).toBe(false);
+    expect(own.scope.has(key('closer'))).toBe(false);
     await own.dispose();
-    expect(() => own.scope.has('closer')).toThrow(DisposedError);
+    expect(() => own.scope.has(key('closer'))).toThrow(DisposedError);
   });
 
   it('hands a handler the request without an app', async () => {

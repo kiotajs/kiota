@@ -17,7 +17,7 @@ import {
   keysOf,
   sitesOf,
   type Path,
-} from './path.js';
+} from './dependency-path.js';
 import type { FactoryProvider, Provider } from './registration.js';
 import { Registry } from './registry.js';
 import { describeKey, type Key } from './token.js';

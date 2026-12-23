@@ -18,7 +18,7 @@ const KEYS = new WeakMap<object, readonly Key[]>();
 /**
  * Give a function handler or interceptor its services as arguments, named
  * up front so `start` can check them: `start` fails if one isn't
- * registered (or declared with `app.scopeValue`), as it does for
+ * registered (or declared with `app.declareScopeValue`), as it does for
  * `service(key)`. Each request resolves them from its scope, in the order
  * of `keys`, and passes them before the handler's own arguments (the call,
  * and for an interceptor `next`), so any lifetime works.
@@ -28,9 +28,6 @@ const KEYS = new WeakMap<object, readonly Key[]>();
  *   products.list(call.query.get('q') ?? ''),
  * ));
  * ```
- *
- * A token or a class gives its service type; a string or symbol key gives
- * `unknown`, so name it with a `Token` to type it.
  *
  * Passed to a route or `intercept`, the function gets its call's (and
  * `next`'s) types from there. Kept in a variable, it has nowhere to get
@@ -45,7 +42,7 @@ export function inject<
   const given: unknown = keys;
   if (!Array.isArray(given) || !given.every(isKey)) {
     throw new ApplicationError(
-      'inject needs an array of keys (classes, tokens, strings or symbols).',
+      'inject needs an array of keys (classes or tokens).',
     );
   }
   if (typeof fn !== 'function') {

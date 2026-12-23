@@ -236,10 +236,11 @@ for (const route of app.routes()) {
 
 ## Details
 
-- A string, a symbol or a `Token` passed as a handler without `service()` is refused when the route is added. A class
+- A `Token` passed as a handler without `service()` is refused when the route is added. A class
   passed without it is a function like any other, so kiota calls it (without `new`) on every request and fails there:
   TypeScript rejects it, plain JavaScript doesn't.
-- `params` is empty for a request no route matched.
+- `params` is empty for a request no route matched. It is answered `404`, or `405` with an `Allow` header when the path
+  has routes for other methods, through the app's interceptors.
 - `start` validates the container with the engine's request and response keys as `scopeValues`, so an alias to the
   request is not reported as missing.
 - `HEAD` and `OPTIONS` have no shortcuts: `app.route('OPTIONS', path, handler)` adds one. On Express, a `HEAD` request

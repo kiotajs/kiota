@@ -32,7 +32,7 @@ describe('Request bodies on Express', () => {
 
   it('uses what middleware of the app parsed', async () => {
     const engine = new ExpressEngine({
-      app: express().use(express.json({ limit: '1mb' })),
+      express: express().use(express.json({ limit: '1mb' })),
     });
     const app = new Application(engine).post('/', ({ readBody }) =>
       readBody((body) => (body as typeof large).text.length),
@@ -51,7 +51,7 @@ describe('Request bodies on Express', () => {
       next(new Error('secret'));
     });
     const seen: (number | undefined)[] = [];
-    const app = new Application(new ExpressEngine({ app: base }), {
+    const app = new Application(new ExpressEngine({ express: base }), {
       log: testLogger(),
     })
       .intercept((call, next) => {

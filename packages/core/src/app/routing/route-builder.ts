@@ -282,8 +282,8 @@ class GroupSetup<E extends HttpEngine>
     return this;
   }
 
-  scopeValue(key: Key): this {
-    this.#app.scopeValue(key);
+  declareScopeValue(key: Key): this {
+    this.#app.declareScopeValue(key);
     return this;
   }
 

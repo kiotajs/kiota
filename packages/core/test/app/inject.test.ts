@@ -10,6 +10,7 @@ import {
 } from '../../src/index.js';
 import type { TestRequest } from '@kiotajs/testing';
 import { FakeEngine } from './fake-engine.js';
+import { key } from '../keys.js';
 
 class Products {
   list(q: string): string[] {
@@ -67,7 +68,7 @@ describe('inject', () => {
           return next.handle(call);
         }),
       )
-      .scopeValue(User)
+      .declareScopeValue(User)
       .get(
         '/me',
         inject([User], (user) => user.name),
@@ -91,7 +92,7 @@ describe('inject', () => {
       .group('/admin', (admin) =>
         admin.get(
           '/',
-          inject(['config', User], () => 'never'),
+          inject([key('config'), User], () => 'never'),
           {
             intercept: [
               inject([Prefix], (_p, call, next) => next.handle(call)),
@@ -103,7 +104,7 @@ describe('inject', () => {
 
     await expect(app.start()).rejects.toThrow(
       new ApplicationError(
-        'Routes use services that are not registered: Missing, "config", Token(User), Token(Prefix).',
+        'Routes use services that are not registered: Missing, Token(config), Token(User), Token(Prefix).',
       ),
     );
     expect(engine.events).toEqual([]);
@@ -112,7 +113,7 @@ describe('inject', () => {
   it("accepts the engine's request and declared scope values", async () => {
     const engine = new FakeEngine();
     const app = new Application(engine)
-      .scopeValue(User)
+      .declareScopeValue(User)
       .intercept((call, next) => {
         call.scope.value(User, { name: 'grace' });
         return next.handle(call);
@@ -155,20 +156,10 @@ describe('inject', () => {
     expect(true).toBe(true);
   });
 
-  it('gives unknown for a string or symbol key', () => {
-    new Application(new FakeEngine()).get(
-      '/',
-      inject(['config', Symbol('s')], (config, symbol, call) => {
-        expectTypeOf(config).toBeUnknown();
-        expectTypeOf(symbol).toBeUnknown();
-        return call.path;
-      }),
-    );
-    expect(true).toBe(true);
-  });
-
   it('refuses what is not a key or a function', () => {
-    expect(() => inject([1] as never, () => 1)).toThrow(ApplicationError);
+    expect(() => inject(['config'] as never, () => 1)).toThrow(
+      ApplicationError,
+    );
     expect(() => inject('x' as never, () => 1)).toThrow(ApplicationError);
     expect(() => inject([Products], 'x' as never)).toThrow(ApplicationError);
   });

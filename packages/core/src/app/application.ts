@@ -27,6 +27,7 @@ import {
 } from './log.js';
 import { HttpError } from './http/reply.js';
 import type { ApplicationOptions } from './options.js';
+import type { Call } from './request/call.js';
 import type { ResponseHook } from './request/handlers.js';
 import { RequestPipeline } from './request/pipeline.js';
 import {
@@ -145,7 +146,7 @@ export class Application<E extends HttpEngine = HttpEngine>
     return this;
   }
 
-  scopeValue(key: Key): this {
+  declareScopeValue(key: Key): this {
     this.#assertConfiguring('declare a scope value');
     this.#scopeValues.add(key);
     return this;
@@ -234,7 +235,7 @@ export class Application<E extends HttpEngine = HttpEngine>
       RequestLog,
       ...this.#scopeValues,
     ];
-    await this.container.validate({
+    await this.container.build({
       scopeValues,
       scoped: this.#checkScoped,
     });
@@ -277,17 +278,17 @@ export class Application<E extends HttpEngine = HttpEngine>
       });
     }
     // Unmatched requests go through the app's own interceptors and
-    // exception handlers to a 404; so do those the engine refused, to the
+    // exception handlers to a 404, or a 405 where another method has a route; so do those the engine refused, to the
     // engine's error.
-    const unmatched = (handler: () => never) =>
+    const unmatched = (handler: (call: Call) => never) =>
       pipeline.target({
         handler,
         interceptors: appInterceptors,
         input: {},
         exceptions: this.#level.exceptions,
       });
-    const missing = unmatched(() => {
-      throw new HttpError(404);
+    const missing = unmatched(({ method, path }) => {
+      throw notFound(method, this.#table.methodsFor(path));
     });
     this.#engine.fallback((exchange, error) =>
       pipeline.handle(
@@ -440,6 +441,17 @@ export class Application<E extends HttpEngine = HttpEngine>
       );
     }
   }
+}
+
+/** The error for a request no route matched, on a path whose routes answer `allowed`. */
+function notFound(method: string, allowed: readonly string[]): HttpError {
+  // Nothing has the path, or the engine passed on what its route left.
+  if (allowed.length === 0 || allowed.includes(method)) {
+    return new HttpError(404);
+  }
+  return new HttpError(405, undefined, {
+    headers: { allow: allowed.join(', ') },
+  });
 }
 
 /** `mode`, if it is a `ResponseValidation`. */

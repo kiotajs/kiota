@@ -12,6 +12,7 @@ import {
   ConfigToken,
   type Config,
 } from './fixtures.js';
+import { key } from '../keys.js';
 
 describe('Registration', () => {
   it('returns a registered value as is', () => {
@@ -20,24 +21,19 @@ describe('Registration', () => {
     expect(container.get(ConfigToken)).toBe(config);
   });
 
-  it('supports string and symbol keys', () => {
-    const sym = Symbol('port');
-    const container = new Container().value('name', 'kiota').value(sym, 8080);
-    expect(container.get<string>('name')).toBe('kiota');
-    expect(container.get<number>(sym)).toBe(8080);
-  });
-
   it('keeps falsy values', () => {
-    const container = new Container().value('zero', 0).value('none', undefined);
-    expect(container.get('zero')).toBe(0);
-    expect(container.get('none')).toBeUndefined();
+    const container = new Container()
+      .value(key('zero'), 0)
+      .value(key('none'), undefined);
+    expect(container.get(key('zero'))).toBe(0);
+    expect(container.get(key('none'))).toBeUndefined();
   });
 
   it('builds services with factories that resolve their dependencies', () => {
     const container = new Container()
       .value(ConfigToken, { url: 'db://local' })
-      .factory('dsn', (r) => `${r.get(ConfigToken).url}?pool=5`);
-    expect(container.get('dsn')).toBe('db://local?pool=5');
+      .factory(key('dsn'), (r) => `${r.get(ConfigToken).url}?pool=5`);
+    expect(container.get(key('dsn'))).toBe('db://local?pool=5');
   });
 
   it('instantiates a class under its own name', () => {
@@ -57,47 +53,51 @@ describe('Registration', () => {
   it('resolves aliases, including chains, to the same instance', () => {
     const container = new Container()
       .class(Logger, ConsoleLogger, { lifetime: 'singleton' })
-      .alias('logger', Logger)
-      .alias('log', 'logger');
-    expect(container.get('log')).toBe(container.get(Logger));
+      .alias(key('logger'), Logger)
+      .alias(key('log'), key('logger'));
+    expect(container.get(key('log'))).toBe(container.get(Logger));
   });
 
   it('lets an alias be registered before its target', () => {
-    const container = new Container().alias('cfg', ConfigToken);
+    const container = new Container().alias(key('cfg'), ConfigToken);
     container.value(ConfigToken, { url: 'x' });
-    expect(container.get<Config>('cfg').url).toBe('x');
+    expect(container.get<Config>(key('cfg')).url).toBe('x');
   });
 
   it('reports whether a key is registered, following aliases', () => {
     const container = new Container()
-      .value('a', 1)
-      .alias('b', 'a')
-      .alias('dangling', 'missing')
-      .alias('loop1', 'loop2')
-      .alias('loop2', 'loop1');
-    expect(container.has('a')).toBe(true);
-    expect(container.has('b')).toBe(true);
-    expect(container.has('missing')).toBe(false);
-    expect(container.has('dangling')).toBe(false);
-    expect(container.has('loop1')).toBe(false);
+      .value(key('a'), 1)
+      .alias(key('b'), key('a'))
+      .alias(key('dangling'), key('missing'))
+      .alias(key('loop1'), key('loop2'))
+      .alias(key('loop2'), key('loop1'));
+    expect(container.has(key('a'))).toBe(true);
+    expect(container.has(key('b'))).toBe(true);
+    expect(container.has(key('missing'))).toBe(false);
+    expect(container.has(key('dangling'))).toBe(false);
+    expect(container.has(key('loop1'))).toBe(false);
   });
 
   it('rejects duplicate keys, self aliases, bad factories and unknown lifetimes', () => {
-    const container = new Container().value('a', 1);
-    expect(() => container.value('a', 2)).toThrow(RegistrationError);
-    expect(() => container.alias('b', 'b')).toThrow(RegistrationError);
-    expect(() => container.factory('c', 'nope' as never)).toThrow(
+    const container = new Container().value(key('a'), 1);
+    expect(() => container.value(key('a'), 2)).toThrow(RegistrationError);
+    expect(() => container.alias(key('b'), key('b'))).toThrow(
       RegistrationError,
     );
-    expect(() => container.class('d', 42 as never)).toThrow(RegistrationError);
+    expect(() => container.factory(key('c'), 'nope' as never)).toThrow(
+      RegistrationError,
+    );
+    expect(() => container.class(key('d'), 42 as never)).toThrow(
+      RegistrationError,
+    );
     expect(() =>
-      container.factory('e', () => 1, { lifetime: 'forever' as Lifetime }),
+      container.factory(key('e'), () => 1, { lifetime: 'forever' as Lifetime }),
     ).toThrow(/Unknown lifetime "forever"/);
-    expect(container.has('e')).toBe(false);
+    expect(container.has(key('e'))).toBe(false);
   });
 
   it('keeps the internals of a container and a scope private', () => {
-    const container = new Container().value('a', 1);
+    const container = new Container().value(key('a'), 1);
     const scope = container.createScope();
     expect(Object.keys(container)).toEqual([]);
     expect(Object.keys(scope)).toEqual([]);
@@ -123,25 +123,28 @@ describe('Typing', () => {
 });
 
 describe('Invalid keys', () => {
-  it('refuses keys that are not a string, symbol, Token or class', () => {
+  it('refuses keys that are not a Token or a class', () => {
     const container = new Container();
-    for (const key of [undefined, null, 42, {}, true]) {
-      expect(() => container.value(key as never, 1)).toThrow(RegistrationError);
+    for (const bad of [undefined, null, 42, {}, true, 'db', Symbol('db')]) {
+      expect(() => container.value(bad as never, 1)).toThrow(RegistrationError);
       expect(() =>
-        container.factory(key as never, () => 1, { lifetime: 'singleton' }),
+        container.factory(bad as never, () => 1, { lifetime: 'singleton' }),
       ).toThrow(RegistrationError);
-      expect(() => container.alias(key as never, 'x')).toThrow(
+      expect(() => container.alias(bad as never, key('x'))).toThrow(
         RegistrationError,
       );
-      expect(() => container.alias('x', key as never)).toThrow(
+      expect(() => container.alias(key('x'), bad as never)).toThrow(
         RegistrationError,
       );
-      expect(() => container.createScope().value(key as never, 1)).toThrow(
+      expect(() => container.createScope().value(bad as never, 1)).toThrow(
         RegistrationError,
       );
     }
+    expect(() => container.value('db' as never, 1)).toThrow(
+      'Invalid key <invalid key: "db">. Use a Token or a class.',
+    );
     expect(() => container.value(42 as never, 1)).toThrow(
-      'Invalid key <invalid key: 42>. Use a string, a symbol, a Token or a class.',
+      'Invalid key <invalid key: 42>. Use a Token or a class.',
     );
   });
 

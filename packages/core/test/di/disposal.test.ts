@@ -6,25 +6,28 @@ import {
   type Resolver,
 } from '../../src/index.js';
 import { Resource } from './fixtures.js';
+import { key } from '../keys.js';
 
 describe('Disposal', () => {
   it('disposes scoped instances with their scope, newest first', async () => {
     const order: string[] = [];
     const container = new Container()
-      .factory('resource', () => new Resource(order), { lifetime: 'scoped' })
+      .factory(key('resource'), () => new Resource(order), {
+        lifetime: 'scoped',
+      })
       .factory(
-        'sync',
+        key('sync'),
         (r) => {
-          r.get('resource');
+          r.get(key('resource'));
           return { [Symbol.dispose]: () => order.push('sync') };
         },
         { lifetime: 'scoped' },
       );
     const scope = container.createScope();
-    scope.get('sync');
+    scope.get(key('sync'));
     await scope.dispose();
     expect(order).toEqual(['sync', 'resource']);
-    expect(() => scope.get('sync')).toThrow(DisposedError);
+    expect(() => scope.get(key('sync'))).toThrow(DisposedError);
   });
 
   it('disposes singletons with the container but never values or transients', async () => {
@@ -32,12 +35,12 @@ describe('Disposal', () => {
     const value = new Resource();
     const transient = new Resource();
     const container = new Container()
-      .factory('singleton', () => singleton, { lifetime: 'singleton' })
-      .value('value', value)
-      .factory('transient', () => transient, { lifetime: 'transient' });
-    container.get('singleton');
-    container.get('value');
-    container.get('transient');
+      .factory(key('singleton'), () => singleton, { lifetime: 'singleton' })
+      .value(key('value'), value)
+      .factory(key('transient'), () => transient, { lifetime: 'transient' });
+    container.get(key('singleton'));
+    container.get(key('value'));
+    container.get(key('transient'));
     await container.dispose();
     expect(singleton.disposed).toBe(true);
     expect(value.disposed).toBe(false);
@@ -47,11 +50,11 @@ describe('Disposal', () => {
   it('disposes an instance once when another singleton returns it', async () => {
     const dispose = vi.fn();
     const container = new Container()
-      .factory('a', () => ({ [Symbol.dispose]: dispose }), {
+      .factory(key('a'), () => ({ [Symbol.dispose]: dispose }), {
         lifetime: 'singleton',
       })
-      .factory('b', (r) => r.get('a'), { lifetime: 'singleton' });
-    expect(container.get('b')).toBe(container.get('a'));
+      .factory(key('b'), (r) => r.get(key('a')), { lifetime: 'singleton' });
+    expect(container.get(key('b'))).toBe(container.get(key('a')));
     await container.dispose();
     expect(dispose).toHaveBeenCalledOnce();
   });
@@ -59,20 +62,24 @@ describe('Disposal', () => {
   it('never disposes a value, even when a factory returns it', async () => {
     const value = new Resource();
     const container = new Container()
-      .value('value', value)
-      .factory('sync', (r) => r.get<Resource>('value'), {
+      .value(key('value'), value)
+      .factory(key('sync'), (r) => r.get<Resource>(key('value')), {
         lifetime: 'singleton',
       })
-      .factory('async', (r) => Promise.resolve(r.get<Resource>('value')), {
-        lifetime: 'singleton',
-      })
-      .factory('scoped', (r) => r.get<Resource>('value'), {
+      .factory(
+        key('async'),
+        (r) => Promise.resolve(r.get<Resource>(key('value'))),
+        {
+          lifetime: 'singleton',
+        },
+      )
+      .factory(key('scoped'), (r) => r.get<Resource>(key('value')), {
         lifetime: 'scoped',
       });
-    container.get('sync');
-    await container.get('async');
+    container.get(key('sync'));
+    await container.get(key('async'));
     const scope = container.createScope();
-    scope.get('scoped');
+    scope.get(key('scoped'));
     await scope.dispose();
     await container.dispose();
     expect(value.disposed).toBe(false);
@@ -81,12 +88,14 @@ describe('Disposal', () => {
   it('leaves a singleton that a scoped factory returns to the container', async () => {
     const dispose = vi.fn();
     const container = new Container()
-      .factory('singleton', () => ({ [Symbol.dispose]: dispose }), {
+      .factory(key('singleton'), () => ({ [Symbol.dispose]: dispose }), {
         lifetime: 'singleton',
       })
-      .factory('scoped', (r) => r.get('singleton'), { lifetime: 'scoped' });
+      .factory(key('scoped'), (r) => r.get(key('singleton')), {
+        lifetime: 'scoped',
+      });
     const scope = container.createScope();
-    scope.get('scoped');
+    scope.get(key('scoped'));
     await scope.dispose();
     expect(dispose).not.toHaveBeenCalled();
     await container.dispose();
@@ -96,13 +105,13 @@ describe('Disposal', () => {
   it('is idempotent', async () => {
     const dispose = vi.fn();
     const container = new Container().factory(
-      'x',
+      key('x'),
       () => ({ [Symbol.dispose]: dispose }),
       {
         lifetime: 'singleton',
       },
     );
-    container.get('x');
+    container.get(key('x'));
     await Promise.all([container.dispose(), container.dispose()]);
     await container[Symbol.asyncDispose]();
     expect(dispose).toHaveBeenCalledOnce();
@@ -113,7 +122,7 @@ describe('Disposal', () => {
     const disposed: string[] = [];
     for (const name of ['a', 'b', 'c']) {
       container.factory(
-        name,
+        key(name),
         () => ({
           [Symbol.dispose]: () => {
             disposed.push(name);
@@ -122,28 +131,30 @@ describe('Disposal', () => {
         }),
         { lifetime: 'singleton' },
       );
-      container.get(name);
+      container.get(key(name));
     }
     await expect(container.dispose()).rejects.toThrow(AggregateError);
     expect(disposed).toEqual(['c', 'b', 'a']);
   });
 
   it('blocks registration, scopes and resolution after the container is disposed', async () => {
-    const container = new Container().value('a', 1);
+    const container = new Container().value(key('a'), 1);
     const scope = container.createScope();
     await container.dispose();
-    expect(() => container.get('a')).toThrow(DisposedError);
-    expect(() => scope.get('a')).toThrow(DisposedError);
-    expect(() => container.value('b', 2)).toThrow(DisposedError);
+    expect(() => container.get(key('a'))).toThrow(DisposedError);
+    expect(() => scope.get(key('a'))).toThrow(DisposedError);
+    expect(() => container.value(key('b'), 2)).toThrow(DisposedError);
     expect(() => container.createScope()).toThrow(DisposedError);
   });
 
   it('claims nothing for a value whose registration failed', async () => {
     const resource = new Resource();
-    const container = new Container().value('k', 1);
-    expect(() => container.value('k', resource)).toThrow(RegistrationError);
-    container.factory('s', () => resource, { lifetime: 'singleton' });
-    container.get('s');
+    const container = new Container().value(key('k'), 1);
+    expect(() => container.value(key('k'), resource)).toThrow(
+      RegistrationError,
+    );
+    container.factory(key('s'), () => resource, { lifetime: 'singleton' });
+    container.get(key('s'));
     await container.dispose();
     expect(resource.disposed).toBe(true);
   });
@@ -153,21 +164,21 @@ describe('Dispose hooks', () => {
   it('closes singletons and scoped services with their hook instead of Symbol.dispose', async () => {
     const closed: string[] = [];
     const container = new Container()
-      .factory('pool', () => ({ name: 'pool' }), {
+      .factory(key<{ name: string }>('pool'), () => ({ name: 'pool' }), {
         lifetime: 'singleton',
         dispose: (pool) => {
           closed.push(pool.name);
         },
       })
-      .factory('session', () => new Resource(), {
+      .factory(key('session'), () => new Resource(), {
         lifetime: 'scoped',
         dispose: () => {
           closed.push('session');
         },
       });
-    container.get('pool');
+    container.get(key('pool'));
     const scope = container.createScope();
-    const session = scope.get<Resource>('session');
+    const session = scope.get<Resource>(key('session'));
     await scope.dispose();
     await container.dispose();
     expect(closed).toEqual(['session', 'pool']);
@@ -177,16 +188,16 @@ describe('Dispose hooks', () => {
   it('gives an async factory hook the resolved value, and skips a rejected one', async () => {
     const dispose = vi.fn();
     const container = new Container()
-      .factory('db', () => Promise.resolve({ open: true }), {
+      .factory(key('db'), () => Promise.resolve({ open: true }), {
         lifetime: 'singleton',
         dispose,
       })
-      .factory('down', () => Promise.reject(new Error('offline')), {
+      .factory(key('down'), () => Promise.reject(new Error('offline')), {
         lifetime: 'singleton',
         dispose,
       });
-    await container.get('db');
-    await expect(container.get('down')).rejects.toThrow('offline');
+    await container.get(key('db'));
+    await expect(container.get(key('down'))).rejects.toThrow('offline');
     await container.dispose();
     expect(dispose).toHaveBeenCalledOnce();
     expect(dispose).toHaveBeenCalledWith({ open: true });
@@ -196,11 +207,11 @@ describe('Dispose hooks', () => {
     const dispose = vi.fn(() => {
       throw new Error('stuck');
     });
-    const container = new Container().factory('port', () => 8080, {
+    const container = new Container().factory(key('port'), () => 8080, {
       lifetime: 'singleton',
       dispose,
     });
-    container.get('port');
+    container.get(key('port'));
     await expect(container.dispose()).rejects.toThrow('stuck');
     expect(dispose).toHaveBeenCalledWith(8080);
   });
@@ -213,10 +224,10 @@ describe('Dispose hooks', () => {
     } as const;
     expect(() =>
       // @ts-expect-error transients cannot have a dispose hook
-      container.factory('t', () => 1, transient),
+      container.factory(key('t'), () => 1, transient),
     ).toThrow(RegistrationError);
     expect(() =>
-      container.factory('s', () => 1, {
+      container.factory(key('s'), () => 1, {
         lifetime: 'singleton',
         // @ts-expect-error a hook must be a function
         dispose: 'close',
@@ -228,7 +239,7 @@ describe('Dispose hooks', () => {
     const thrown = new AggregateError([new Error('a'), new Error('b')], 'pool');
     const container = new Container()
       .factory(
-        'pool',
+        key('pool'),
         () => ({
           [Symbol.dispose]: () => {
             throw thrown;
@@ -237,7 +248,7 @@ describe('Dispose hooks', () => {
         { lifetime: 'scoped' },
       )
       .factory(
-        'db',
+        key('db'),
         () => ({
           [Symbol.dispose]: () => {
             throw new Error('db');
@@ -245,8 +256,8 @@ describe('Dispose hooks', () => {
         }),
         { lifetime: 'singleton' },
       );
-    container.get('db');
-    container.createScope().get('pool');
+    container.get(key('db'));
+    container.createScope().get(key('pool'));
     const error = await container.dispose().then(
       () => undefined,
       (e: unknown) => e,
@@ -264,16 +275,16 @@ describe('Disposal order', () => {
   it('disposes newest first, so a service closes before what its factory resolved', async () => {
     const order: string[] = [];
     const container = new Container()
-      .factory('db', closes(order, 'db'), { lifetime: 'singleton' })
+      .factory(key('db'), closes(order, 'db'), { lifetime: 'singleton' })
       .factory(
-        'repo',
+        key('repo'),
         (r) => {
-          r.get('db');
+          r.get(key('db'));
           return { [Symbol.dispose]: () => order.push('repo') };
         },
         { lifetime: 'singleton' },
       );
-    container.get('repo');
+    container.get(key('repo'));
     await container.dispose();
     expect(order).toEqual(['repo', 'db']);
   });
@@ -281,10 +292,10 @@ describe('Disposal order', () => {
   it('keeps newest first for services that do not use each other', async () => {
     const order: string[] = [];
     const container = new Container()
-      .factory('a', closes(order, 'a'), { lifetime: 'singleton' })
-      .factory('b', closes(order, 'b'), { lifetime: 'singleton' });
-    container.get('a');
-    container.get('b');
+      .factory(key('a'), closes(order, 'a'), { lifetime: 'singleton' })
+      .factory(key('b'), closes(order, 'b'), { lifetime: 'singleton' });
+    container.get(key('a'));
+    container.get(key('b'));
     await container.dispose();
     expect(order).toEqual(['b', 'a']);
   });
@@ -292,16 +303,16 @@ describe('Disposal order', () => {
   it('disposes a dependency first reached through a lazy getter before its user, as it is newer', async () => {
     const order: string[] = [];
     const container = new Container()
-      .factory('db', closes(order, 'db'), { lifetime: 'singleton' })
+      .factory(key('db'), closes(order, 'db'), { lifetime: 'singleton' })
       .factory(
-        'repo',
+        key('repo'),
         (r) => ({
-          db: () => r.get('db'),
+          db: () => r.get(key('db')),
           [Symbol.dispose]: () => order.push('repo'),
         }),
         { lifetime: 'singleton' },
       );
-    container.get<{ db: () => unknown }>('repo').db();
+    container.get<{ db: () => unknown }>(key('repo')).db();
     await container.dispose();
     expect(order).toEqual(['db', 'repo']);
   });
@@ -309,14 +320,14 @@ describe('Disposal order', () => {
   it('disposes each of two services that use each other lazily once', async () => {
     const order: string[] = [];
     const lazily = (name: string, other: string) => (r: Resolver) => ({
-      other: () => r.get(other),
+      other: () => r.get(key(other)),
       [Symbol.dispose]: () => order.push(name),
     });
     const container = new Container()
-      .factory('a', lazily('a', 'b'), { lifetime: 'singleton' })
-      .factory('b', lazily('b', 'a'), { lifetime: 'singleton' });
-    container.get<{ other: () => unknown }>('a').other();
-    container.get<{ other: () => unknown }>('b').other();
+      .factory(key('a'), lazily('a', 'b'), { lifetime: 'singleton' })
+      .factory(key('b'), lazily('b', 'a'), { lifetime: 'singleton' });
+    container.get<{ other: () => unknown }>(key('a')).other();
+    container.get<{ other: () => unknown }>(key('b')).other();
     await container.dispose();
     expect(order).toEqual(['b', 'a']);
   });

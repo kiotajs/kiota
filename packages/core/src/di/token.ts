@@ -22,20 +22,14 @@ export type AbstractConstructor<T> = abstract new (...args: never[]) => T;
 export type Constructor<T> = new () => T;
 
 /**
- * Anything that identifies a service. Tokens and classes carry the service
- * type; strings and symbols do not, so `get` needs an explicit type argument.
+ * What identifies a service: a class, or a `Token` for one that has no class
+ * of its own. Both carry the service's type, so `get` returns it.
  */
-export type Key<T = unknown> =
-  Token<T> | AbstractConstructor<T> | string | symbol;
+export type Key<T = unknown> = Token<T> | AbstractConstructor<T>;
 
-/** Whether `value` can be a key: a string, a symbol, a `Token` or a class. */
+/** Whether `value` can be a key: a `Token` or a class. */
 export function isKey(value: unknown): value is Key {
-  return (
-    typeof value === 'string' ||
-    typeof value === 'symbol' ||
-    typeof value === 'function' ||
-    value instanceof Token
-  );
+  return typeof value === 'function' || value instanceof Token;
 }
 
 /**
@@ -45,19 +39,20 @@ export function isKey(value: unknown): value is Key {
  */
 export function describeKey(key: Key): string {
   const value: unknown = key;
-  if (typeof value === 'string') return JSON.stringify(value);
-  if (typeof value === 'symbol') return value.toString();
   if (value instanceof Token) return value.toString();
   if (typeof value === 'function') {
     return value.name === '' ? '<anonymous class>' : value.name;
   }
   const shown =
+    typeof value === 'symbol' ||
     typeof value === 'number' ||
     typeof value === 'boolean' ||
     typeof value === 'bigint'
       ? String(value)
-      : value === null
-        ? 'null'
-        : typeof value;
+      : typeof value === 'string'
+        ? JSON.stringify(value)
+        : value === null
+          ? 'null'
+          : typeof value;
   return `<invalid key: ${shown}>`;
 }

@@ -44,7 +44,7 @@ try {
 **Fakes registered over the real wiring with `override`.** Register the real wiring, then each test double with
 `{ override: true }`, which replaces the real registration. See [Replacing a registration](#replacing-a-registration).
 
-**`validate()` in a test.** One test that builds the production container and calls `validate()` catches every
+**`build()` in a test.** One test that builds the production container and calls `build()` catches every
 missing registration and broken singleton before deploy:
 
 ```ts no-check
@@ -54,7 +54,7 @@ import { createContainer } from '../src/container.js'; // your app's wiring
 it('wires every singleton', async () => {
   const container = createContainer();
   try {
-    await container.validate();
+    await container.build();
   } finally {
     await container.dispose();
   }

@@ -37,8 +37,6 @@ export function assertTarget(
       ? ['A handler', 'a handle()']
       : ['An interceptor', 'an intercept()'];
   const keyHint =
-    typeof value === 'string' ||
-    typeof value === 'symbol' ||
     value instanceof Token
       ? ` To route to the service ${describeKey(value)}, pass service(key).`
       : '';

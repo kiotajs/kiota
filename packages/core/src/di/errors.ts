@@ -1,5 +1,5 @@
 import { describeKey, type Key } from './token.js';
-import type { ValidationFailure } from './types.js';
+import type { BuildFailure } from './types.js';
 
 /** Where each key named in an error was registered, in the order named. */
 export type RegistrationSites = ReadonlyMap<Key, string>;
@@ -117,19 +117,19 @@ export class DisposedError extends ContainerError {
 }
 
 /**
- * `container.validate()` found registrations it could not build or follow.
+ * `container.build()` found registrations it could not build or follow.
  * Each one is in `failures`, with the error it threw; the message lists them.
  */
-export class ContainerValidationError extends ContainerError {
-  override name = 'ContainerValidationError';
+export class ContainerBuildError extends ContainerError {
+  override name = 'ContainerBuildError';
 
-  constructor(readonly failures: readonly ValidationFailure[]) {
+  constructor(readonly failures: readonly BuildFailure[]) {
     const count =
       failures.length === 1
         ? '1 registration'
         : `${String(failures.length)} registrations`;
     super(
-      `${count} failed validation:` +
+      `${count} failed to build:` +
         failures
           .map(
             ({ key, error }) =>
