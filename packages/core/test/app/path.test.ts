@@ -7,9 +7,23 @@ import {
 } from '../../src/app/http/path.js';
 
 describe('parsePath', () => {
+  it('takes text a URL encodes, written either way', () => {
+    const plain = parsePath('/café menu/:id');
+    const encoded = parsePath('/caf%c3%a9%20menu/:id');
+    expect(plain.encoded).toBe('/caf%C3%A9%20menu/:id');
+    expect(encoded.encoded).toBe('/caf%c3%a9%20menu/:id');
+    expect(samePath(plain, encoded)).toBe(true);
+    for (const path of [plain, encoded]) {
+      expect(matchPath(path, '/caf%C3%A9%20menu/7')).toEqual({ id: '7' });
+      expect(matchPath(path, '/café menu/7')).toEqual({ id: '7' });
+      expect(matchPath(path, '/cafe menu/7')).toBeUndefined();
+    }
+  });
+
   it('reads literals, parameters and a last wildcard', () => {
     expect(parsePath('/files/:dir/*rest')).toEqual({
       text: '/files/:dir/*rest',
+      encoded: '/files/:dir/*rest',
       segments: [
         { kind: 'literal', text: 'files' },
         { kind: 'param', name: 'dir' },

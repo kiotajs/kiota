@@ -61,7 +61,8 @@ Cookies always add up, whether they come from `call.appendHeader`, the `reply` o
 
 Return a readable stream (Node.js or web) or a `Blob` to send its bytes, with `reply` for the headers. It is sent as
 `application/octet-stream` unless you give a type or the `Blob` has one. The request's scope stays open until the
-stream has been sent, and the stream is destroyed when the client goes away. Return the stream itself: what
+stream has been sent, and the stream is destroyed when the client goes away, or when an interceptor answers with
+something else and nothing began to read it. Return the stream itself: what
 `file.pipe(response)` returns can't be sent, so after piping, return `responded`.
 
 ```ts

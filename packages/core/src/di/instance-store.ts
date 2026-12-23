@@ -5,6 +5,7 @@ import {
   type Owned,
   type Ownership,
 } from './disposal.js';
+import type { Step } from './dependency-path.js';
 import { DisposedError } from './errors.js';
 import { isPromiseLike } from './guards.js';
 import type { Observers } from './observers.js';
@@ -30,6 +31,8 @@ export class InstanceStore {
   readonly instances = new Map<FactoryProvider, unknown>();
   /** Providers whose factory is running, to catch re-entrant creation. */
   readonly building = new Set<FactoryProvider>();
+  /** The step each async instance that hasn't settled is built in, to catch cycles of them. */
+  readonly settling = new Map<FactoryProvider, Step>();
   /** Instances to dispose, in creation order. */
   readonly #owned: Owned[] = [];
   /** Async instances that have not settled yet. */

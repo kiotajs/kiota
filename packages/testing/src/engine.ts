@@ -339,7 +339,7 @@ class TestExchange implements EngineExchange<TestRequest, TestResponse> {
     return Promise.resolve();
   }
 
-  /** The value given as `body`, or `rawBody` parsed when only that was given, as JSON. */
+  /** The value given as `body`, or `rawBody` parsed when only that was given, as JSON: an object or an array. */
   readBody(): unknown {
     const { body, rawBody, headers } = this.request;
     if (body !== undefined || rawBody === undefined || rawBody.length === 0) {
@@ -347,7 +347,12 @@ class TestExchange implements EngineExchange<TestRequest, TestResponse> {
     }
     if (!/\bjson\b/i.test(headers.get('content-type') ?? '')) return undefined;
     try {
-      return JSON.parse(new TextDecoder().decode(rawBody)) as unknown;
+      const value = JSON.parse(new TextDecoder().decode(rawBody)) as unknown;
+      // As Express's parser, which refuses any other value.
+      if (typeof value !== 'object' || value === null) {
+        throw new SyntaxError('The JSON body must be an object or an array.');
+      }
+      return value;
     } catch (error) {
       throw new HttpError(
         400,

@@ -1,3 +1,4 @@
+import { gzipSync } from 'node:zlib';
 import express from 'express';
 import { describe, expect, it } from 'vitest';
 import { Application } from '@kiotajs/core';
@@ -96,4 +97,27 @@ describe('call.rawBody on Express', () => {
     });
     expect(await response.text()).toBe('{"id":');
   });
+
+  it.each(['application/json', 'text/plain'])(
+    'gives the bytes of a compressed %s body as they arrived',
+    async (type) => {
+      const sent = gzipSync('{"id":1}');
+      const app = new Application(new ExpressEngine()).post(
+        '/hooks',
+        async ({ rawBody, readBody }) => ({
+          raw: Buffer.from(await rawBody()).toString('base64'),
+          body: (await readBody((body) => body)) ?? null,
+        }),
+      );
+      await using client = await testClient(app);
+      const response = await client.post('/hooks', {
+        body: sent,
+        headers: { 'content-type': type, 'content-encoding': 'gzip' },
+      });
+      expect(await response.json()).toEqual({
+        raw: sent.toString('base64'),
+        body: type === 'application/json' ? { id: 1 } : null,
+      });
+    },
+  );
 });

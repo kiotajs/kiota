@@ -83,10 +83,10 @@ const PROBLEM_DETAILS: JsonSchema = {
   required: ['type', 'title', 'status'],
 };
 
-/** The `400` kiota sends for a body, query or path parameter its schema refuses. */
-const VALIDATION_PROBLEM: JsonSchema = {
+/** The `400` kiota sends for a body, query or path parameter its schema refuses, extending `problem`. */
+const validationProblem = (problem: JsonSchema): JsonSchema => ({
   allOf: [
-    { $ref: '#/components/schemas/ProblemDetails' },
+    problem,
     {
       type: 'object',
       properties: {
@@ -108,7 +108,37 @@ const VALIDATION_PROBLEM: JsonSchema = {
       required: ['errors'],
     },
   ],
-};
+});
+
+/**
+ * One of kiota's own schemas in the document. The app's schemas may take its
+ * name, so the references to it get theirs once every route is described.
+ */
+class OwnSchema {
+  readonly #refs: JsonSchema[] = [];
+
+  constructor(readonly name: string) {}
+
+  /** A new reference to it. */
+  ref(): JsonSchema {
+    const ref: JsonSchema = {};
+    this.#refs.push(ref);
+    return ref;
+  }
+
+  /** Add it to `registry`, if anything refers to it. */
+  addTo(registry: SchemaRegistry, schema: () => JsonSchema): void {
+    if (this.#refs.length === 0) return;
+    const { $ref } = registry.add(this.name, schema());
+    for (const ref of this.#refs) ref.$ref = $ref;
+  }
+}
+
+/** kiota's own schemas. */
+interface OwnSchemas {
+  readonly problem: OwnSchema;
+  readonly validation: OwnSchema;
+}
 
 const PROBLEM = 'application/problem+json';
 const JSON_TYPE = 'application/json';
@@ -157,7 +187,10 @@ export function buildDocument(
   const warn = options.onWarning ?? ((): void => undefined);
   const registry = new SchemaRegistry(options.toJsonSchema, warn);
   const paths: Record<string, Record<string, unknown>> = {};
-  const used = { problem: false, validation: false };
+  const own: OwnSchemas = {
+    problem: new OwnSchema('ProblemDetails'),
+    validation: new OwnSchema('ValidationProblem'),
+  };
   const operationIds = new Set<string>();
   const under = underPrefix(prefix);
 
@@ -191,7 +224,7 @@ export function buildDocument(
     const operation = new OperationBuilder(
       route,
       registry,
-      used,
+      own,
       where,
       warn,
     ).build(path);
@@ -205,9 +238,14 @@ export function buildDocument(
     item[method] = operation;
   }
 
-  const schemas: Record<string, JsonSchema> = { ...registry.components };
-  if (used.problem || used.validation) schemas.ProblemDetails = PROBLEM_DETAILS;
-  if (used.validation) schemas.ValidationProblem = VALIDATION_PROBLEM;
+  own.validation.addTo(registry, () => {
+    // Added first, so the schema it extends has its name.
+    const problem = own.problem.ref();
+    own.problem.addTo(registry, () => PROBLEM_DETAILS);
+    return validationProblem(problem);
+  });
+  own.problem.addTo(registry, () => PROBLEM_DETAILS);
+  const schemas: Record<string, JsonSchema> = registry.components;
   const extra = options.document ?? {};
   const extraComponents = isObject(extra.components) ? extra.components : {};
   const components: Record<string, unknown> = { ...extraComponents };
@@ -231,20 +269,20 @@ export function buildDocument(
 class OperationBuilder {
   readonly #route: RouteInfo;
   readonly #registry: SchemaRegistry;
-  readonly #used: { problem: boolean; validation: boolean };
+  readonly #own: OwnSchemas;
   readonly #where: string;
   readonly #warn: (message: string) => void;
 
   constructor(
     route: RouteInfo,
     registry: SchemaRegistry,
-    used: { problem: boolean; validation: boolean },
+    own: OwnSchemas,
     where: string,
     warn: (message: string) => void,
   ) {
     this.#route = route;
     this.#registry = registry;
-    this.#used = used;
+    this.#own = own;
     this.#where = where;
     this.#warn = warn;
   }
@@ -382,12 +420,11 @@ class OperationBuilder {
       route.query !== undefined ||
       route.params !== undefined;
     if (hasInput && !('400' in responses)) {
-      this.#used.validation = true;
       responses['400'] = {
         description: 'The request is invalid.',
         content: {
           [PROBLEM]: {
-            schema: { $ref: '#/components/schemas/ValidationProblem' },
+            schema: this.#own.validation.ref(),
           },
         },
       };
@@ -416,10 +453,9 @@ class OperationBuilder {
         },
       };
     } else if (error) {
-      this.#used.problem = true;
       response.content = {
         [options.contentType ?? PROBLEM]: {
-          schema: { $ref: '#/components/schemas/ProblemDetails' },
+          schema: this.#own.problem.ref(),
         },
       };
     }

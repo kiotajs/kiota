@@ -89,6 +89,18 @@ export class SchemaRegistry {
   }
 
   /**
+   * Add `schema` to the components under `name`, or a numbered one when
+   * another schema has it, and return a reference to it.
+   */
+  add(name: string, schema: JsonSchema): JsonSchema {
+    const json = JSON.stringify(schema);
+    const final = pick(name, 'output', json, this.#raw);
+    this.#raw.set(final, json);
+    this.components[final] ??= schema;
+    return { $ref: componentRef(final) };
+  }
+
+  /**
    * The component name for each definition in `defs`: its own (made a valid
    * component name), unless a different definition already has it; then
    * `<name>Input` for input, or a number. Two definitions are the same when

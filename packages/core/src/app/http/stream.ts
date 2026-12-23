@@ -1,3 +1,6 @@
+import type { Readable } from 'node:stream';
+import type { ReadableStream } from 'node:stream/web';
+
 /** Whether `stream` can be read for its bytes, rather than only written to. */
 export function isReadable(stream: object): boolean {
   return (
@@ -16,6 +19,22 @@ export function isStream(body: unknown): body is object {
       typeof (body as { pipe?: unknown }).pipe === 'function' ||
       typeof (body as { getReader?: unknown }).getReader === 'function')
   );
+}
+
+/**
+ * Close a stream nobody began to read, such as a file a handler returned
+ * and an interceptor answered over, which would stay open. One somebody
+ * reads, such as into another stream, is theirs to close.
+ */
+export function closeUnread(stream: object): void {
+  if ('getReader' in stream) {
+    const web = stream as ReadableStream;
+    if (!web.locked) web.cancel().catch(() => undefined);
+    return;
+  }
+  const node = stream as Partial<Readable>;
+  // `null` until something reads, pipes or listens.
+  if (node.readableFlowing === null) node.destroy?.();
 }
 
 /**

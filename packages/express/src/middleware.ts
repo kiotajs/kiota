@@ -25,6 +25,7 @@ import { clientError } from './errors.js';
  *   it into a `500`;
  * - answering without calling `next` (such as a rate limiter's `429`)
  *   answers the request: the handler doesn't run, and nothing more is sent.
+ *   Once the client is gone, neither the middleware nor the handler runs.
  *
  * Several middleware run in the order given, as in `app.use(a, b)`.
  * `next('route')` and `next('router')` skip routes, which an interceptor
@@ -53,6 +54,11 @@ function run(
   const handler = handlers[index];
   if (handler === undefined) return Promise.resolve(next.handle(call));
   const { request, response } = call;
+  // The client left, or the request is answered: a middleware that answers
+  // it would never be seen to.
+  if (response.destroyed || response.writableFinished) {
+    return Promise.resolve(responded);
+  }
   return new Promise<unknown>((resolve, reject) => {
     let settled = false;
     const settle = (finish: () => void) => {

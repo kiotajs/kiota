@@ -13,7 +13,12 @@ import {
   levelEnabled,
   type Logger,
 } from '../log.js';
-import { holdError, isReadable, isStream } from '../http/stream.js';
+import {
+  closeUnread,
+  holdError,
+  isReadable,
+  isStream,
+} from '../http/stream.js';
 import { readQuery } from '../http/request.js';
 import { ResponseValidationError, type ResponseChecker } from './responses.js';
 import { ServiceRef } from './service.js';
@@ -45,6 +50,8 @@ export interface TargetSpec<Req, Res> {
 type Chain<Req, Res> = (
   call: AnyCall<Req, Res>,
   exchange: EngineExchange<Req, Res>,
+  /** Takes the streams that were returned, to close those never sent. */
+  streams: Set<object>,
 ) => Promise<unknown>;
 
 /** What the pipeline runs for one route (or the 404), its chain built once. */
@@ -91,10 +98,10 @@ export class RequestPipeline<Req, Res> {
   target(spec: TargetSpec<Req, Res>): Target<Req, Res> {
     const handle = asHandler(spec.handler);
     const { input } = spec;
-    const last: Chain<Req, Res> = async (call, exchange) => {
+    const last: Chain<Req, Res> = async (call, exchange, streams) => {
       const checked = await checkInput(call, input);
       const value = thrownIfError(await handle(checked));
-      holdError(isReply(value) ? value.body : value);
+      keepStream(value, streams);
       // Inside the chain, so interceptors see a mismatch as the handler's
       // error (a transaction interceptor rolls back).
       return this.#checkResponse(value, exchange, input);
@@ -102,7 +109,7 @@ export class RequestPipeline<Req, Res> {
     const chain = spec.interceptors.reduceRight<Chain<Req, Res>>(
       (inner, interceptor) => {
         const intercept = asInterceptor(interceptor);
-        return async (call, exchange) => {
+        return async (call, exchange, streams) => {
           let called = false;
           const next: RequestHandler<HttpEngine<Req, Res>> = {
             handle: (passed: AnyCall<Req, Res> | undefined) => {
@@ -115,10 +122,12 @@ export class RequestPipeline<Req, Res> {
               }
               called = true;
               // A plain JavaScript caller may leave the call out, as with next().
-              return inner(passed ?? call, exchange);
+              return inner(passed ?? call, exchange, streams);
             },
           };
-          return thrownIfError(await intercept(call, next));
+          const value = thrownIfError(await intercept(call, next));
+          keepStream(value, streams);
+          return value;
         };
       },
       last,
@@ -147,8 +156,22 @@ export class RequestPipeline<Req, Res> {
         : 'matched no route',
     );
     const thrown: { error?: unknown } = {};
+    const streams = new Set<object>();
     try {
-      await this.#answer(target, exchange, call, headers, thrown, trace);
+      try {
+        await this.#answer(
+          target,
+          exchange,
+          call,
+          headers,
+          thrown,
+          trace,
+          streams,
+        );
+      } finally {
+        // While the scope is open: a stream may read through its services.
+        streams.forEach(closeUnread);
+      }
     } catch (error) {
       if (cancelled(error, state)) {
         // The client is gone: nobody to answer, nothing for the engine to report.
@@ -209,10 +232,11 @@ export class RequestPipeline<Req, Res> {
     headers: CallHeaders,
     thrown: { error?: unknown },
     trace: Trace,
+    streams: Set<object>,
   ): Promise<void> {
     let value: unknown;
     try {
-      value = await target.chain(call, exchange);
+      value = await target.chain(call, exchange, streams);
       assertSendable(value, exchange);
     } catch (error) {
       thrown.error = error;
@@ -437,6 +461,14 @@ function asInterceptor<Req, Res>(
 function thrownIfError(value: unknown): unknown {
   if (value instanceof HttpError) throw value;
   return value;
+}
+
+/** Add the readable stream `value` sends, if it does, to `streams`. */
+function keepStream(value: unknown, streams: Set<object>): void {
+  const body = isReply(value) ? value.body : value;
+  if (!isStream(body) || !isReadable(body) || streams.has(body)) return;
+  holdError(body);
+  if (!(body instanceof Blob)) streams.add(body);
 }
 
 /**

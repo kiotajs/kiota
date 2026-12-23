@@ -624,4 +624,35 @@ describe('buildOpenApi', () => {
         .requestBody,
     ).not.toHaveProperty('required');
   });
+
+  it("keeps an app's own schema named as one of kiota's", async () => {
+    const Mine = z.object({ code: z.string() }).meta({ id: 'ProblemDetails' });
+    const { document } = build((app) =>
+      app.get('/a', () => 'x', {
+        query: z.object({ q: z.string() }),
+        responses: { 404: {}, 409: Mine },
+      }),
+    );
+    const schemas = document.components?.schemas;
+    expect(schemas?.ProblemDetails?.properties).toHaveProperty('code');
+    expect(schemas?.ProblemDetails2?.properties).toHaveProperty('title');
+    expect(schemas?.ValidationProblem?.allOf).toContainEqual({
+      $ref: '#/components/schemas/ProblemDetails2',
+    });
+    const content = (name: string) => ({
+      content: {
+        'application/problem+json': {
+          schema: { $ref: `#/components/schemas/${name}` },
+        },
+      },
+    });
+    expect(document.paths['/a']?.get).toMatchObject({
+      responses: {
+        400: content('ValidationProblem'),
+        404: content('ProblemDetails2'),
+        409: content('ProblemDetails'),
+      },
+    });
+    await assertValid(document);
+  });
 });

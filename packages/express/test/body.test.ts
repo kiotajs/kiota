@@ -1,12 +1,13 @@
 import { createReadStream, existsSync } from 'node:fs';
 import { once } from 'node:events';
 import { Agent, request as send } from 'node:http';
-import { Readable } from 'node:stream';
+import { connect } from 'node:net';
+import { PassThrough, Readable } from 'node:stream';
 import express from 'express';
 import { describe, expect, it } from 'vitest';
 import { Application, HttpError, reply } from '@kiotajs/core';
 import { testClient, testLogger } from '@kiotajs/testing';
-import { ExpressEngine } from '../src/index.js';
+import { ExpressEngine, middleware } from '../src/index.js';
 
 const large = { text: 'x'.repeat(200_000) };
 
@@ -251,5 +252,131 @@ describe('Streams on Express', () => {
     const response = await client.get('/');
     await new Promise((resolve) => setTimeout(resolve, 50));
     expect((await response.text()).length).toBe(5_000_000);
+  });
+});
+
+describe('Requests and replies cut short on Express', () => {
+  /** Read the first chunk of `request` and leave the rest. */
+  const readSome = async (request: express.Request): Promise<void> => {
+    await new Promise<void>((resolve) => {
+      request.once('data', () => {
+        request.pause();
+        resolve();
+      });
+    });
+  };
+
+  it.each(['a middleware interceptor', 'the handler'])(
+    'answers the next request after %s left part of an upload',
+    async (where) => {
+      const app = new Application(new ExpressEngine())
+        .post(
+          '/upload',
+          async ({ request }) => {
+            await readSome(request);
+            throw new HttpError(413);
+          },
+          where === 'the handler'
+            ? {}
+            : {
+                intercept: [
+                  middleware(async (request, _response, next) => {
+                    await readSome(request);
+                    next(new HttpError(413));
+                  }),
+                ],
+              },
+        )
+        .get('/next', () => 'answered');
+      await using client = await testClient(app);
+      const socket = connect(Number(new URL(client.url).port), '127.0.0.1');
+      let got = '';
+      const done = new Promise<void>((resolve) => {
+        socket.on('data', (chunk) => {
+          got += String(chunk);
+          if (got.includes('answered')) resolve();
+        });
+      });
+      const size = 2_000_000;
+      socket.write(
+        `POST /upload HTTP/1.1\r\nhost: a\r\ncontent-length: ${String(size)}\r\n\r\n`,
+      );
+      socket.write(Buffer.alloc(size, 'a'));
+      socket.write('GET /next HTTP/1.1\r\nhost: a\r\n\r\n');
+      await done;
+      socket.destroy();
+      expect(got).toContain('413');
+    },
+  );
+
+  it('answers a reply it cannot send without its status and headers', async () => {
+    const app = new Application(new ExpressEngine(), { log: testLogger() })
+      .get('/json', ({ response }) => {
+        response.setHeader('x-kept', 'yes');
+        return reply(
+          201,
+          { n: 1n },
+          {
+            'cache-control': 'public, max-age=60',
+          },
+        );
+      })
+      .get('/header', () =>
+        reply(200, 'x', { 'set-cookie': 'a=1', 'x-bad': 'a\nb' }),
+      );
+    await using client = await testClient(app);
+    const json = await client.get('/json');
+    expect(json.status).toBe(500);
+    expect(json.headers.get('cache-control')).toBeNull();
+    expect(json.headers.get('x-kept')).toBe('yes');
+    const header = await client.get('/header');
+    expect(header.status).toBe(500);
+    expect(header.headers.get('set-cookie')).toBeNull();
+  });
+
+  it('closes a stream an interceptor answered over', async () => {
+    const file = createReadStream(import.meta.filename);
+    const web = new ReadableStream({
+      cancel: () => {
+        cancelled = true;
+      },
+    });
+    let cancelled = false;
+    const app = new Application(new ExpressEngine())
+      .intercept(async (call, next) => {
+        await next.handle(call);
+        throw new HttpError(403);
+      })
+      .get('/file', () => file)
+      .get('/web', () => reply(200, web));
+    await using client = await testClient(app);
+    expect((await client.get('/file')).status).toBe(403);
+    expect((await client.get('/web')).status).toBe(403);
+    expect(file.destroyed).toBe(true);
+    expect(cancelled).toBe(true);
+  });
+
+  it('sends a stream an interceptor piped into another', async () => {
+    const app = new Application(new ExpressEngine())
+      .intercept(async (call, next) => {
+        const body = await (next.handle(call) as Promise<Readable>);
+        return body.pipe(new PassThrough());
+      })
+      .get('/', () => Readable.from(['a', 'b']));
+    await using client = await testClient(app);
+    expect(await (await client.get('/')).text()).toBe('ab');
+  });
+
+  it('stops with a connection open that sent no request', async () => {
+    const app = new Application(new ExpressEngine());
+    const { port } = await app.start({ host: '127.0.0.1' });
+    const socket = connect(port, '127.0.0.1');
+    socket.on('error', () => undefined);
+    await once(socket, 'connect');
+    // Until the server has taken the connection.
+    await fetch(`http://127.0.0.1:${String(port)}/`);
+    // Bun leaves the connection open, but doesn't wait for it either.
+    await app.stop();
+    socket.destroy();
   });
 });
