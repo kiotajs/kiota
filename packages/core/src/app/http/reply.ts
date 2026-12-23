@@ -60,10 +60,10 @@ export function reply<Status extends number, Body = undefined>(
  * @example
  * app.get('/report', ({ response }) => {
  *   response.sendFile('/srv/report.pdf');
- *   return responded;
+ *   return respondsItself;
  * });
  */
-export const responded: unique symbol = Symbol('kiota.responded');
+export const respondsItself: unique symbol = Symbol('kiota.respondsItself');
 
 /** Options for `HttpError`. */
 export interface HttpErrorOptions {

@@ -4,7 +4,7 @@
 
 Settings such as a database URL or a port come from outside the code: usually environment variables, which are strings,
 or a settings file, which can hold nested values. Give each feature's settings a `ConfigKey`, which carries their
-schema, and register it with `app.config(key)`: as the app starts, before the container is validated, kiota reads the
+schema, and register it with `app.config(key)`: as the app starts, before the container is built, kiota reads the
 app's config source (`process.env` by default), checks it against the schema and registers the typed result under the
 key, so services take it as a dependency like any value. If any setting is wrong, `start` fails with one `ConfigError`
 listing every problem of every key, and nothing listens.

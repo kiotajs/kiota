@@ -8,7 +8,7 @@ import type { Schema, StandardSchema } from '../http/schema.js';
  * as `call.input`. Tools such as `@kiotajs/openapi` read them from
  * `app.routes()` to describe the route.
  */
-export interface RouteInput {
+export interface RouteInputSchemas {
   /** The request body's schema. */
   readonly body?: Schema<unknown>;
   /** The query string's schema: an object with a string for each key given once, and an array of strings for a key given more than once. */
@@ -21,9 +21,9 @@ export interface RouteInput {
  * One response a route can send: its body's schema, or an object with a
  * description, a schema, a content type and headers. What the handler
  * returns must fit the schema, at compile time and at run time, and is sent
- * as the schema returns it (see `ApplicationOptions.responses`).
+ * as the schema returns it (see `ApplicationOptions.onResponseMismatch`).
  */
-export type ResponseDoc =
+export type ResponseSpec =
   | StandardSchema
   | {
       readonly description?: string;
@@ -44,13 +44,13 @@ export type ResponseDoc =
 
 /** The responses a route sends, by status, such as `{ 201: Order, 404: { description: 'No such cart' } }`. */
 export interface RouteResponses {
-  readonly [status: number]: ResponseDoc;
+  readonly [status: number]: ResponseSpec;
   /** Any other status. */
-  readonly default?: ResponseDoc;
+  readonly default?: ResponseSpec;
 }
 
 /** What a route promises: where it answers, what it takes and what it sends. */
-export interface RouteContract extends RouteInput {
+export interface RouteContract extends RouteInputSchemas {
   readonly method: HttpMethod;
   /** The full path, such as `/admin/shops/:shopId/orders`. */
   readonly path: string;
@@ -69,9 +69,9 @@ export type SchemaOutput<S> =
       : never;
 
 /** What the input schemas `options` declares return: the handler's `call.input`. */
-export type InputOf<O extends RouteInput> = {
+export type InputOf<O extends RouteInputSchemas> = {
   readonly [
-    K in keyof O as K extends keyof RouteInput
+    K in keyof O as K extends keyof RouteInputSchemas
       ? undefined extends O[K]
         ? never
         : K

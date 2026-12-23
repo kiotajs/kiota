@@ -260,7 +260,7 @@ resolve what handles it from the scope, and dispose the scope when the response 
 services, such as a database transaction, are then closed with the request, and `container.dispose()` at shutdown closes
 any scope still open, then the singletons.
 
-[`Application`](../application.md) does all of this for you, on Express or another engine, and validates the container
+[`Application`](../application.md) does all of this for you, on Express or another engine, and builds the container
 before it listens. Use it rather than wiring scopes to a server by hand.
 
 ### Disposing scopes

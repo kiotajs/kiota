@@ -92,14 +92,14 @@ export interface BuildOptions {
    * request. An alias whose chain ends at one of them counts as resolving,
    * since it does in a scope that has the value.
    */
-  readonly scopeValues?: Iterable<Key>;
+  readonly scopeKeys?: Iterable<Key>;
   /**
    * Also build every scoped service once, in a throwaway scope that is
-   * disposed afterwards, with a stand-in for each key in `scopeValues`.
+   * disposed afterwards, with a stand-in for each key in `scopeKeys`.
    * A service that uses a stand-in while it is built (reads the request,
    * say) is skipped, since only a real scope can build it. Off by default.
    */
-  readonly scoped?: boolean;
+  readonly buildScoped?: boolean;
 }
 
 /** One registration that `build` could not build or follow. */
@@ -126,7 +126,7 @@ export type ContainerEvent =
       readonly key: Key;
       readonly lifetime: Lifetime;
       /** How long it took, in milliseconds. */
-      readonly ms: number;
+      readonly duration: number;
       /** Set when it failed: what the factory or disposal threw. */
       readonly error?: unknown;
     };

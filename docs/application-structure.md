@@ -37,7 +37,7 @@ import {
   type HttpEngine,
   type Interceptor,
   type Module,
-  type RequestHandler,
+  type Handler,
 } from '@kiotajs/core';
 import { ExpressEngine } from '@kiotajs/express';
 import { testClient } from '@kiotajs/testing';
@@ -62,7 +62,7 @@ export class UserRepository {
 // users/handlers.ts: singletons that read the request from the call.
 const NewUser = z.object({ name: z.string().min(1) });
 
-export class CreateUserHandler implements RequestHandler {
+export class CreateUserHandler implements Handler {
   constructor(private readonly users: UserRepository) {}
   async handle(call: Call): Promise<unknown> {
     const { name } = await call.readBody(NewUser);
@@ -71,7 +71,7 @@ export class CreateUserHandler implements RequestHandler {
   }
 }
 
-export class GetUserHandler implements RequestHandler {
+export class GetUserHandler implements Handler {
   constructor(private readonly users: UserRepository) {}
   handle({ params }: Call<HttpEngine, { readonly id: string }>): unknown {
     const { id } = params;
@@ -81,7 +81,7 @@ export class GetUserHandler implements RequestHandler {
 
 // users/require-user.ts: only signed-in callers may create users.
 export class RequireUser implements Interceptor {
-  intercept(call: Call, next: RequestHandler): unknown {
+  intercept(call: Call, next: Handler): unknown {
     if (!call.headers.has('x-user')) throw new HttpError(401);
     return next.handle(call);
   }
@@ -98,7 +98,7 @@ export const users: Module = (app) => {
   app.exception(UserNotFoundError, 404).group('/users', (group) => {
     group
       .post('/', service(CreateUserHandler), {
-        intercept: [service(RequireUser)],
+        interceptors: [service(RequireUser)],
       })
       .get('/:id', service(GetUserHandler));
   });

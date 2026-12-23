@@ -103,7 +103,7 @@ export interface CallOf<
    * the engine doesn't have the bytes, such as on Express when middleware
    * of your own parsed the body without `keepRawBody`.
    */
-  rawBody(this: void): Promise<Uint8Array>;
+  readRawBody(this: void): Promise<Uint8Array>;
   /**
    * Aborts when the client goes away before the response is complete, such
    * as a closed browser tab or a client timeout, or when `stop` ends the
@@ -278,12 +278,12 @@ export function makeCall<Req, Res>(
       body ??= Promise.resolve(source.readBody());
       return validate(await body, schema, 'The request body is invalid.', []);
     },
-    rawBody: () => (raw ??= readRawBody(source)),
+    readRawBody: () => (raw ??= readRawBody(source)),
   };
   return { call, headers, state };
 }
 
-/** `call.rawBody`: the engine's bytes, or an `ApplicationError` when it kept none. */
+/** `call.readRawBody`: the engine's bytes, or an `ApplicationError` when it kept none. */
 async function readRawBody<Req, Res>(
   source: CallSource<Req, Res>,
 ): Promise<Uint8Array> {
@@ -291,8 +291,8 @@ async function readRawBody<Req, Res>(
   if (bytes === undefined) {
     throw new ApplicationError(
       source.readRawBody === undefined
-        ? 'call.rawBody: this engine gives no raw request bodies.'
-        : "call.rawBody: the engine didn't keep this request's body bytes (see its docs on raw bodies).",
+        ? 'call.readRawBody: this engine gives no raw request bodies.'
+        : "call.readRawBody: the engine didn't keep this request's body bytes (see its docs on raw bodies).",
     );
   }
   return bytes;

@@ -86,17 +86,17 @@ describe('Tracing', () => {
     const lines: string[] = [];
     const app = new Application(new FakeEngine(), { log: recordingLog(lines) })
       .onStart(() => undefined)
-      .onStop(() => undefined)
+      .onStopped(() => undefined)
       .get('/', () => 'home');
     await app.start({ port: 3000 });
     await app.stop({ timeout: 50 });
     expect(traced(lines)).toEqual([
       'Read 0 configuration entries',
-      'Validated the container',
+      'Built the container',
       'Route GET /',
       'Running 1 start hook',
       'Stopping the engine, waiting at most 50ms for requests in flight',
-      'Running 1 stop hook',
+      'Running 1 stopped hook',
       'Disposing the container',
     ]);
   });

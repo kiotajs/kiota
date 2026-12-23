@@ -30,7 +30,7 @@ export interface TestRequest {
   readonly headers: Headers;
   /** The body, as an engine would have parsed it (a JSON value). */
   readonly body: unknown;
-  /** The body's bytes, for `call.rawBody`; see `TestEngineRequestOptions.rawBody`. */
+  /** The body's bytes, for `call.readRawBody`; see `TestEngineRequestOptions.rawBody`. */
   readonly rawBody?: Uint8Array;
   /** What `call.signal` follows; see `TestEngineRequestOptions.signal`. */
   readonly signal?: AbortSignal;
@@ -65,7 +65,7 @@ export interface TestEngineRequestOptions {
    */
   readonly body?: unknown;
   /**
-   * The body's bytes, for `call.rawBody`: bytes, or a string sent as UTF-8.
+   * The body's bytes, for `call.readRawBody`: bytes, or a string sent as UTF-8.
    * Defaults to `body` as sent: a string or bytes as they are, any other
    * value as JSON text, none when there is no body.
    */
@@ -111,8 +111,8 @@ type Handle = EngineFallback<TestRequest, TestResponse>;
  * await app.stop();
  */
 export class TestEngine implements HttpEngine<TestRequest, TestResponse> {
-  readonly request = TestEngineRequest;
-  readonly response = TestEngineResponse;
+  readonly requestKey = TestEngineRequest;
+  readonly responseKey = TestEngineResponse;
   readonly #routes: EngineRoute<TestRequest, TestResponse>[] = [];
   /** The calls in flight, each with a function that rejects it. */
   readonly #pending = new Map<Promise<unknown>, (error: Error) => void>();

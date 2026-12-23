@@ -91,7 +91,7 @@ describe('bodyLimit', () => {
   ): Promise<number> => {
     const app = make(options)
       .post('/json', ({ readBody }) => readBody(() => 'ok'))
-      .post('/raw', async ({ rawBody }) => (await rawBody()).length);
+      .post('/raw', async ({ readRawBody }) => (await readRawBody()).length);
     const { url } = await app.start({ host: '127.0.0.1' });
     const response = await fetch(url + path, {
       method: 'POST',

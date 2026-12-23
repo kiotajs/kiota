@@ -131,17 +131,17 @@ function matches(route: RoutePath, path: string): boolean {
 /**
  * Throw if a route, or the app's own interceptors (which also run for
  * unmatched requests), name a key that `container` doesn't have and that
- * isn't one of `scopeValues`: a handler or interceptor with `service`, or
+ * isn't one of `scopeKeys`: a handler or interceptor with `service`, or
  * a service a function takes with `inject`.
  */
 export function assertKeysRegistered<Req, Res>(
   routes: readonly Route<Req, Res>[],
   appInterceptors: readonly InterceptorLike<Engine<Req, Res>>[],
   container: Container,
-  scopeValues: readonly Key[] = [],
+  scopeKeys: readonly Key[] = [],
 ): void {
   const missing = new Set<string>();
-  const present = new Set<Key>(scopeValues);
+  const present = new Set<Key>(scopeKeys);
   const need = (key: Key): void => {
     if (!present.has(key) && !container.has(key)) {
       missing.add(describeKey(key));

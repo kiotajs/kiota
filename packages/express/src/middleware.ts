@@ -1,9 +1,9 @@
 import type { NextFunction, RequestHandler } from 'express';
 import {
-  responded,
+  respondsItself,
   type Call,
   type InterceptorFunction,
-  type RequestHandler as KiotaHandler,
+  type Handler as KiotaHandler,
 } from '@kiotajs/core';
 import type { ExpressEngine } from './engine.js';
 import { clientError } from './errors.js';
@@ -11,7 +11,7 @@ import { clientError } from './errors.js';
 /**
  * Express middleware as an interceptor, to put it on a group or a route
  * rather than on the whole Express app: `admin.intercept(middleware(cors()))`,
- * or a route's `intercept` option. It runs in the interceptor's place, with
+ * or a route's `interceptors` option. It runs in the interceptor's place, with
  * the route's `req` and `res`:
  *
  * - `next()` goes on to the next interceptor and the handler;
@@ -57,7 +57,7 @@ function run(
   // The client left, or the request is answered: a middleware that answers
   // it would never be seen to.
   if (response.destroyed || response.writableFinished) {
-    return Promise.resolve(responded);
+    return Promise.resolve(respondsItself);
   }
   return new Promise<unknown>((resolve, reject) => {
     let settled = false;
@@ -71,7 +71,7 @@ function run(
     // The middleware answered the request itself.
     const answered = () => {
       settle(() => {
-        resolve(responded);
+        resolve(respondsItself);
       });
     };
     const proceed: NextFunction = (error?: unknown) => {

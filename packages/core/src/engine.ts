@@ -2,7 +2,7 @@
 // core's own request plumbing, so an engine or a test tool handles a
 // request the way the app does. Apps need none of it.
 export type {
-  EngineAddress,
+  ApplicationAddress,
   EngineExchange,
   EngineFallback,
   EngineRoute,

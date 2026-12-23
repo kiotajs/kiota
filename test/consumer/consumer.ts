@@ -7,7 +7,7 @@ import {
   HttpError,
   Token,
   type Call,
-  type EngineAddress,
+  type ApplicationAddress,
   type Scope,
 } from '@kiotajs/core';
 import {
@@ -81,7 +81,7 @@ export async function run(): Promise<void> {
   }
 }
 
-export function where(address: EngineAddress): string {
+export function where(address: ApplicationAddress): string {
   return `${address.url} (${address.host}:${String(address.port)})`;
 }
 

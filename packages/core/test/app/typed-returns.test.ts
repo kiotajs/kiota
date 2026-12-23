@@ -4,10 +4,10 @@ import {
   Application,
   HttpError,
   reply,
-  responded,
+  respondsItself,
   service,
   type Call,
-  type RequestHandler,
+  type Handler,
   type Routes,
 } from '../../src/index.js';
 import type { JsonOf } from '../../src/app/routing/returns.js';
@@ -80,7 +80,7 @@ describe('Typed handler returns', () => {
           if (params.id === 'gone') throw new HttpError(404);
           if (params.id === 'new') return reply(201, { id: 'o2' });
           if (params.id === 'none') return undefined;
-          if (params.id === 'file') return responded;
+          if (params.id === 'file') return respondsItself;
           if (params.id === 'error') return new HttpError(500);
           return row;
         },
@@ -96,7 +96,7 @@ describe('Typed handler returns', () => {
   });
 
   it('leaves unchecked what it can’t know', () => {
-    class OrderHandler implements RequestHandler {
+    class OrderHandler implements Handler {
       handle(): unknown {
         return { id: 1 };
       }
@@ -117,12 +117,12 @@ describe('Typed handler returns', () => {
   });
 
   it('checks what a handler service returns', () => {
-    class Good implements RequestHandler {
+    class Good implements Handler {
       handle() {
         return row;
       }
     }
-    class Bad implements RequestHandler {
+    class Bad implements Handler {
       handle() {
         return { id: 1 };
       }

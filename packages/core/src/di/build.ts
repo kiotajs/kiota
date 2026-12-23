@@ -16,9 +16,9 @@ import type { BuildOptions, BuildFailure } from './types.js';
  * ones, and follows every alias, collecting each failure instead of
  * stopping at the first. A service that several registrations need, and
  * that fails, is reported once, under the first of them. An alias may end
- * at a key in `options.scopeValues`, which scopes provide. With
+ * at a key in `options.scopeKeys`, which scopes provide. With
  * `options.scoped`, then builds every scoped service in a throwaway scope
- * (see `checkScoped`). Stops with `DisposedError` if the container is
+ * (see `buildScopedServices`). Stops with `DisposedError` if the container is
  * disposed meanwhile.
  *
  * One at a time on purpose. Started together, an async singleton would
@@ -31,7 +31,7 @@ export async function buildContainer(
 ): Promise<BuildFailure[]> {
   const { registry, root } = resolution;
   root.assertOpen();
-  const scopeValues = new Set<Key>(options.scopeValues);
+  const scopeKeys = new Set<Key>(options.scopeKeys);
   const failures: BuildFailure[] = [];
   const reported = new ReportedFailures(resolution);
   const report = (key: Key, error: unknown): void => {
@@ -41,7 +41,7 @@ export async function buildContainer(
     if (registration.kind === 'alias') {
       root.assertOpen();
       try {
-        registry.assertAliasResolves(key, scopeValues);
+        registry.assertAliasResolves(key, scopeKeys);
       } catch (error) {
         report(key, error);
       }
@@ -55,8 +55,8 @@ export async function buildContainer(
       if (provider.lifetime !== 'singleton') {
         // Not built here (scoped ones only with `scoped`): check the keys a
         // `class(X, [deps])` registration names, without building.
-        if (provider.lifetime === 'transient' || options.scoped !== true) {
-          checkDeps(resolution, provider, key, scopeValues, report);
+        if (provider.lifetime === 'transient' || options.buildScoped !== true) {
+          checkDeps(resolution, provider, key, scopeKeys, report);
         }
         continue;
       }
@@ -72,25 +72,25 @@ export async function buildContainer(
       }
     }
   }
-  if (options.scoped === true) {
-    await checkScoped(resolution, scopeValues, report);
+  if (options.buildScoped === true) {
+    await buildScopedServices(resolution, scopeKeys, report);
   }
   return failures;
 }
 
-/** Stands for the scope `checkScoped` opens, in a report that disposing it failed. */
+/** Stands for the scope `buildScopedServices` opens, in a report that disposing it failed. */
 const THROWAWAY = new Token<never>('the throwaway scope');
 
 /**
  * Builds every scoped service once in a throwaway scope, where each key in
- * `scopeValues` is a stand-in that throws when used. A service whose build
+ * `scopeKeys` is a stand-in that throws when used. A service whose build
  * fails because it used a stand-in is skipped: only a real scope can tell.
- * A key in `scopeValues` that can't take a scope value is reported. The
+ * A key in `scopeKeys` that can't take a scope value is reported. The
  * scope is disposed afterwards, and a disposal failure is reported too.
  */
-async function checkScoped(
+async function buildScopedServices(
   resolution: Resolution,
-  scopeValues: ReadonlySet<Key>,
+  scopeKeys: ReadonlySet<Key>,
   report: (key: Key, error: unknown) => void,
 ): Promise<void> {
   const { registry, root } = resolution;
@@ -100,7 +100,7 @@ async function checkScoped(
     for (const real of realErrors(error)) report(key, real);
   };
   try {
-    for (const key of scopeValues) {
+    for (const key of scopeKeys) {
       try {
         registry.registerScopeValue(key, standIn(key), store);
       } catch (error) {
@@ -137,18 +137,18 @@ async function checkScoped(
 
 /**
  * Report each key `provider` names as a dependency that nothing provides:
- * no registration (following aliases) and not one of `scopeValues`.
+ * no registration (following aliases) and not one of `scopeKeys`.
  */
 function checkDeps(
   resolution: Resolution,
   provider: FactoryProvider,
   key: Key,
-  scopeValues: ReadonlySet<Key>,
+  scopeKeys: ReadonlySet<Key>,
   report: (key: Key, error: unknown) => void,
 ): void {
   const { registry } = resolution;
   for (const dep of provider.deps ?? []) {
-    if (scopeValues.has(dep)) continue;
+    if (scopeKeys.has(dep)) continue;
     const found = registry.lookup(dep, undefined);
     if (found?.kind === 'multi') {
       report(
@@ -168,7 +168,7 @@ function checkDeps(
       continue;
     }
     try {
-      registry.assertAliasResolves(dep, scopeValues);
+      registry.assertAliasResolves(dep, scopeKeys);
     } catch (error) {
       report(key, error);
     }

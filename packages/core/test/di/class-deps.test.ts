@@ -158,14 +158,14 @@ describe('class with dependencies', () => {
     const container = new Container()
       .alias(Aliased, Options)
       .class(Mailer, [Aliased], { lifetime: 'transient' });
-    expect(await failuresOf(container, { scopeValues: [Options] })).toEqual([]);
+    expect(await failuresOf(container, { scopeKeys: [Options] })).toEqual([]);
     expect(
       await failuresOf(
         new Container().class(Mailer, [Aliased], {
           lifetime: 'transient',
         }),
         {
-          scopeValues: [Aliased],
+          scopeKeys: [Aliased],
         },
       ),
     ).toEqual([]);

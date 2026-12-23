@@ -6,8 +6,8 @@ import { testClient } from '@kiotajs/testing';
 import { ExpressEngine, keepRawBody } from '../src/index.js';
 
 const echo = (engine: ExpressEngine) =>
-  new Application(engine).post('/hooks', async ({ readBody, rawBody }) => {
-    const bytes = await rawBody();
+  new Application(engine).post('/hooks', async ({ readBody, readRawBody }) => {
+    const bytes = await readRawBody();
     return {
       parsed: await readBody((body) => body),
       raw: new TextDecoder().decode(bytes),
@@ -15,7 +15,7 @@ const echo = (engine: ExpressEngine) =>
     };
   });
 
-describe('call.rawBody on Express', () => {
+describe('call.readRawBody on Express', () => {
   it('keeps the exact bytes of a JSON body in the default app', async () => {
     await using client = await testClient(echo(new ExpressEngine()));
     const sent = '{ "id" : 1,\n "ok": true }';
@@ -80,8 +80,8 @@ describe('call.rawBody on Express', () => {
     const seen: string[] = [];
     const app = new Application(new ExpressEngine()).post(
       '/hooks',
-      async ({ readBody, rawBody }) => {
-        seen.push(new TextDecoder().decode(await rawBody()));
+      async ({ readBody, readRawBody }) => {
+        seen.push(new TextDecoder().decode(await readRawBody()));
         return readBody((body) => body);
       },
     );
@@ -97,7 +97,7 @@ describe('call.rawBody on Express', () => {
   it('gives the bytes of a malformed JSON body', async () => {
     const app = new Application(new ExpressEngine()).post(
       '/hooks',
-      async ({ rawBody }) => new TextDecoder().decode(await rawBody()),
+      async ({ readRawBody }) => new TextDecoder().decode(await readRawBody()),
     );
     await using client = await testClient(app);
     const response = await client.post('/hooks', {
@@ -113,8 +113,8 @@ describe('call.rawBody on Express', () => {
       const sent = gzipSync('{"id":1}');
       const app = new Application(new ExpressEngine()).post(
         '/hooks',
-        async ({ rawBody, readBody }) => ({
-          raw: Buffer.from(await rawBody()).toString('base64'),
+        async ({ readRawBody, readBody }) => ({
+          raw: Buffer.from(await readRawBody()).toString('base64'),
           body:
             type === 'application/json' ? await readBody((body) => body) : null,
         }),

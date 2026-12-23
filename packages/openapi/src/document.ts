@@ -1,7 +1,7 @@
 import { STATUS_CODES } from 'node:http';
 import {
   ApplicationError,
-  type ResponseDoc,
+  type ResponseSpec,
   type RouteInfo,
   type Schema,
 } from '@kiotajs/core';
@@ -410,7 +410,7 @@ class OperationBuilder {
     const responses: Record<string, unknown> = {};
     for (const [status, doc] of Object.entries(route.responses ?? {}) as [
       string,
-      ResponseDoc | undefined,
+      ResponseSpec | undefined,
     ][]) {
       if (doc === undefined) continue;
       responses[status] = this.#response(status, doc);
@@ -435,7 +435,7 @@ class OperationBuilder {
     return responses;
   }
 
-  #response(status: string, doc: ResponseDoc): Record<string, unknown> {
+  #response(status: string, doc: ResponseSpec): Record<string, unknown> {
     const options = '~standard' in doc ? { schema: doc } : doc;
     const code = Number(status);
     const error = Number.isInteger(code) && code >= 400;

@@ -1,9 +1,9 @@
 import type { AbstractConstructor, Container, Key } from '../../di/index.js';
 import type { ConfigKey } from '../config.js';
-import type { EngineAddress, HttpEngine, HttpMethod } from '../engine.js';
+import type { ApplicationAddress, HttpEngine, HttpMethod } from '../engine.js';
 import type { JoinPath, RouteParams } from '../http/params.js';
 import type { Logger } from '../log.js';
-import type { InputOf, RouteInput } from '../request/contract.js';
+import type { InputOf, RouteInputSchemas } from '../request/contract.js';
 import type {
   ExceptionHandler,
   HandlerLike,
@@ -23,7 +23,7 @@ export type RouteHandler<
   E extends HttpEngine,
   Prefix extends string,
   Path extends string,
-  O extends RouteInput,
+  O extends RouteInputSchemas,
   R,
 > = HandlerLike<E, RouteParams<Prefix, Path>, InputOf<NoInfer<Given<O>>>, R> &
   CheckReturn<NoInfer<O>, NoInfer<R>>;
@@ -34,7 +34,7 @@ export type RouteHandler<
  * a call, such as `inject([...], (service, call) => ...)` on a route with
  * no options, would get no type for its call.
  */
-type Given<O> = [O] extends [never] ? RouteInput : O;
+type Given<O> = [O] extends [never] ? RouteInputSchemas : O;
 
 /**
  * Adds routes and interceptors: the application itself, or one of its
@@ -196,7 +196,7 @@ export interface Routes<
 export type LifecycleHook = () => unknown;
 
 /** Runs once the engine listens, with the address it listens on. */
-export type ReadyHook = (address: EngineAddress) => unknown;
+export type ReadyHook = (address: ApplicationAddress) => unknown;
 
 /**
  * What a module sees of the application: everything used to set it up,
@@ -228,14 +228,14 @@ export interface ApplicationSetup<
    * such as event streams and long polls, since `stop` waits for them until
    * its timeout. Its `reason` is an `HttpError` 503, which answers a request
    * whose work rejects with it. Services get it from the container as
-   * `Stopping`.
+   * `StopSignal`.
    */
-  readonly stopping: AbortSignal;
+  readonly stopSignal: AbortSignal;
   /**
    * Register the configuration `key` stands for, read from the app's
    * config source (`ApplicationOptions.config`, by default `process.env`)
    * and checked against the key's schema (only its `section` of the source,
-   * when it has one) as the app starts, before the container is validated.
+   * when it has one) as the app starts, before the container is built.
    * Services take it as a dependency like any value. If any configuration
    * is invalid, `start` fails with one `ConfigError` listing every problem.
    * The value is frozen: its plain objects and arrays can't be changed.
@@ -248,7 +248,7 @@ export interface ApplicationSetup<
    * `call.scope.value`, such as the signed-in user, as the module that adds
    * the interceptor knows it. `start` then counts the key as provided by
    * every request scope: an alias to it isn't reported as pointing at
-   * nothing, and with `ApplicationOptions.checks.scoped` the scoped
+   * nothing, and with `ApplicationOptions.buildScoped` the scoped
    * services that need it are checked with a stand-in for it. The engine's
    * request and response keys are always counted. Declaring a key twice is
    * harmless.
@@ -256,7 +256,7 @@ export interface ApplicationSetup<
   declareScopeValue(key: Key): this;
   /**
    * Run `hook` as the app starts: once the configuration is read, the
-   * container validated and the routes handed to the engine, before the
+   * container built and the routes handed to the engine, before the
    * engine listens, so no request arrives before it is done. Set up the
    * engine from configuration here, such as Express middleware whose
    * options (CORS origins, say) come from `app.config`: `ExpressEngine`
@@ -286,7 +286,7 @@ export interface ApplicationSetup<
    * work). Hooks run in reverse order of adding; a failing one doesn't stop
    * the others or the disposal, and its error is rethrown by `stop`.
    */
-  onStop(hook: LifecycleHook): this;
+  onStopped(hook: LifecycleHook): this;
   /**
    * Run `hook` once each request is answered, unmatched ones included, with
    * the status sent and the error thrown, if any. Unlike an interceptor, it

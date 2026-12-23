@@ -33,7 +33,7 @@ import {
   service,
   type Call,
   type HttpEngine,
-  type RequestHandler,
+  type Handler,
   type Scope,
 } from '@kiotajs/core';
 import { ExpressEngine, type ExpressModule } from '@kiotajs/express';
@@ -99,7 +99,7 @@ class UnitOfWork {
   }
 }
 
-class CheckoutHandler implements RequestHandler {
+class CheckoutHandler implements Handler {
   constructor(private readonly unitOfWork: UnitOfWork) {}
 
   handle({
@@ -150,10 +150,10 @@ Things to know:
 - A singleton that depends on `Database` keeps the container's database even inside a unit of work. If a service must
   join the transaction, make it `scoped`; if it must not (an audit log that should survive a rollback), a singleton is
   the way to say so.
-- `start` builds singletons but not scoped services (see [validation](di/validation.md#validation-at-startup)). It
+- `start` builds singletons but not scoped services (see [building at startup](di/building.md#building-at-startup)). It
   checks that the keys `CartService` names are registered, but a `CartService` constructor that throws shows up on the
   first checkout. Turn on
-  [`checks.scoped`](lifecycle.md#check-scoped-services-at-start) to have `start` build each scoped service once, or
+  [`buildScoped`](lifecycle.md#build-scoped-services-at-start) to have `start` build each scoped service once, or
   test the route.
 - The other way is to keep the services singletons and pass the transaction to each method (`create(tx, cart)`). It
   needs no scope, but every method that writes takes the transaction as a parameter.
@@ -376,7 +376,7 @@ complete recipe, with the wait that lets a load balancer stop sending traffic be
 ## Webhooks
 
 A payment gateway or a code host signs each webhook with a shared secret: an HMAC of the body's bytes, sent in a header.
-Check it against `call.rawBody()`, the bytes as they arrived, not the parsed body, which can differ in spacing or key
+Check it against `call.readRawBody()`, the bytes as they arrived, not the parsed body, which can differ in spacing or key
 order. [Raw request bodies](express.md#raw-request-bodies) says when `ExpressEngine` keeps the bytes: its default app
 does for JSON. An interceptor on the webhook routes keeps the check in one place, and answers `401` when it fails.
 
@@ -396,7 +396,7 @@ const sign = (bytes: Uint8Array) =>
   createHmac('sha256', secret).update(bytes).digest('hex');
 
 const signed: InterceptorFunction = async (call, next) => {
-  const expected = Buffer.from(sign(await call.rawBody()));
+  const expected = Buffer.from(sign(await call.readRawBody()));
   const given = Buffer.from(call.headers.get('x-signature') ?? '');
   if (given.length !== expected.length || !timingSafeEqual(given, expected)) {
     throw new HttpError(401, 'Invalid signature');
@@ -433,6 +433,6 @@ try {
 }
 ```
 
-`call.rawBody()` works for any content type, such as a gateway's form bodies. If your Express app parses them itself,
+`call.readRawBody()` works for any content type, such as a gateway's form bodies. If your Express app parses them itself,
 give the parser `verify: keepRawBody` (see [Raw request bodies](express.md#raw-request-bodies)). Answer
 `2xx` once the event is recorded, since most gateways send it again after any other answer.

@@ -212,7 +212,7 @@ try {
 ```
 
 Because the keys are named up front,
-[`build`](validation.md) checks them even for services it doesn't build, such as transient ones. For an async service
+[`build`](building.md) checks them even for services it doesn't build, such as transient ones. For an async service
 (its key typed as a promise), an optional one, a multi list or any setup, use `factory`.
 
 ### `alias(key, target)`

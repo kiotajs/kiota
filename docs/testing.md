@@ -163,7 +163,7 @@ console.log((log.entries[1]?.data[0] as Error).message); // The database is down
 ## Unit tests
 
 A unit test builds the handler with its dependencies, or test doubles, and calls it with a `testCall`. For an
-interceptor, `next` can be a stub `RequestHandler`:
+interceptor, `next` can be a stub `Handler`:
 
 ```ts
 import {
@@ -171,11 +171,11 @@ import {
   type Call,
   type HttpEngine,
   type Interceptor,
-  type RequestHandler,
+  type Handler,
 } from '@kiotajs/core';
 import { testCall } from '@kiotajs/testing';
 
-class UserHandler implements RequestHandler {
+class UserHandler implements Handler {
   constructor(private readonly names: ReadonlyMap<string, string>) {}
   handle({ params }: Call<HttpEngine, { readonly id: string }>): unknown {
     const { id } = params;

@@ -57,7 +57,7 @@ describe('middleware', () => {
           handled = true;
           return 'ok';
         },
-        { intercept: [middleware(limiter)] },
+        { interceptors: [middleware(limiter)] },
       ),
     );
 
@@ -78,7 +78,7 @@ describe('middleware', () => {
         .onResponse((_request, { status }) => {
           statuses.push(status);
         })
-        .get('/', () => 'ok', { intercept: [middleware(limiter)] }),
+        .get('/', () => 'ok', { interceptors: [middleware(limiter)] }),
     );
     expect((await client.get('/')).status).toBe(429);
     await new Promise((resolve) => setTimeout(resolve, 20));
@@ -91,7 +91,7 @@ describe('middleware', () => {
     };
     await using client = await testClient(
       app().get('/later', () => 'handler', {
-        intercept: [middleware(later)],
+        interceptors: [middleware(later)],
       }),
     );
     const response = await client.get('/later');
@@ -134,7 +134,7 @@ describe('middleware', () => {
     await using client = await testClient(
       new Application(new ExpressEngine({ express: express() }))
         .post('/notes', ({ request }) => request.body as unknown, {
-          intercept: [middleware(express.json())],
+          interceptors: [middleware(express.json())],
         })
         .exception(Error, 500),
     );
@@ -158,8 +158,10 @@ describe('middleware', () => {
     };
     await using client = await testClient(
       app()
-        .get('/throws', () => 'never', { intercept: [middleware(throws)] })
-        .get('/rejects', () => 'never', { intercept: [middleware(rejects)] }),
+        .get('/throws', () => 'never', { interceptors: [middleware(throws)] })
+        .get('/rejects', () => 'never', {
+          interceptors: [middleware(rejects)],
+        }),
     );
     expect((await client.get('/throws')).status).toBe(403);
     expect((await client.get('/rejects')).status).toBe(401);
@@ -175,7 +177,7 @@ describe('middleware', () => {
       };
     await using client = await testClient(
       app().get('/', () => order.join(','), {
-        intercept: [middleware(step('a'), step('b'))],
+        interceptors: [middleware(step('a'), step('b'))],
       }),
     );
     expect(await (await client.get('/')).text()).toBe('a,b');
@@ -187,7 +189,7 @@ describe('middleware', () => {
     };
     await using client = await testClient(
       app()
-        .get('/', () => 'never', { intercept: [middleware(skip)] })
+        .get('/', () => 'never', { interceptors: [middleware(skip)] })
         .exception(TypeError, (error) => ({ message: error.message })),
     );
     expect(await (await client.get('/')).json()).toEqual({
@@ -246,7 +248,7 @@ describe('middleware', () => {
           end();
         })
         .get('/', () => 'x', {
-          intercept: [
+          interceptors: [
             async (call, next) => {
               socket.destroy();
               await once(call.response, 'close');

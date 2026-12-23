@@ -91,7 +91,7 @@ Things to notice:
   factories.
 - [Resolving services](resolution.md): `get` and friends, lifetimes, scopes and scope values.
 - [Disposal](disposal.md): how and in which order the container closes what it built.
-- [Validation and errors](validation.md): checking the container at startup, observing it, and reading its errors.
+- [Building and errors](building.md): checking the container at startup, observing it, and reading its errors.
 - [Testing with the container](testing.md): test doubles and replacing a registration.
 - [Patterns and pitfalls](patterns.md)
 - [Container API](reference.md)

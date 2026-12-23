@@ -39,7 +39,7 @@ describe('testClient', () => {
   it('stops the app on close', async () => {
     let stopped = false;
     const app = new Application(new ExpressEngine())
-      .onStop(() => {
+      .onStopped(() => {
         stopped = true;
       })
       .get('/', () => 'ok');
@@ -56,7 +56,7 @@ describe('testClient options and responses', () => {
   it('derives a client with more default headers, sharing the app', async () => {
     let stops = 0;
     const app = new Application(new ExpressEngine())
-      .onStop(() => {
+      .onStopped(() => {
         stops += 1;
       })
       .get('/whoami', ({ headers }) => ({

@@ -6,7 +6,7 @@ import {
   Token,
   inject,
   type Call,
-  type RequestHandler,
+  type Handler,
 } from '../../src/index.js';
 import type { TestRequest } from '@kiotajs/testing';
 import { FakeEngine } from './fake-engine.js';
@@ -94,7 +94,7 @@ describe('inject', () => {
           '/',
           inject([key('config'), User], () => 'never'),
           {
-            intercept: [
+            interceptors: [
               inject([Prefix], (_p, call, next) => next.handle(call)),
             ],
           },
@@ -120,7 +120,7 @@ describe('inject', () => {
       })
       .get(
         '/',
-        inject([engine.request, User], (request, user) => {
+        inject([engine.requestKey, User], (request, user) => {
           expectTypeOf(request).toEqualTypeOf<TestRequest>();
           return `${request.method} ${user.name}`;
         }),
@@ -165,7 +165,7 @@ describe('inject', () => {
   });
 
   it('is a plain function a test can call with a call of its own', () => {
-    const handler: RequestHandler['handle'] = inject(
+    const handler: Handler['handle'] = inject(
       [Products],
       (products, call: Call) => products.list(call.path),
     );

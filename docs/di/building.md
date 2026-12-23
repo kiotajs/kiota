@@ -1,4 +1,4 @@
-# Validation and errors
+# Building and errors
 
 > **Package:** `@kiotajs/core`
 
@@ -6,7 +6,7 @@ Wiring mistakes, such as a missing registration, a cycle or a broken factory, ar
 This page covers `build()`, which finds them at startup, `observe()`, which reports what the container builds and
 disposes, and the errors the container throws.
 
-## Validation at startup
+## Building at startup
 
 `await container.build()` checks the whole container before you serve anything. It builds every singleton, waiting
 for async ones, and follows every alias, then throws a single `ContainerBuildError` that lists every failure. Without it,
@@ -58,13 +58,13 @@ What it does and doesn't do:
 - Aliases are followed, not built through: an alias passes as long as its chain ends at a registration. `MainDatabase`
   above passes, since `Database` is registered; `Database` itself is what fails.
 - Scoped and transient services aren't built by default: that needs a scope, and makes throwaway instances. Pass
-  `scoped: true` to build each scoped service too (see below). Transient services are never built; resolve one
+  `buildScoped: true` to build each scoped service too (see below). Transient services are never built; resolve one
   yourself to check it, for example in a test. A class registered with its dependencies, `class(X, [A, B])`, is still
-  checked without building: each key it names must be registered (or one of `scopeValues`).
+  checked without building: each key it names must be registered (or one of `scopeKeys`).
 - The singletons it builds stay cached, as if you had resolved them, and are disposed with the container.
 - It throws `DisposedError` if the container is, or becomes, disposed while it runs.
 - An alias to a key that only scopes provide, with `scope.value`, points at nothing as far as the container knows. Name
-  such keys in `scopeValues`, and an alias whose chain ends at one counts as resolving:
+  such keys in `scopeKeys`, and an alias whose chain ends at one counts as resolving:
 
   ```ts
   import { Container, Token } from '@kiotajs/core';
@@ -78,7 +78,7 @@ What it does and doesn't do:
 
   const container = new Container().alias(CurrentRequest, RequestToken);
 
-  await container.build({ scopeValues: [RequestToken] }); // passes
+  await container.build({ scopeKeys: [RequestToken] }); // passes
 
   const scope = container.createScope().value(RequestToken, { id: 'r1' });
   try {
@@ -88,13 +88,13 @@ What it does and doesn't do:
   }
   ```
 
-### Checking scoped services
+### Building scoped services
 
-With `scoped: true`, `build` also builds each scoped service once, after the singletons, in a throwaway scope that
-it disposes right after. Each key in `scopeValues` gets a stand-in there, since no real request exists yet. A service
+With `buildScoped: true`, `build` also builds each scoped service once, after the singletons, in a throwaway scope that
+it disposes right after. Each key in `scopeKeys` gets a stand-in there, since no real request exists yet. A service
 whose factory only stores the stand-in, or passes it on, is checked like any other; one that uses it while it is built,
 by reading a property, can only be built by a real scope, so it is skipped rather than reported. A key a scoped service
-needs that is neither registered nor in `scopeValues` is reported as missing:
+needs that is neither registered nor in `scopeKeys` is reported as missing:
 
 ```ts
 import { Container, Token, ContainerBuildError } from '@kiotajs/core';
@@ -121,7 +121,7 @@ const container = new Container()
   .factory(UserId, (r) => r.get(RequestToken).userId, { lifetime: 'scoped' });
 
 try {
-  await container.build({ scoped: true, scopeValues: [RequestToken] });
+  await container.build({ buildScoped: true, scopeKeys: [RequestToken] });
 } catch (error) {
   if (!(error instanceof ContainerBuildError)) throw error;
   console.log(error.message.split('\n')[1]);
@@ -162,7 +162,7 @@ const container = new Container()
 const timings: string[] = [];
 const stop = container.observe((event: ContainerEvent) => {
   if (event.status !== 'end' || event.phase !== 'create') return;
-  timings.push(`${nameOf(event.key)} took ${event.ms.toFixed(0)}ms`);
+  timings.push(`${nameOf(event.key)} took ${event.duration.toFixed(0)}ms`);
 });
 
 await container.build();

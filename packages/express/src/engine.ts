@@ -82,7 +82,7 @@ export interface ExpressEngineOptions {
   readonly createServer?: (listener: RequestListener) => Server;
   /**
    * The largest request body the engine reads, for `call.readBody`, `body`
-   * schemas and `call.rawBody`: a number of bytes, or a string such as
+   * schemas and `call.readRawBody`: a number of bytes, or a string such as
    * `'1mb'`. A larger one is answered with a `413`. Defaults to `'100kb'`.
    * A body parser you add to `express` has its own limit.
    */
@@ -96,7 +96,7 @@ export interface ExpressEngineOptions {
  * the handler set a type), as is (bytes: buffers, typed arrays and
  * `ArrayBuffer`s; readable streams and `Blob`s) or as JSON (anything else),
  * with whatever status the handler set (or `reply` gives). A handler that
- * returns `responded` responds itself.
+ * returns `respondsItself` responds itself.
  *
  * A JSON body is parsed when the application first asks for it, so after
  * the interceptors and not at all for a request they refuse; a malformed
@@ -113,8 +113,8 @@ export interface ExpressEngineOptions {
  * scope failing to dispose), go to the application's `log`.
  */
 export class ExpressEngine implements HttpEngine<Request, Response> {
-  readonly request: Token<Request> = ExpressRequest;
-  readonly response: Token<Response> = ExpressResponse;
+  readonly requestKey: Token<Request> = ExpressRequest;
+  readonly responseKey: Token<Response> = ExpressResponse;
   /** The Express app, for anything the application doesn't cover. */
   readonly express: Express;
   #log: Logger | undefined;
@@ -645,7 +645,7 @@ const rawBodies = new WeakMap<IncomingMessage, Buffer>();
 
 /**
  * A body parser's `verify` option that keeps the body's bytes for
- * `call.rawBody`, such as to check a webhook's signature:
+ * `call.readRawBody`, such as to check a webhook's signature:
  * `express.urlencoded({ verify: keepRawBody })`. For the parsers you add
  * to an app of your own (`express.json`, `express.urlencoded`,
  * `express.text`); the engine needs no help with a body nothing parsed.

@@ -29,11 +29,11 @@ export class Observers {
     this.#notify({ status: 'begin', phase, key, lifetime });
     const begin = performance.now();
     const end = (failed: boolean, error?: unknown): void => {
-      const ms = performance.now() - begin;
+      const duration = performance.now() - begin;
       this.#notify(
         failed
-          ? { status: 'end', phase, key, lifetime, ms, error }
-          : { status: 'end', phase, key, lifetime, ms },
+          ? { status: 'end', phase, key, lifetime, duration, error }
+          : { status: 'end', phase, key, lifetime, duration },
       );
     };
     let result: T;

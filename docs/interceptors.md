@@ -8,13 +8,13 @@ change the response. Use it for what many routes share, such as authentication, 
 ## Add an interceptor
 
 `app.intercept(interceptor)` wraps every route's handler. An interceptor receives the call and `next`, a
-`RequestHandler` for the rest of the chain: `next.handle(call)` runs the next interceptor and finally the handler, and
+`Handler` for the rest of the chain: `next.handle(call)` runs the next interceptor and finally the handler, and
 resolves to what it returned. Return that, or something else to replace the response; skip `next` to answer without the
 handler. What you pass to `next.handle` is the call the rest sees, so an interceptor can hand on a changed one
 (`{ ...call, request }`); `readBody` still reads the request the engine received. The first
 interceptor added is the outermost, and they all run inside the request's scope, so they can resolve from it too.
 
-Because `next` is a plain `RequestHandler`, a test can call an interceptor with a stub (see [Testing](testing.md)).
+Because `next` is a plain `Handler`, a test can call an interceptor with a stub (see [Testing](testing.md)).
 
 ```ts
 import { Application } from '@kiotajs/core';
@@ -58,7 +58,7 @@ import {
   service,
   type Call,
   type Interceptor,
-  type RequestHandler,
+  type Handler,
 } from '@kiotajs/core';
 import { ExpressEngine } from '@kiotajs/express';
 import { testClient } from '@kiotajs/testing';
@@ -72,7 +72,7 @@ class ApiKeys {
 
 class RequireApiKey implements Interceptor {
   constructor(private readonly keys: ApiKeys) {}
-  intercept(call: Call, next: RequestHandler): unknown {
+  intercept(call: Call, next: Handler): unknown {
     if (!this.keys.has(call.headers.get('x-api-key') ?? undefined)) {
       throw new HttpError(401);
     }
@@ -110,7 +110,7 @@ import {
   service,
   type Call,
   type Interceptor,
-  type RequestHandler,
+  type Handler,
 } from '@kiotajs/core';
 import { TestEngine } from '@kiotajs/testing';
 
@@ -120,7 +120,7 @@ interface User {
 const CurrentUser = new Token<User>('CurrentUser');
 
 class Authenticate implements Interceptor {
-  intercept(call: Call, next: RequestHandler): unknown {
+  intercept(call: Call, next: Handler): unknown {
     const name = call.headers.get('x-user');
     if (name === null) throw new HttpError(401);
     call.scope.value(CurrentUser, { name });
@@ -129,7 +129,7 @@ class Authenticate implements Interceptor {
 }
 
 // Built for each request, so it can take the user in its constructor.
-class Profile implements RequestHandler {
+class Profile implements Handler {
   constructor(private readonly user: User) {}
   handle(): unknown {
     return { name: this.user.name };
@@ -167,14 +167,14 @@ try {
 Put the interceptor on the app, or on the group of routes whose handlers need the value, rather than on each route: a
 handler that asks for the user on a route without the interceptor fails on every request with `NotRegisteredError`,
 which `start` can't see coming, since the value only exists while a request runs. `app.declareScopeValue(key)` names
-the key, so that `start` with [`checks.scoped`](lifecycle.md#check-scoped-services-at-start) can check the scoped
+the key, so that `start` with [`buildScoped`](lifecycle.md#build-scoped-services-at-start) can check the scoped
 services that need it. The handler must be `scoped` (or
 resolve the value from `call.scope`), since a singleton is built once, outside any request. Forget it, and `start` fails
 with a `ContainerBuildError` that says to make the handler scoped.
 
 ## For a route or a group
 
-An interceptor can also apply to one route (`options.intercept`) or to the routes under a path prefix
+An interceptor can also apply to one route (`options.interceptors`) or to the routes under a path prefix
 (`app.group(prefix, ...)`): see [Group routes](routing.md#group-routes). The app's interceptors run outermost, then each
 enclosing group's, then the route's own.
 

@@ -11,7 +11,7 @@ import {
 } from './config.js';
 import {
   withUrl,
-  type EngineAddress,
+  type ApplicationAddress,
   type HttpEngine,
   type ListenOptions,
   type RequestOf,
@@ -32,7 +32,7 @@ import type { Call } from './request/call.js';
 import type { ResponseHook } from './request/handlers.js';
 import { RequestPipeline } from './request/pipeline.js';
 import { ResponseChecker, type ResponseMismatch } from './request/responses.js';
-import { Stopping } from './stopping.js';
+import { StopSignal } from './stop-signal.js';
 import type { RouteInfo } from './routing/route.js';
 import { RouteBuilder } from './routing/route-builder.js';
 import type {
@@ -56,7 +56,7 @@ type State = 'configuring' | 'starting' | 'started' | 'stopped';
  * An HTTP application: a DI container, routes and interceptors, served by an
  * engine such as `ExpressEngine` (@kiotajs/express).
  *
- * Build it with modules (`install`), then `start` it: it validates the
+ * Build it with modules (`install`), then `start` it: it builds the
  * container, hands the routes to the engine and starts listening. Each
  * request gets its own scope, which holds the engine's request and response
  * and is disposed after the response. `stop` stops the engine, then disposes
@@ -82,19 +82,19 @@ export class Application<E extends HttpEngine = HttpEngine>
   readonly #level: Level<RequestOf<E>, ResponseOf<E>>;
   readonly #table = new RouteTable<RequestOf<E>, ResponseOf<E>>();
   readonly #onStart: LifecycleHook[] = [];
-  readonly #onStop: LifecycleHook[] = [];
+  readonly #onStopped: LifecycleHook[] = [];
   readonly #onReady: ReadyHook[] = [];
   readonly #onStopping: LifecycleHook[] = [];
   readonly #onResponse: ResponseHook<Engine<E>>[] = [];
   readonly #stopTimeout: number;
-  readonly #abortStopping = new AbortController();
+  readonly #stopController = new AbortController();
   readonly #configSource: ConfigSources;
   readonly #config: ConfigEntry[] = [];
-  readonly #scopeValues = new Set<Key>();
-  readonly #checkScoped: boolean;
+  readonly #scopeKeys = new Set<Key>();
+  readonly #buildScoped: boolean;
   readonly #onMismatch: ResponseMismatch;
   #state: State = 'configuring';
-  /** Whether `start` ran the start hooks, so `stop` runs the stop hooks. */
+  /** Whether `start` ran the start hooks, so `stop` runs the stopped hooks. */
   #hooksStarted = false;
   /** Whether `stop` ran the stopping hooks, so a retried `stop` doesn't run them again. */
   #stoppingRan = false;
@@ -125,17 +125,17 @@ export class Application<E extends HttpEngine = HttpEngine>
     this.#stopTimeout = options.stopTimeout ?? STOP_TIMEOUT;
     const invalid = timeoutError(this.#stopTimeout);
     if (invalid !== undefined) throw invalid;
-    this.#checkScoped = options.checks?.scoped === true;
-    this.#onMismatch = checkMismatch(options.responses ?? 'throw');
+    this.#buildScoped = options.buildScoped === true;
+    this.#onMismatch = checkMismatch(options.onResponseMismatch ?? 'throw');
     this.#configSource = options.config ?? process.env;
     this.log = options.log ?? consoleLogger();
     // Each request in flight may listen to it.
-    setMaxListeners(0, this.stopping);
-    this.container.value(Log, this.log).value(Stopping, this.stopping);
+    setMaxListeners(0, this.stopSignal);
+    this.container.value(Log, this.log).value(StopSignal, this.stopSignal);
   }
 
-  get stopping(): AbortSignal {
-    return this.#abortStopping.signal;
+  get stopSignal(): AbortSignal {
+    return this.#stopController.signal;
   }
 
   routes(): readonly RouteInfo[] {
@@ -159,7 +159,7 @@ export class Application<E extends HttpEngine = HttpEngine>
 
   declareScopeValue(key: Key): this {
     this.#assertConfiguring('declare a scope value');
-    this.#scopeValues.add(key);
+    this.#scopeKeys.add(key);
     return this;
   }
 
@@ -169,9 +169,9 @@ export class Application<E extends HttpEngine = HttpEngine>
     return this;
   }
 
-  onStop(hook: LifecycleHook): this {
-    this.#assertConfiguring('add a stop hook');
-    this.#onStop.push(hook);
+  onStopped(hook: LifecycleHook): this {
+    this.#assertConfiguring('add a stopped hook');
+    this.#onStopped.push(hook);
     return this;
   }
 
@@ -194,16 +194,16 @@ export class Application<E extends HttpEngine = HttpEngine>
   }
 
   /**
-   * Read the configuration, validate the container (with the engine's
+   * Read the configuration, build the container (with the engine's
    * request and response keys and the declared keys as scope values, and
-   * the scoped services too with `checks.scoped`), check that every handler
+   * the scoped services too with `buildScoped`), check that every handler
    * and interceptor key is registered, hand the routes to the engine, run
    * the start hooks, start listening, log the address and run the ready
    * hooks. If any step fails, the app is stopped (its container disposed),
    * waiting at most `stopTimeout` for requests in flight, and the error is
    * rethrown; an error while stopping it is logged. An app starts once.
    */
-  async start(options: ListenOptions = {}): Promise<EngineAddress> {
+  async start(options: ListenOptions = {}): Promise<ApplicationAddress> {
     this.#assertConfiguring('start');
     this.#state = 'starting';
     const starting = this.#start(options);
@@ -225,7 +225,7 @@ export class Application<E extends HttpEngine = HttpEngine>
 
   /**
    * Run a hook that starting (`start`: start and ready hooks) or stopping
-   * (`stop`: stopping and stop hooks) waits for, so that `stop` can tell it
+   * (`stop`: stopping and stopped hooks) waits for, so that `stop` can tell it
    * is called by one.
    */
   async #runHook(kind: 'start' | 'stop', hook: () => unknown): Promise<void> {
@@ -237,34 +237,34 @@ export class Application<E extends HttpEngine = HttpEngine>
     }
   }
 
-  async #start(options: ListenOptions): Promise<EngineAddress> {
+  async #start(options: ListenOptions): Promise<ApplicationAddress> {
     const config = await readEntries(
       this.#config,
       mergeConfig(this.#configSource),
     );
     for (const [key, value] of config) this.container.value(key, value);
     this.#trace(() => `Read ${String(config.size)} configuration entries`);
-    const scopeValues = [
-      this.#engine.request,
-      this.#engine.response,
+    const scopeKeys = [
+      this.#engine.requestKey,
+      this.#engine.responseKey,
       RequestLog,
-      ...this.#scopeValues,
+      ...this.#scopeKeys,
     ];
     await this.container.build({
-      scopeValues,
-      scoped: this.#checkScoped,
+      scopeKeys,
+      buildScoped: this.#buildScoped,
     });
     this.#trace(() =>
-      this.#checkScoped
-        ? 'Validated the container, scoped services included'
-        : 'Validated the container',
+      this.#buildScoped
+        ? 'Built the container, scoped services included'
+        : 'Built the container',
     );
     const appInterceptors = this.#level.interceptors.flat();
     assertKeysRegistered(
       this.#table.routes,
       appInterceptors,
       this.container,
-      scopeValues,
+      scopeKeys,
     );
     const responses = new ResponseChecker(this.#onMismatch, this.log);
     const pipeline = new RequestPipeline(
@@ -354,14 +354,14 @@ export class Application<E extends HttpEngine = HttpEngine>
 
   /**
    * Run the stopping hooks (while requests are still served), abort
-   * `stopping`, stop the engine, letting in-flight requests finish, run the stop hooks, then
+   * `stopSignal`, stop the engine, letting in-flight requests finish, run the stopped hooks, then
    * dispose the container. Waits for a `start` in progress first. Safe
    * to call more than once (the first call's options apply), and before
    * `start`, which then can't be called. If the engine fails to stop, the
    * container stays open (requests may still use it) and this rejects;
    * call `stop` again to retry. A lifecycle hook can't call it, since it
    * waits for them: it rejects there. Throw from a start or ready hook to
-   * stop the app; in a stopping or stop hook, it is stopping already. A
+   * stop the app; in a stopping or stopped hook, it is stopping already. A
    * request's handler must not wait for it either: it waits for the request.
    *
    * `options.timeout` (or the app's `stopTimeout`, 10 seconds by default)
@@ -375,7 +375,7 @@ export class Application<E extends HttpEngine = HttpEngine>
     if (hook?.running === true && hook.kind === 'stop') {
       const refused: Promise<void> = Promise.reject(
         new ApplicationError(
-          'A stopping or stop hook cannot wait for the application to stop: stop waits for the hook to finish. It is stopping already, so leave the call out.',
+          'A stopping or stopped hook cannot wait for the application to stop: stop waits for the hook to finish. It is stopping already, so leave the call out.',
         ),
       );
       // Only waiting is a mistake: `void app.stop()` does no harm here.
@@ -418,7 +418,7 @@ export class Application<E extends HttpEngine = HttpEngine>
             }
           }
         }
-        this.#abortStopping.abort(stoppingError());
+        this.#stopController.abort(stoppingError());
         const limited = timeout <= LONGEST_TIMER;
         this.#trace(() =>
           !limited
@@ -445,10 +445,10 @@ export class Application<E extends HttpEngine = HttpEngine>
         }
       }
       // For an app that never served a request too.
-      this.#abortStopping.abort(stoppingError());
+      this.#stopController.abort(stoppingError());
       if (this.#hooksStarted) {
-        this.#traceHooks('stop', this.#onStop);
-        for (const hook of this.#onStop.toReversed()) {
+        this.#traceHooks('stopped', this.#onStopped);
+        for (const hook of this.#onStopped.toReversed()) {
           try {
             await this.#runHook('stop', hook);
           } catch (error) {
@@ -505,7 +505,7 @@ function timeoutError(timeout: unknown): ApplicationError | undefined {
 }
 
 /**
- * `app.stopping`'s reason. Work it cuts short rejects with it, as `fetch`
+ * `app.stopSignal`'s reason. Work it cuts short rejects with it, as `fetch`
  * does, and the request is then answered with a `503`.
  */
 function stoppingError(): HttpError {
@@ -516,6 +516,6 @@ function stoppingError(): HttpError {
 function checkMismatch(mode: unknown): ResponseMismatch {
   if (mode === 'warn' || mode === 'throw') return mode;
   throw new ApplicationError(
-    `responses must be 'throw' or 'warn', not ${String(mode)}.`,
+    `onResponseMismatch must be 'throw' or 'warn', not ${String(mode)}.`,
   );
 }

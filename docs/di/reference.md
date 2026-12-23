@@ -40,23 +40,23 @@ A container takes no options. Registering a key twice throws `RegistrationError`
 
 ## Types
 
-| Type                     | Description                                                                                       |
-| ------------------------ | ------------------------------------------------------------------------------------------------- |
-| `Key<T>`                 | `Token<T> \| AbstractConstructor<T>`                                                              |
-| `Token<T>`               | A typed key. `new Token<T>(description)`.                                                         |
-| `Constructor<T>`         | A concrete class with a no-argument constructor, as `class` takes.                                |
-| `AbstractConstructor<T>` | Any class, abstract or with constructor arguments, as a key.                                      |
-| `Lifetime`               | `'transient' \| 'singleton' \| 'scoped'`                                                          |
-| `Factory<T>`             | `(resolver: Resolver) => T`                                                                       |
-| `Resolver`               | What a factory receives: `get`, `getOptional`, `getAll`, `has`.                                   |
-| `Disposer<T>`            | `(instance: T) => unknown`, a dispose hook.                                                       |
-| `OverrideOptions`        | `{ override?: boolean }`: replace what the key has, until the first resolution.                   |
-| `ValueOptions`           | `OverrideOptions` plus `{ multi?: boolean }`                                                      |
-| `RegistrationOptions<T>` | `ValueOptions` plus `lifetime`, and `dispose` for singletons and scoped services.                 |
-| `ContainerEvent`         | `{ status, phase, key, lifetime }`, plus `ms` and `error?` on `'end'`.                            |
-| `ContainerObserver`      | `(event: ContainerEvent) => void`                                                                 |
-| `RegistrationSites`      | `ReadonlyMap<Key, string>`: where each key named in an error was registered.                      |
-| `BuildOptions`           | `{ scopeValues?, scoped? }`: keys every scope provides, and whether to build scoped services too. |
-| `BuildFailure`           | `{ key, error }`, one entry of `ContainerBuildError.failures`.                                    |
+| Type                     | Description                                                                                          |
+| ------------------------ | ---------------------------------------------------------------------------------------------------- |
+| `Key<T>`                 | `Token<T> \| AbstractConstructor<T>`                                                                 |
+| `Token<T>`               | A typed key. `new Token<T>(description)`.                                                            |
+| `Constructor<T>`         | A concrete class with a no-argument constructor, as `class` takes.                                   |
+| `AbstractConstructor<T>` | Any class, abstract or with constructor arguments, as a key.                                         |
+| `Lifetime`               | `'transient' \| 'singleton' \| 'scoped'`                                                             |
+| `Factory<T>`             | `(resolver: Resolver) => T`                                                                          |
+| `Resolver`               | What a factory receives: `get`, `getOptional`, `getAll`, `has`.                                      |
+| `Disposer<T>`            | `(instance: T) => unknown`, a dispose hook.                                                          |
+| `OverrideOptions`        | `{ override?: boolean }`: replace what the key has, until the first resolution.                      |
+| `ValueOptions`           | `OverrideOptions` plus `{ multi?: boolean }`                                                         |
+| `RegistrationOptions<T>` | `ValueOptions` plus `lifetime`, and `dispose` for singletons and scoped services.                    |
+| `ContainerEvent`         | `{ status, phase, key, lifetime }`, plus `ms` and `error?` on `'end'`.                               |
+| `ContainerObserver`      | `(event: ContainerEvent) => void`                                                                    |
+| `RegistrationSites`      | `ReadonlyMap<Key, string>`: where each key named in an error was registered.                         |
+| `BuildOptions`           | `{ scopeKeys?, buildScoped? }`: keys every scope provides, and whether to build scoped services too. |
+| `BuildFailure`           | `{ key, error }`, one entry of `ContainerBuildError.failures`.                                       |
 
 The application's API is in [Application API](../reference.md).

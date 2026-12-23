@@ -63,7 +63,7 @@ export interface ListenAddress {
 }
 
 /** Where an application listens, as `app.start` resolves and `onReady` hooks get it. */
-export interface EngineAddress extends ListenAddress {
+export interface ApplicationAddress extends ListenAddress {
   /**
    * The address as a URL, such as `http://127.0.0.1:3000` or
    * `http://[::]:3000` (IPv6 hosts in brackets): for logging, or for
@@ -73,7 +73,7 @@ export interface EngineAddress extends ListenAddress {
 }
 
 /** `address` with its URL. */
-export function withUrl(address: ListenAddress): EngineAddress {
+export function withUrl(address: ListenAddress): ApplicationAddress {
   const { host, port, secure } = address;
   const shown = host.includes(':') ? `[${host}]` : host;
   const scheme = secure === true ? 'https' : 'http';
@@ -113,7 +113,7 @@ export interface EngineExchange<Req = unknown, Res = unknown> {
    * a webhook's signature, an empty array when it has none, or `undefined`
    * when the engine can't give them. Called at most once, before or after
    * `readBody`, and not at all unless asked for. Optional: without it,
-   * `call.rawBody` rejects.
+   * `call.readRawBody` rejects.
    */
   readRawBody?(): Uint8Array | undefined | Promise<Uint8Array | undefined>;
   /**
@@ -133,7 +133,7 @@ export interface EngineExchange<Req = unknown, Res = unknown> {
    * `undefined`, a readable stream (Node.js or web) or a `Blob` as its bytes.
    * Send no body for a `HEAD` request. For a stream, resolve once it is
    * sent, reject if it fails, and destroy it if the client goes away. Not called when a handler responded itself: when it
-   * returned `responded`, or `undefined` once `headersSent` is true.
+   * returned `respondsItself`, or `undefined` once `headersSent` is true.
    */
   respond(reply: Reply): void | Promise<void>;
   /**
@@ -204,9 +204,9 @@ export type EngineFallback<Req = unknown, Res = unknown> = (
  */
 export interface HttpEngine<Req = unknown, Res = unknown> {
   /** The key each request's scope holds the request under. */
-  readonly request: Key<Req>;
+  readonly requestKey: Key<Req>;
   /** The key each request's scope holds the response under. */
-  readonly response: Key<Res>;
+  readonly responseKey: Key<Res>;
   /**
    * Add a route. Called for every route as the application starts, before
    * its start hooks and `start`.

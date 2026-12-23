@@ -6,7 +6,7 @@ import { validate } from '../http/schema.js';
 import type { EngineExchange, HttpEngine } from '../engine.js';
 import { ApplicationError } from '../errors.js';
 import type { ExceptionHandlers } from './exceptions.js';
-import { HttpError, Reply, isReply, responded } from '../http/reply.js';
+import { HttpError, Reply, isReply, respondsItself } from '../http/reply.js';
 import {
   RequestLog,
   RequestLogger,
@@ -31,11 +31,11 @@ import type {
   ExceptionHandler,
   HandlerLike,
   InterceptorLike,
-  RequestHandler,
+  Handler,
   ResponseHook,
   ResponseInfo,
 } from './handlers.js';
-import type { RouteContract, RouteInput } from './contract.js';
+import type { RouteContract, RouteInputSchemas } from './contract.js';
 
 /** A call on an engine whose request and response are `Req` and `Res`. */
 type AnyCall<Req, Res> = Call<HttpEngine<Req, Res>>;
@@ -45,7 +45,7 @@ export interface TargetSpec<Req, Res> {
   readonly handler: HandlerLike<HttpEngine<Req, Res>>;
   readonly interceptors: readonly InterceptorLike<HttpEngine<Req, Res>>[];
   /** The route's contract; empty for the 404. */
-  readonly input: RouteInput | RouteContract;
+  readonly input: RouteInputSchemas | RouteContract;
   /** The exception handlers that apply, nearest (the route's innermost group) first, the app's last. */
   readonly exceptions: readonly ExceptionHandlers<Req, Res>[];
 }
@@ -68,7 +68,7 @@ type Chain<Req, Res> = (
 /** What the pipeline runs for one route (or the 404), its chain built once. */
 export interface Target<Req, Res> {
   readonly chain: Chain<Req, Res>;
-  readonly input: RouteInput | RouteContract;
+  readonly input: RouteInputSchemas | RouteContract;
   readonly exceptions: readonly ExceptionHandlers<Req, Res>[];
 }
 
@@ -127,7 +127,7 @@ export class RequestPipeline<Req, Res> {
         const intercept = asInterceptor(interceptor);
         return async (call, exchange, progress) => {
           let called = false;
-          const next: RequestHandler<HttpEngine<Req, Res>> = {
+          const next: Handler<HttpEngine<Req, Res>> = {
             handle: (passed: AnyCall<Req, Res> | undefined) => {
               if (called) {
                 return Promise.reject(
@@ -159,8 +159,8 @@ export class RequestPipeline<Req, Res> {
     const log = new RequestLogger(this.#log);
     await using scope = this.#container
       .createScope()
-      .value(this.#engine.request, exchange.request)
-      .value(this.#engine.response, exchange.response)
+      .value(this.#engine.requestKey, exchange.request)
+      .value(this.#engine.responseKey, exchange.response)
       .value(RequestLog, log);
     const { call, headers, state } = makeCall(exchange, scope, log);
     const started = performance.now();
@@ -271,7 +271,7 @@ export class RequestPipeline<Req, Res> {
       assertSendable(value, exchange);
     }
     // The handler responds itself, later.
-    if (value === responded) return;
+    if (value === respondsItself) return;
     if (value === undefined) {
       // It responded itself already, or has nothing to send: say so, rather
       // than leave the client waiting. A status it set is kept.
@@ -337,10 +337,10 @@ export class RequestPipeline<Req, Res> {
   async #checkResponse(
     value: unknown,
     exchange: EngineExchange<Req, Res>,
-    input: RouteInput | RouteContract,
+    input: RouteInputSchemas | RouteContract,
   ): Promise<unknown> {
     if (!('method' in input)) return value;
-    if (value === undefined || value === responded) return value;
+    if (value === undefined || value === respondsItself) return value;
     // Answered through `call.response` already: the value is never sent.
     if (exchange.headersSent()) return value;
     return this.#responses.check(
@@ -378,7 +378,7 @@ export class RequestPipeline<Req, Res> {
         value = thrownIfError(await handler(error as never, call));
         if (
           value !== undefined &&
-          value !== responded &&
+          value !== respondsItself &&
           error instanceof HttpError &&
           !isReply(value)
         ) {
@@ -425,7 +425,7 @@ function findHandler<Req, Res>(
  */
 async function checkInput<Req, Res>(
   call: AnyCall<Req, Res>,
-  input: RouteInput,
+  input: RouteInputSchemas,
 ): Promise<AnyCall<Req, Res>> {
   if (
     input.params === undefined &&
@@ -474,10 +474,7 @@ function asHandler<Req, Res>(
 /** `interceptor` as a function of the call and `next`, whatever its shape. */
 function asInterceptor<Req, Res>(
   interceptor: InterceptorLike<HttpEngine<Req, Res>>,
-): (
-  call: AnyCall<Req, Res>,
-  next: RequestHandler<HttpEngine<Req, Res>>,
-) => unknown {
+): (call: AnyCall<Req, Res>, next: Handler<HttpEngine<Req, Res>>) => unknown {
   if (interceptor instanceof ServiceRef) {
     const { key } = interceptor;
     return (call, next) => call.scope.get(key).intercept(call, next);
@@ -541,7 +538,7 @@ function assertSendable<Req, Res>(
   const body = bodyOf(value);
   if (!isStream(body) || isReadable(body) || exchange.headersSent()) return;
   throw new ApplicationError(
-    "A stream that can't be read was returned as a response. Return the readable stream itself, or return `responded` after piping it to call.response.",
+    "A stream that can't be read was returned as a response. Return the readable stream itself, or return `respondsItself` after piping it to call.response.",
   );
 }
 

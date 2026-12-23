@@ -65,8 +65,8 @@ At `trace`, the app also says what it does:
 - **For each request:** which route matched (or that none did), what happened to an error (passed to its exception
   handler, answered by an `HttpError`'s own response, or left to the engine), and the status it answered with and how
   long it took. Each line starts with the request's method and path.
-- **Starting and stopping:** reading the configuration, validating the container, each route handed to the engine
-  and its interceptor count, the start, ready, stopping and stop hooks run, stopping the engine and disposing the
+- **Starting and stopping:** reading the configuration, building the container, each route handed to the engine
+  and its interceptor count, the start, ready, stopping and stopped hooks run, stopping the engine and disposing the
   container.
 
 ```text

@@ -7,7 +7,7 @@ import {
   toList,
   type Call,
   type PathParams,
-  type RequestHandler,
+  type Handler,
 } from '../../src/index.js';
 import { FakeEngine } from './fake-engine.js';
 
@@ -128,7 +128,7 @@ describe('Typed path parameters', () => {
   });
 
   it('types the params of a function handler from its route and its groups', async () => {
-    class Plain implements RequestHandler {
+    class Plain implements Handler {
       handle({ params }: Call): unknown {
         return params;
       }

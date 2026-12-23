@@ -35,8 +35,8 @@ try {
 A handler is one of three things:
 
 - a **function**, called with the request's [`Call`](requests.md), as above;
-- a **`RequestHandler`** object, anything with a `handle(call)` method;
-- **`service(key)`**, a `RequestHandler` resolved from the container for each request (see [Handlers as
+- a **`Handler`** object, anything with a `handle(call)` method;
+- **`service(key)`**, a `Handler` resolved from the container for each request (see [Handlers as
   services](handlers.md)).
 
 What the handler returns is the response (see [Responses](responses.md)), and what it throws can answer with an error
@@ -75,7 +75,7 @@ some names are valid. A name is a JavaScript identifier, used once in a path, it
 a single route, can have [interceptors](interceptors.md) of their own (and [documentation](#describe-routes)):
 
 - `group.intercept(...)` applies to every route of the group, including ones added before it.
-- `options.intercept` on a route lists interceptors for that route only.
+- `options.interceptors` on a route lists interceptors for that route only.
 
 The app's interceptors run outermost, then each enclosing group's, then the route's own, each list in the order given.
 
@@ -100,7 +100,7 @@ const app = new Application(new ExpressEngine())
       .intercept(requireUser)
       .get('/me', ({ headers }) => ({ user: headers.get('x-user') }))
       .delete('/cache', () => 'cleared', {
-        intercept: [
+        interceptors: [
           (call, next) => {
             if (call.headers.get('x-user') !== 'admin') {
               throw new HttpError(403);
@@ -186,7 +186,7 @@ Two route options say what a route does, beside [its input](requests.md#declare-
   `hidden` (leave it out of generated documents), `security` (OpenAPI security requirements, such as
   `[{ bearerAuth: [] }]`, or `[]` for a public route) and `extensions`, free-form entries for other tools.
 
-An option kiota doesn't know, such as a misspelled `intercept`, is refused when the route or group is added.
+An option kiota doesn't know, such as a misspelled `interceptors`, is refused when the route or group is added.
 
 `app.group(prefix, options, define)` takes `responses` and `docs` for every route in the group, with the `tags`,
 `deprecated`, `hidden`, `security` and `extensions` of `docs`: tags are added before the route's own, and the route's own
@@ -242,7 +242,7 @@ for (const route of app.routes()) {
   TypeScript rejects it, plain JavaScript doesn't.
 - `params` is empty for a request no route matched. It is answered `404`, or `405` with an `Allow` header when the path
   has routes for other methods, through the app's interceptors.
-- `start` validates the container with the engine's request and response keys as `scopeValues`, so an alias to the
+- `start` builds the container with the engine's request and response keys as `scopeKeys`, so an alias to the
   request is not reported as missing.
 - `HEAD` and `OPTIONS` have no shortcuts: `app.route('OPTIONS', path, handler)` adds one. On Express, a `HEAD` request
   runs the `GET` route, and an `OPTIONS` request is answered with an `Allow` header unless a route answers it (see

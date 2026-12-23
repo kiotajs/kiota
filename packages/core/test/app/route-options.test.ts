@@ -6,7 +6,7 @@ import {
   HttpError,
   service,
   type Call,
-  type RequestHandler,
+  type Handler,
   type RouteResponses,
   type Routes,
 } from '../../src/index.js';
@@ -84,8 +84,8 @@ describe('Input schemas in route options', () => {
         params: ById,
         // Typed, since an inline interceptor that isn't would have
         // TypeScript type the handler before it reads the schemas.
-        intercept: [
-          (call: Call, next: RequestHandler) => {
+        interceptors: [
+          (call: Call, next: Handler) => {
             seenByInterceptor = call.input;
             return next.handle(call);
           },
@@ -136,7 +136,7 @@ describe('Input schemas in route options', () => {
     const engine = new FakeEngine();
     await using app = new Application(engine).post('/items', () => 'ok', {
       body: Item,
-      intercept: [
+      interceptors: [
         () => {
           throw new HttpError(401);
         },
@@ -187,7 +187,7 @@ describe('Input schemas in route options', () => {
   });
 
   it('accepts handlers written for a plain call on routes that declare input', async () => {
-    class Plain implements RequestHandler {
+    class Plain implements Handler {
       async handle({ readBody }: Call): Promise<unknown> {
         return readBody(Item);
       }
@@ -254,7 +254,7 @@ describe('app.routes()', () => {
               shops.post('/orders', () => 'created', {
                 body: Item,
                 responses: { 201: Order, 401: { description: 'Signed out' } },
-                intercept: [(call, next) => next.handle(call)],
+                interceptors: [(call, next) => next.handle(call)],
                 docs: {
                   summary: 'Create an order',
                   tags: ['orders', 'admin'],
@@ -483,7 +483,7 @@ describe('Unknown options', () => {
         intercepts: [guard],
         docs: { summary: 's' },
       }),
-    ).toThrow('A route has no option "intercepts". Did you mean intercept?');
+    ).toThrow('A route has no option "intercepts". Did you mean interceptors?');
     expect(() =>
       app().get('/', () => 'x', { Boddy: Item, docs: { summary: 's' } }),
     ).toThrow('Did you mean body?');
@@ -494,7 +494,7 @@ describe('Unknown options', () => {
     expect(() =>
       app().get('/', () => 'x', { middleware: [], docs: { summary: 's' } }),
     ).toThrow(
-      'A route has no option "middleware". The options are intercept, body, query, params, responses, docs.',
+      'A route has no option "middleware". The options are interceptors, body, query, params, responses, docs.',
     );
   });
 
@@ -518,7 +518,7 @@ describe('Unknown options', () => {
     expect(() => app().group('/a', options as object, () => undefined)).toThrow(
       'A group has no option "tag". Did you mean docs.tags?',
     );
-    const intercept = { intercept: [] };
+    const intercept = { interceptors: [] };
     expect(() =>
       app().group('/a', intercept as object, () => undefined),
     ).toThrow(ApplicationError);

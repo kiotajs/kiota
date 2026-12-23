@@ -249,11 +249,11 @@ describe('call.log', () => {
 describe('call.appendHeader', () => {
   const answers = async (
     handler: (response: TestResponse) => unknown,
-    intercept: InterceptorFunction,
+    interceptor: InterceptorFunction,
   ): Promise<TestResponse['headers']> => {
     const engine = new FakeEngine();
     await using app = new Application(engine)
-      .intercept(intercept)
+      .intercept(interceptor)
       .get('/', ({ response }) => handler(response));
     await app.start();
     return (await engine.send('GET', '/')).headers;

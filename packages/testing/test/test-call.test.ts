@@ -11,7 +11,7 @@ import {
   type HttpEngine,
   type Interceptor,
   type Params,
-  type RequestHandler,
+  type Handler,
 } from '@kiotajs/core';
 import { TestEngine, testCall } from '../src/index.js';
 import { key } from '../../core/test/keys.js';
@@ -26,7 +26,7 @@ class Names {
   }
 }
 
-class UserHandler implements RequestHandler<Express> {
+class UserHandler implements Handler<Express> {
   constructor(private readonly names: Names) {}
   handle({ request }: Call<Express>): unknown {
     const id = String(request.params.id);
