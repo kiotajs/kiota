@@ -452,7 +452,8 @@ class ExpressExchange implements EngineExchange<Request, Response> {
 
   /**
    * The request in web-standard types. A wildcard parameter, which Express
-   * gives as an array of segments, is joined with `/`.
+   * gives as an array of segments, is joined with `/`, without the one
+   * trailing slash that kiota's paths ignore.
    */
   readRequest(): RequestView {
     const request = this.request;
@@ -462,7 +463,7 @@ class ExpressExchange implements EngineExchange<Request, Response> {
       Record<string, string | string[] | undefined> | undefined;
     for (const [name, value] of Object.entries(raw ?? {})) {
       if (value !== undefined) {
-        params[name] = Array.isArray(value) ? value.join('/') : value;
+        params[name] = Array.isArray(value) ? joinWildcard(value) : value;
       }
     }
     const headers = new Headers();
@@ -556,6 +557,12 @@ async function write(
     if (bytes === undefined) response.json(body);
     else response.send(bytes);
   }
+}
+
+/** A wildcard's segments as one string. A last empty one is the path's trailing slash. */
+function joinWildcard(segments: readonly string[]): string {
+  const slash = segments.length > 1 && segments.at(-1) === '';
+  return (slash ? segments.slice(0, -1) : segments).join('/');
 }
 
 /** `call.signal`'s reason when the connection closed before the response was complete. */

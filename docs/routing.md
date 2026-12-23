@@ -52,7 +52,7 @@ A path has the same syntax on every engine, and a route with any other is refuse
 - `:name` captures one whole segment, read with `call.params.name` (typed from the path, see
   [Requests](requests.md#reading-the-request)): `/users/:id`;
 - `*name` captures the rest of the path, slashes included, and comes last: `/files/*path`;
-- one trailing slash is ignored.
+- one trailing slash is ignored, and is not part of a wildcard's value.
 
 There are no optional parts, patterns or parameters inside a segment. Add two routes for `/users` and `/users/:id`, and
 take `/files/:file` apart in the handler, or check it with a [`params` schema](requests.md#declare-the-input), where only

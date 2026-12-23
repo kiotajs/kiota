@@ -4,6 +4,7 @@ import {
   ApplicationError,
   Token,
   type Module,
+  type Routes,
 } from '../../src/index.js';
 import type { TestEngine } from '@kiotajs/testing';
 import { FakeEngine } from './fake-engine.js';
@@ -19,6 +20,41 @@ const greetings: Module = (app) => {
     .get('/hi', ({ scope }) => scope.get(Greeting))
     .group('/more', (more) => more.get('/', () => 'more'));
 };
+
+describe('Async modules and groups', () => {
+  // As the types let through: an async function fits one returning void.
+  const late: (routes: Routes) => unknown = async (routes) => {
+    routes.get('/secret', () => 'secret');
+    await Promise.resolve();
+    routes.intercept(() => {
+      throw new Error('late');
+    });
+    throw new Error('nobody hears this');
+  };
+
+  it('are refused, since nothing waits for them', () => {
+    const app = new Application(new FakeEngine());
+    expect(() => app.install(late as Module)).toThrow(
+      "A module can't be async",
+    );
+    expect(() => app.group('/admin', late as (group: unknown) => void)).toThrow(
+      "A group's function can't be async",
+    );
+    expect(() =>
+      app.group('/api', (api) => {
+        api.install(late);
+      }),
+    ).toThrow(ApplicationError);
+  });
+
+  it('may return anything else, such as the app', () => {
+    const app = new Application(new FakeEngine());
+    app
+      .install((setup) => setup.get('/a', () => 1))
+      .group('/b', (group) => group.get('/', () => 2));
+    expect(app.routes()).toHaveLength(2);
+  });
+});
 
 describe('Modules installed in a group', () => {
   it('put their routes and interceptors in the group', async () => {
