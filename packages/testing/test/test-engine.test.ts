@@ -170,8 +170,8 @@ describe('TestEngine routing like Express', () => {
     expect(await engine.get('/users/%E0%A4%A')).toEqual({
       sent: true,
       status: 400,
-      headers: {},
-      body: undefined,
+      headers: { 'content-type': 'application/problem+json' },
+      body: { type: 'about:blank', title: 'Bad Request', status: 400 },
     });
   });
 

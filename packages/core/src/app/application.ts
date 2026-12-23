@@ -451,14 +451,26 @@ export class Application<E extends HttpEngine = HttpEngine>
       });
     }
     // Unmatched requests go through the app's own interceptors and
-    // exception handlers to a 404.
-    const fallback = pipeline.target({
-      handler: notFound,
-      interceptors: appInterceptors,
-      input: {},
-      exceptions: RouteGroup.exceptionChain(this.#root),
-    });
-    this.#engine.fallback((exchange) => pipeline.handle(fallback, exchange));
+    // exception handlers to a 404; so do those the engine refused, to the
+    // engine's error.
+    const unmatched = (handler: () => never) =>
+      pipeline.target({
+        handler,
+        interceptors: appInterceptors,
+        input: {},
+        exceptions: RouteGroup.exceptionChain(this.#root),
+      });
+    const missing = unmatched(notFound);
+    this.#engine.fallback((exchange, error) =>
+      pipeline.handle(
+        error === undefined
+          ? missing
+          : unmatched(() => {
+              throw error;
+            }),
+        exchange,
+      ),
+    );
     // Start hooks run once the engine has accepted every route, so a path it
     // refuses fails `start` before they have any effect; nothing listens yet.
     this.#hooksStarted = true;
@@ -612,8 +624,8 @@ export class Application<E extends HttpEngine = HttpEngine>
         `The route ${route.method} ${route.path} would never run: ${hiding.method} ${hiding.path}, added before it, matches every path it does. Add the more specific route first.`,
       );
     }
-    // Express answers a HEAD request with the first route for its path that
-    // has GET or HEAD, so a HEAD route after a GET one would never run.
+    // A GET route also answers HEAD, and the first route that matches wins,
+    // so a HEAD route after a GET one would never run.
     const get =
       route.method === 'HEAD'
         ? this.#routes.find((earlier) => {

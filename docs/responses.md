@@ -47,11 +47,45 @@ try {
 
 Setting a name again replaces its value; names ignore case. A header the response sets itself wins: a `reply`'s
 `headers`, an `HttpError`'s `headers`, Problem Details' `content-type`, or one the handler set on `call.response` (on an
-engine with `hasHeader`, such as Express and `TestEngine`). A name or value the engine couldn't send, such as one with a
+engine with `getHeader`, such as Express and `TestEngine`). A name or value the engine couldn't send, such as one with a
 line break or a character beyond Latin-1, throws where it is set, and so do `content-length` and `transfer-encoding`,
 which the engine sets for each body. A `content-type` set this way goes on every response that doesn't set its own, JSON
 ones included, so set it only where that is what you want. The headers aren't sent by a handler that responds itself
 through `call.response`, nor with an error the app leaves to the engine (its `500`); set them on `call.response` there.
+
+`call.appendHeader(name, value)` adds a value beside the others rather than give a default, for headers that may repeat:
+two cookies, or another `vary` or `link`. A `reply` takes an array for the same: `{ 'set-cookie': ['a=1', 'b=2'] }`.
+Cookies always add up, whether they come from `call.appendHeader`, the `reply` or Express's `response.cookie(...)`.
+
+## Streams and files
+
+Return a readable stream (Node.js or web) or a `Blob` to send its bytes, with `reply` for the headers. It is sent as
+`application/octet-stream` unless you give a type or the `Blob` has one. The request's scope stays open until the
+stream has been sent, and the stream is destroyed when the client goes away. Return the stream itself: what
+`file.pipe(response)` returns can't be sent, so after piping, return `responded`.
+
+```ts
+import { Readable } from 'node:stream';
+import { Application, reply } from '@kiotajs/core';
+import { ExpressEngine } from '@kiotajs/express';
+import { testClient } from '@kiotajs/testing';
+
+const app = new Application(new ExpressEngine()).get('/orders.csv', () =>
+  reply(200, Readable.from(['id,total\n', '7,1200\n']), {
+    'content-type': 'text/csv',
+    'set-cookie': ['seen=1', 'theme=dark'],
+  }),
+);
+
+const client = await testClient(app);
+try {
+  const response = await client.get('/orders.csv');
+  console.log(response.headers.getSetCookie()); // [ 'seen=1', 'theme=dark' ]
+  console.log((await response.text()).split('\n')[1]); // 7,1200
+} finally {
+  await client.close();
+}
+```
 
 ## Respond yourself
 
@@ -71,9 +105,10 @@ import { testClient } from '@kiotajs/testing';
 
 const app = new Application(new ExpressEngine())
   .get('/users/:id', ({ params }) => ({ id: params.id }))
-  .post('/users', ({ request }) =>
-    reply(201, { created: request.body as unknown }, { location: '/users/8' }),
-  )
+  .post('/users', async ({ readBody }) => {
+    const created = await readBody((body) => body);
+    return reply(201, { created }, { location: '/users/8' });
+  })
   .delete('/users/:id', () => {
     // Deleted: nothing to send, so the client gets 204.
   })

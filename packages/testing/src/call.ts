@@ -6,6 +6,7 @@ import {
   type HttpEngine,
   type Logger,
   type Params,
+  type ResponseHeaders,
 } from '@kiotajs/core';
 import {
   createCall,
@@ -78,8 +79,8 @@ export interface TestCall<
   In extends CallInput = CallInput,
 >
   extends Call<E, P, In>, AsyncDisposable {
-  /** The headers set with `setHeader` so far, by the name last given for each. */
-  readonly responseHeaders: Readonly<Record<string, string>>;
+  /** The headers `setHeader` and `appendHeader` gave so far, by the name last given for each. */
+  readonly responseHeaders: ResponseHeaders;
   /** Dispose the call's scope, and its container when `testCall` made it. Idempotent. */
   dispose(): Promise<void>;
 }
@@ -116,7 +117,7 @@ export function testCall<
     await scope.dispose();
     if (options.container === undefined) await container.dispose();
   };
-  const { call, headers } = createCall<RequestOf<E>, ResponseOf<E>, P, In>(
+  const made = createCall<RequestOf<E>, ResponseOf<E>, P, In>(
     {
       request: options.request ?? ({} as RequestOf<E>),
       response: options.response ?? ({} as ResponseOf<E>),
@@ -135,9 +136,9 @@ export function testCall<
   return Object.defineProperties(
     {},
     {
-      ...Object.getOwnPropertyDescriptors(call),
+      ...Object.getOwnPropertyDescriptors(made.call),
       responseHeaders: {
-        get: () => Object.fromEntries(headers.values()),
+        get: () => made.headers(),
         enumerable: true,
       },
       dispose: { value: dispose, enumerable: true },

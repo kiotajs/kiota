@@ -69,7 +69,7 @@ describe('ExpressEngine', () => {
   it('sends objects as JSON and parses JSON bodies', async () => {
     await using app = new Application(new ExpressEngine()).post(
       '/echo',
-      ({ request }) => ({ received: request.body as unknown }),
+      async ({ readBody }) => ({ received: await readBody((body) => body) }),
     );
     const request = await serve(app);
 

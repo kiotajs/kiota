@@ -1,4 +1,4 @@
-import { Readable } from 'node:stream';
+import { Readable, Writable } from 'node:stream';
 import { describe, expect, it } from 'vitest';
 import {
   Application,
@@ -14,6 +14,12 @@ import {
 } from '../../src/index.js';
 import type { TestRequest } from '@kiotajs/testing';
 import { FakeEngine } from './fake-engine.js';
+
+class PassThroughOnly extends Writable {
+  override _write(_chunk: unknown, _encoding: string, done: () => void): void {
+    done();
+  }
+}
 
 class Repository {
   find(id: string): string {
@@ -265,37 +271,29 @@ describe('Replies and HTTP errors', () => {
     });
   });
 
-  it.each<[string, () => unknown]>([
-    ['a Node.js stream', () => Readable.from(['a'])],
-    ['a web stream', () => new Blob(['a']).stream()],
-    ['a Blob', () => new Blob(['a'])],
-    ['a reply holding one', () => reply(200, new Blob(['a']))],
-  ])('refuses %s as a response', async (_name, make) => {
+  it.each<[string, () => unknown, unknown]>([
+    ['a Node.js stream', () => Readable.from(['a', 'b']), 'ab'],
+    [
+      'a web stream',
+      () => new Blob(['ab']).stream(),
+      new TextEncoder().encode('ab'),
+    ],
+    ['a reply holding one', () => reply(200, Readable.from(['ab'])), 'ab'],
+  ])('sends %s as what it holds', async (_name, make, body) => {
     const engine = new FakeEngine();
-    const errors: unknown[] = [];
-    await using app = new Application(engine)
-      .get('/left', make)
-      .group('/caught', (group) =>
-        group
-          .exception(ApplicationError, (error) => {
-            errors.push(error);
-            return reply(500, 'refused');
-          })
-          .get('/', make),
-      )
-      .get('/fallback', () => {
-        throw new RangeError('no');
-      })
-      .exception(RangeError, make);
+    await using app = new Application(engine).get('/', make);
     await app.start();
+    expect((await engine.send('GET', '/')).body).toEqual(body);
+  });
 
-    await expect(engine.send('GET', '/left')).rejects.toThrow(
-      "A stream or a Blob can't be returned",
-    );
-    expect((await engine.send('GET', '/caught')).body).toBe('refused');
-    expect(errors).toHaveLength(1);
-    await expect(engine.send('GET', '/fallback')).rejects.toThrow(
-      ApplicationError,
+  it("refuses a stream that can't be read, such as what pipe() returns", async () => {
+    const engine = new FakeEngine();
+    await using app = new Application(engine)
+      .get('/', () => Readable.from(['a']).pipe(new PassThroughOnly()))
+      .exception(ApplicationError, (error) => reply(500, error.message));
+    await app.start();
+    expect((await engine.send('GET', '/')).body).toMatch(
+      /return `responded` after piping/,
     );
   });
 

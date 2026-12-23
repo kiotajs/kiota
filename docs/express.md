@@ -8,7 +8,7 @@ npm install --save-dev @types/express # for TypeScript
 ```
 
 `new ExpressEngine(options?)`, from `@kiotajs/express`, serves the application with Express 5 (install `express` 5 next
-to it: it is a peer dependency). By default it creates an Express app that parses JSON bodies and doesn't send
+to it: it is a peer dependency). By default it creates an Express app that doesn't send
 `X-Powered-By`. Pass your own `app` to set it up as you like (it is used as it is, so it sends `X-Powered-By` unless you
 `app.disable('x-powered-by')`); the application's routes are added to it on `start`, after whatever you added.
 `engine.app` is the Express app either way, for anything the application doesn't cover, such as settings, middleware for
@@ -16,9 +16,9 @@ every request, or an error handler.
 
 ## Options
 
-| Option | Type      | Default                                                                        | Description                                  |
-| ------ | --------- | ------------------------------------------------------------------------------ | -------------------------------------------- |
-| `app`  | `Express` | `express().use(express.json({ verify: keepRawBody }))`, without `X-Powered-By` | The Express app to serve the application on. |
+| Option | Type      | Default                             | Description                                  |
+| ------ | --------- | ----------------------------------- | -------------------------------------------- |
+| `app`  | `Express` | `express()`, without `X-Powered-By` | The Express app to serve the application on. |
 
 `ExpressRequest` and `ExpressResponse` are the tokens for the current request and response, `ExpressModule` is
 `Module<ExpressEngine>`, a module whose `app.engine` is the `ExpressEngine` (so `app.engine.app.use(...)` adds
@@ -30,7 +30,18 @@ middleware), and `ExpressRoutes<Prefix>` is `Routes<Prefix, ExpressEngine>`, for
 Express sends what a handler returns as follows: strings as `text/plain` unless the handler set a type (so a string that
 echoes input is never served as HTML), bytes (a `Buffer`, a `Uint8Array` or another typed array, or an `ArrayBuffer`) as
 they are, as `application/octet-stream` unless the handler set a type, and anything else as JSON, keeping any status or
-headers the handler set.
+headers the handler set. A readable stream (Node.js or web) or a `Blob` is sent as its bytes, a `Blob` with its own type
+and length. The headers go out with the stream's first chunk, so one that fails before it, such as a file that isn't
+there, is answered as an error; one that fails later cuts the connection.
+
+## Request bodies
+
+The engine parses a JSON body (up to Express's 100 KB) when the app first asks for it, through a route's `body` schema
+or `call.readBody`. So interceptors run first, and one that answers `401` spares the parsing. A malformed body is an
+`HttpError` `400` and one too large a `413`, which your exception handlers and response hooks see. `request.body` stays
+`undefined`: it belongs to Express middleware. When middleware of yours has set it, `call.readBody` checks that instead,
+which is how to read other types or allow larger bodies: `express().use(express.json({ limit: '1mb' }))`, or
+[`middleware(express.urlencoded())`](#on-a-group-or-a-route) on one route.
 
 ## Reading the request
 
@@ -41,11 +52,10 @@ joined by `, ` as `Headers` does.
 
 ## Raw request bodies
 
-`call.rawBody()` gives the body's bytes, typed `Uint8Array` and a `Buffer` at run time. The default app keeps them for
-the JSON bodies it parses, and a request with no body gives an empty `Buffer`. With an app you pass, add `keepRawBody`
-as the `verify` option of its body parsers (`express.json`, `express.urlencoded`, `express.text`), or use
-`express.raw()` on the paths that need the bytes, whose `Buffer` body `rawBody` returns as is. Otherwise `rawBody`
-rejects, as it does for a body no parser read.
+`call.rawBody()` gives the body's bytes, typed `Uint8Array` and a `Buffer` at run time. It works for a body of any type, read
+or not, and a request with no body gives an empty `Buffer`. Only a body parser of your own takes the bytes away: add
+`keepRawBody` as its `verify` option (`express.json`, `express.urlencoded`, `express.text`) to keep them, or `rawBody`
+rejects. A `Buffer` that `express.raw()` left is returned as is.
 
 ```ts
 import express from 'express';
@@ -54,9 +64,7 @@ import { ExpressEngine, keepRawBody } from '@kiotajs/express';
 import { testClient } from '@kiotajs/testing';
 
 const engine = new ExpressEngine({
-  app: express()
-    .use(express.json({ verify: keepRawBody }))
-    .use(express.urlencoded({ verify: keepRawBody })),
+  app: express().use(express.urlencoded({ verify: keepRawBody })),
 });
 const app = new Application(engine).post('/hooks', async ({ rawBody }) =>
   new TextDecoder().decode(await rawBody()),
@@ -156,14 +164,15 @@ needs [configuration](configuration.md), which is read as the app starts, can be
 settings. It is a singleton by default, so its counters last as long as the app.
 
 An interceptor runs only for requests a route matched. So keep middleware that must see every request on
-`engine.app`: CORS, whose preflight `OPTIONS` requests match no route, the app's 404s, and body parsers.
+`engine.app`: CORS, whose preflight `OPTIONS` requests match no route, and the app's 404s.
 
 ## Errors
 
 An error that is neither an `HttpError` nor mapped by an exception handler goes to Express's error handling. Unless an
-error handler of yours answers it, the engine sends Problem Details, as for an `HttpError`. One with a `4xx` `status`
-(or `statusCode`), such as Express's own for a malformed JSON body or a bad `%` escape in a path, is the client's
-mistake: it keeps its status and isn't logged. Any other is a server error: it is answered with its `5xx` status, or
+error handler of yours answers it, the engine sends Problem Details, as for an `HttpError`. A client error from Express
+or its middleware (an `HttpError`, or an error with a `4xx` `status` or `statusCode`), such as for a bad `%` escape in a
+path, goes through the app like a request no route matched: its interceptors, exception handlers and response hooks see
+it as an `HttpError`. Any other is a server error: it is answered with its `5xx` status, or
 `500`, and logged. Either way the error's message is the `detail` only when it is marked `expose` (as Express's client
 errors are), so a server error's message and stack never reach the client, and string `headers` it carries (such as
 `Retry-After`) are sent. Add an error handler to `engine.app` to answer errors your own way, after the routes: the
@@ -180,7 +189,7 @@ import { ExpressEngine } from '@kiotajs/express';
 import { testClient } from '@kiotajs/testing';
 
 const engine = new ExpressEngine({
-  app: express().use(express.json()).use(express.urlencoded()),
+  app: express().use(express.urlencoded()),
 });
 const app = new Application(engine).get('/fail', () => {
   throw Object.assign(new Error('Not found'), { status: 404 });

@@ -433,6 +433,6 @@ try {
 }
 ```
 
-A gateway that signs another content type, such as form bodies, needs the bytes kept for that type too:
-`express.urlencoded({ verify: keepRawBody })` in the app you pass, or `express.raw()` on the webhook paths. Answer
+`call.rawBody()` works for any content type, such as a gateway's form bodies. If your Express app parses them itself,
+give the parser `verify: keepRawBody` (see [Raw request bodies](express.md#raw-request-bodies)). Answer
 `2xx` once the event is recorded, since most gateways send it again after any other answer.

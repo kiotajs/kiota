@@ -103,9 +103,8 @@ export interface CallOf<
    * webhook's signature, which covers them and not the parsed value: an
    * empty array when there is no body. It works whether or not the body
    * was read and checked too. It rejects with an `ApplicationError` when
-   * the engine didn't keep the bytes (see your engine's docs;
-   * `ExpressEngine` keeps them for the bodies its default app parses, or
-   * with `keepRawBody`).
+   * the engine doesn't have the bytes, such as on Express when middleware
+   * of your own parsed the body without `keepRawBody`.
    */
   rawBody(this: void): Promise<Uint8Array>;
   /**
@@ -132,6 +131,14 @@ export interface CallOf<
    * engine.
    */
   setHeader(this: void, name: string, value: string): void;
+  /**
+   * Send the header `name` once more with this request's response, beside
+   * the values it has from `setHeader`, earlier calls, the handler's
+   * `reply` or `call.response`: for headers that may repeat, such as
+   * `appendHeader('set-cookie', 'theme=dark')`, `vary` or `link`. Otherwise
+   * as `setHeader`.
+   */
+  appendHeader(this: void, name: string, value: string): void;
   /**
    * The request's logger: the app's (`app.log`), with the fields added by
    * `addLogFields` on every line. kiota writes its own lines about the

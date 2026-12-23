@@ -1,6 +1,7 @@
 import type { Container } from '../di/index.js';
 import { makeCall } from './call.js';
-import type { CallHeaders, CallState } from './call.js';
+import type { CallState } from './call.js';
+import type { CallHeaders } from './headers.js';
 import { validate } from './schema.js';
 import type { EngineExchange, HttpEngine } from './engine.js';
 import { ApplicationError } from './errors.js';
@@ -10,6 +11,7 @@ import { RequestLog, RequestLogger, levelEnabled, type Logger } from './log.js';
 import { readQuery } from './request.js';
 import {
   ResponseValidationError,
+  isReadable,
   isStream,
   type ResponseChecker,
 } from './responses.js';
@@ -226,14 +228,13 @@ export class RequestPipeline<Req, Res> {
       if (exchange.headersSent()) return;
       const status = exchange.statusCode() === 200 ? 204 : undefined;
       await exchange.respond(
-        withHeaders(new Reply(status, undefined), headers, exchange),
+        headers.applyTo(new Reply(status, undefined), exchange),
       );
       return;
     }
     await exchange.respond(
-      withHeaders(
+      headers.applyTo(
         isReply(value) ? value : new Reply(undefined, value),
-        headers,
         exchange,
       ),
     );
@@ -357,36 +358,10 @@ function findHandler<Req, Res>(
   used: ReadonlySet<ExceptionHandler<never, HttpEngine<Req, Res>>>,
 ): ExceptionHandler<never, HttpEngine<Req, Res>> | undefined {
   for (const level of levels) {
-    const handler = level.find(error);
-    if (handler !== undefined && !used.has(handler)) return handler;
+    const handler = level.find(error, used);
+    if (handler !== undefined) return handler;
   }
   return undefined;
-}
-
-/**
- * `reply` with the headers `call.setHeader` set, under the ones it has of
- * the same name (whatever their case) and the ones the engine's response
- * already has: `reply` itself when none were set.
- */
-function withHeaders<Req, Res>(
-  reply: Reply,
-  headers: CallHeaders,
-  exchange: EngineExchange<Req, Res>,
-): Reply {
-  if (headers.size === 0) return reply;
-  const own = new Set(
-    Object.keys(reply.headers).map((name) => name.toLowerCase()),
-  );
-  const merged: Record<string, string> = {};
-  for (const [lower, [name, value]] of headers) {
-    if (own.has(lower)) continue;
-    if (exchange.hasHeader?.(name) === true) continue;
-    merged[name] = value;
-  }
-  return new Reply(reply.status, reply.body, {
-    ...merged,
-    ...reply.headers,
-  });
 }
 
 /**
@@ -467,18 +442,19 @@ function thrownIfError(value: unknown): unknown {
 }
 
 /**
- * Throw if `value`, about to be sent, is a stream or a `Blob`: an engine
- * would send it as JSON, a `200` with its internal state. A handler that
- * responded already may return anything, such as Express's `response`.
+ * Throw if `value`, about to be sent, is a stream to write to, such as what
+ * `file.pipe(response)` returns: it can't be read, and JSON of it would be
+ * its internal state. A handler that responded already may return anything,
+ * such as Express's `response`.
  */
 function assertSendable<Req, Res>(
   value: unknown,
   exchange: EngineExchange<Req, Res>,
 ): void {
-  if (!isStream(isReply(value) ? value.body : value)) return;
-  if (exchange.headersSent()) return;
+  const body = isReply(value) ? value.body : value;
+  if (!isStream(body) || isReadable(body) || exchange.headersSent()) return;
   throw new ApplicationError(
-    "A stream or a Blob can't be returned as a response. Send it through call.response and return `responded`, or return its bytes.",
+    "A stream that can't be read was returned as a response. Return the readable stream itself, or return `responded` after piping it to call.response.",
   );
 }
 

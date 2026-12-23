@@ -10,8 +10,10 @@ const users: ExpressModule = (app) => {
       id: request.params.id,
       name: names.get(String(request.params.id)),
     }))
-    .post('/users', ({ request }) => {
-      const { id, name } = request.body as { id: string; name: string };
+    .post('/users', async ({ readBody }) => {
+      const { id, name } = await readBody(
+        (body) => body as { id: string; name: string },
+      );
       names.set(id, name);
       return reply(201, { id, name });
     });

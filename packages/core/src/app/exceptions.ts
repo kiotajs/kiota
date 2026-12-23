@@ -30,9 +30,13 @@ export class ExceptionHandlers<Req, Res> {
    * `HttpError` or one of its subclasses gets it, never one for a base
    * class such as `Error`: a catch-all for `Error` leaves 400s and 404s as
    * they are. The same goes for a `ResponseValidationError`, whose own
-   * answer names what didn't match.
+   * answer names what didn't match. A handler in `used` has had its turn:
+   * one that rethrows its error passes it to a less specific one.
    */
-  find(error: unknown): Handler<Req, Res> | undefined {
+  find(
+    error: unknown,
+    used: ReadonlySet<Handler<Req, Res>>,
+  ): Handler<Req, Res> | undefined {
     if (typeof error !== 'object' || error === null) return undefined;
     const last =
       error instanceof HttpError
@@ -48,7 +52,7 @@ export class ExceptionHandlers<Req, Res> {
       const handler = this.#handlers.get(
         (prototype as { constructor?: unknown }).constructor,
       );
-      if (handler !== undefined) return handler;
+      if (handler !== undefined && !used.has(handler)) return handler;
       if (prototype === last) break;
     }
     return undefined;

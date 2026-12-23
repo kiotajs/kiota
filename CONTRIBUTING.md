@@ -54,7 +54,7 @@ with `await using`.
     - `routing.ts`: routes, groups, and the check that service handlers are registered; `service.ts`: `service()`
     - `pipeline.ts`: running one request (scope, interceptor chain, error recovery)
     - `exceptions.ts`: `exception()` handlers; `errors.ts`: `ApplicationError`
-    - `call.ts`: building the `Call` for one request; `inject.ts`: `inject()`
+    - `call.ts`: building the `Call` for one request; `headers.ts`: the headers it adds to the response; `inject.ts`: `inject()`
     - `path-syntax.ts`: the path syntax the core understands and `matchPath`; `paths.ts`: the duplicate and
       hidden-route checks; `params.ts`: path parameter types
     - `responses.ts`: checking what is sent against `responses`, with `project.ts` trimming it for `'strip'`;

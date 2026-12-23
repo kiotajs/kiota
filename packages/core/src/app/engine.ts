@@ -1,5 +1,5 @@
 import type { Key } from '../di/index.js';
-import type { Reply } from './http.js';
+import type { HttpError, Reply } from './http.js';
 import type { Logger } from './log.js';
 import type { RequestView } from './request.js';
 
@@ -93,16 +93,21 @@ export interface EngineExchange<Req = unknown, Res = unknown> {
    */
   readRequest(): RequestView;
   /**
-   * The request's body, parsed (JSON as a value), or `undefined` when it has
-   * none. `call.readBody` and the route's `body` schema read it once and
-   * check it.
+   * Read and parse the request's body (JSON as a value), or give `undefined`
+   * when it has none. Called at most once, the first time `call.readBody` or
+   * the route's `body` schema asks, so read nothing before: a request that
+   * an interceptor refuses, or that no route matches, never has its body
+   * parsed. Throw an `HttpError` for a body that can't be read, such as a
+   * `400` for malformed JSON or a `413` for one too large; the application
+   * answers it like any other.
    */
   readBody(): unknown;
   /**
    * The request body's bytes exactly as they arrived, such as for checking
    * a webhook's signature, an empty array when it has none, or `undefined`
-   * when the engine didn't keep them. Optional: without it, `call.rawBody`
-   * rejects.
+   * when the engine can't give them. Called at most once, before or after
+   * `readBody`, and not at all unless asked for. Optional: without it,
+   * `call.rawBody` rejects.
    */
   readRawBody?(): Uint8Array | undefined | Promise<Uint8Array | undefined>;
   /**
@@ -117,8 +122,11 @@ export interface EngineExchange<Req = unknown, Res = unknown> {
   signal?(): AbortSignal;
   /**
    * Send a response, unless one was already sent: set `reply.status` (if
-   * given) and `reply.headers`, then send `reply.body` (nothing when
-   * `undefined`). Not called when a handler responded itself: when it
+   * given) and `reply.headers` (replacing any of the same name; an array is
+   * one header line for each value), then send `reply.body`: nothing when
+   * `undefined`, a readable stream (Node.js or web) or a `Blob` as its bytes.
+   * Send no body for a `HEAD` request. For a stream, resolve once it is
+   * sent, reject if it fails, and destroy it if the client goes away. Not called when a handler responded itself: when it
    * returned `responded`, or `undefined` once `headersSent` is true.
    */
   respond(reply: Reply): void | Promise<void>;
@@ -128,12 +136,13 @@ export interface EngineExchange<Req = unknown, Res = unknown> {
    */
   headersSent(): boolean;
   /**
-   * Whether the response already has the header `name` (any case), set on
-   * the response object by a handler or the server's own middleware. The
+   * The header `name` (any case) as already set on the response object, by
+   * a handler or the server's own middleware, or `undefined`. The
    * application doesn't replace such a header with one from
-   * `call.setHeader`. Optional: without it, `call.setHeader` wins.
+   * `call.setHeader`, and adds those from `call.appendHeader` to it.
+   * Optional: without it, the call's headers replace it.
    */
-  hasHeader?(name: string): boolean;
+  getHeader?(name: string): string | readonly string[] | undefined;
   /** The response's status, as sent (or set so far), for `onResponse` hooks. */
   statusCode(): number;
   /**
@@ -160,6 +169,17 @@ export interface EngineRoute<Req = unknown, Res = unknown> {
 }
 
 /**
+ * Runs the application for a request no route answered. Given an `error`,
+ * it answers that instead of a `404`: for a request the server refused
+ * itself, such as a `400` for a malformed path, so that it still passes
+ * through the app's interceptors, exception handlers and response hooks.
+ */
+export type EngineFallback<Req = unknown, Res = unknown> = (
+  exchange: EngineExchange<Req, Res>,
+  error?: HttpError,
+) => Promise<void>;
+
+/**
  * The HTTP server under an `Application`. The application knows nothing of
  * the server it runs on: it hands the engine its routes, and the engine
  * hands each request back as an `EngineExchange`, through which the
@@ -179,15 +199,19 @@ export interface HttpEngine<Req = unknown, Res = unknown> {
   /**
    * Add a route. Called for every route as the application starts, before
    * its start hooks and `start`; throw for a path the engine can't serve.
+   * Requests go to the first route added that matches. A `GET` route also
+   * answers `HEAD` requests, without a body.
    */
   route(route: EngineRoute<Req, Res>): void;
   /**
    * Run `handle` for every request nothing else answered: no route, and
    * none of the server's own handling (such as automatic `OPTIONS`
-   * responses or middleware added later). Called once as the application
-   * starts, before `start`.
+   * responses or middleware added later), and with an `HttpError` for a
+   * request the server refused before a route could run, such as for a
+   * malformed escape in the path. Called once as the application starts,
+   * before `start`.
    */
-  fallback(handle: (exchange: EngineExchange<Req, Res>) => Promise<void>): void;
+  fallback(handle: EngineFallback<Req, Res>): void;
   /** Start listening, reporting to `options.log` from now on. */
   start(options: EngineStartOptions): Promise<ListenAddress>;
   /**

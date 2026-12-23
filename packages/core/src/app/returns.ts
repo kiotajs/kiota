@@ -118,6 +118,7 @@ type Fits<Json, Input> = [Json] extends [Input] ? true : false;
 type Unchecked =
   | ArrayBufferLike
   | ArrayBufferView
+  | Blob
   | { readonly pipe: Fn }
   | { readonly getReader: Fn };
 

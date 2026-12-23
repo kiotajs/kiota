@@ -119,10 +119,11 @@ try {
 ```
 
 Routes match by method and path as in Express 5: `:name` captures one segment and `*name` the rest of the path, case and
-one trailing slash are ignored, and a malformed escape such as `%E0%A4%A` is a `400` before any handler runs. Other
+one trailing slash are ignored, a `GET` route answers `HEAD`, and a malformed escape such as `%E0%A4%A` is a `400`. Other
 Express syntax, such as optional groups (`/users{/:id}`) or a parameter inside a segment (`/:name.:ext`), makes `start`
 fail, rather than leave the route answering `404` in tests. A test response is complete when the handler returns, so set
-its fields before that. There are no automatic `HEAD` or `OPTIONS` answers, and the engine refuses calls before the app
+its fields before that. A stream a handler returns is read to its end:
+the body is a string when every chunk is one, otherwise bytes. There are no automatic `OPTIONS` answers, and the engine refuses calls before the app
 starts and after it stops; `stop` waits for the calls in flight. A handler that responds itself sets the response's
 fields, `sent` included, through `call.response` (`TestResponse`), and the request and response are in each scope under
 `TestEngineRequest` and `TestEngineResponse`. `stop({ timeout })` rejects the calls still running after the timeout, as

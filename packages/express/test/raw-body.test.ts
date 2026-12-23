@@ -68,4 +68,26 @@ describe('call.rawBody on Express', () => {
     const response = await client.post('/hooks', { json: { id: 1 } });
     expect(response.status).toBe(500);
   });
+
+  it('reads a body of any type, which readBody then finds unparsed', async () => {
+    await using client = await testClient(echo(new ExpressEngine()));
+    const response = await client.post('/hooks', {
+      body: 'a=1&b=2',
+      headers: { 'content-type': 'application/x-www-form-urlencoded' },
+    });
+    expect(await response.json()).toEqual({ raw: 'a=1&b=2', buffer: true });
+  });
+
+  it('gives the bytes of a malformed JSON body', async () => {
+    const app = new Application(new ExpressEngine()).post(
+      '/hooks',
+      async ({ rawBody }) => new TextDecoder().decode(await rawBody()),
+    );
+    await using client = await testClient(app);
+    const response = await client.post('/hooks', {
+      body: '{"id":',
+      headers: { 'content-type': 'application/json' },
+    });
+    expect(await response.text()).toBe('{"id":');
+  });
 });

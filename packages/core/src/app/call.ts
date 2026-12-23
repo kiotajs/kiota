@@ -1,6 +1,8 @@
 import type { Scope } from '../di/index.js';
 import type { EngineExchange } from './engine.js';
 import { ApplicationError } from './errors.js';
+import { CallHeaders } from './headers.js';
+import type { ResponseHeaders } from './http.js';
 import { RequestLog, RequestLogger, type Logger } from './log.js';
 import type { RequestView } from './request.js';
 import { validate, type Schema } from './schema.js';
@@ -32,15 +34,9 @@ export interface CreateCallOptions<In extends CallInput = CallInput> {
 export interface EngineCall<C> {
   /** The call, as handlers and interceptors get it. */
   readonly call: C;
-  /**
-   * The headers `call.setHeader` set so far, by lower-case name: the name
-   * as last given and the value.
-   */
-  readonly headers: ReadonlyMap<string, readonly [string, string]>;
+  /** The headers `call.setHeader` and `call.appendHeader` gave so far, by name as last given. */
+  headers(): ResponseHeaders;
 }
-
-/** The headers `call.setHeader` set, by lower-case name: the name as given and the value. */
-export type CallHeaders = Map<string, readonly [string, string]>;
 
 /** What the pipeline needs to know of a call it made: its signal, once read. */
 export interface CallState {
@@ -79,7 +75,7 @@ export function createCall<
   );
   return {
     call: made.call as CallOf<Req, Res, P, In>,
-    headers: made.headers,
+    headers: () => made.headers.toHeaders(),
   };
 }
 
@@ -94,7 +90,7 @@ export function makeCall<Req, Res>(
   readonly headers: CallHeaders;
   readonly state: CallState;
 } {
-  const headers: CallHeaders = new Map();
+  const headers = new CallHeaders();
   const state: CallState = {};
   let body: Promise<unknown> | undefined;
   let raw: Promise<Uint8Array> | undefined;
@@ -107,8 +103,10 @@ export function makeCall<Req, Res>(
     log,
     input,
     setHeader: (name: string, value: string) => {
-      checkHeader(name, value);
-      headers.set(name.toLowerCase(), [name, value]);
+      headers.set(name, value);
+    },
+    appendHeader: (name: string, value: string) => {
+      headers.append(name, value);
     },
     addLogFields: (fields) => {
       log.add(fields);
@@ -154,31 +152,4 @@ async function readRawBody<Req, Res>(
     );
   }
   return bytes;
-}
-
-/** A header name: an HTTP token (RFC 9110). */
-const HEADER_NAME = /^[!#$%&'*+.^_`|~0-9A-Za-z-]+$/;
-/** What a header value can't hold, as Node.js refuses it: controls (tab aside) and characters above U+00FF. */
-const BAD_VALUE = /[^\t\x20-\x7e\x80-\xff]/;
-/** Headers that describe the body's framing: only the engine sets them. */
-const FRAMING = new Set(['content-length', 'transfer-encoding']);
-
-/**
- * Throw for a header the engine would refuse, so it fails where it was set
- * (and is answered like any error there) rather than as the response goes
- * out; and for the framing headers, which `setHeader` would put on every
- * response whatever its body.
- */
-function checkHeader(name: string, value: string): void {
-  if (!HEADER_NAME.test(name)) {
-    throw new TypeError(`Invalid header name: ${JSON.stringify(name)}.`);
-  }
-  if (FRAMING.has(name.toLowerCase())) {
-    throw new TypeError(
-      `call.setHeader can't set ${name}: the engine sets it for each body.`,
-    );
-  }
-  if (typeof value !== 'string' || BAD_VALUE.test(value)) {
-    throw new TypeError(`Invalid value for the header ${name}.`);
-  }
 }

@@ -4,6 +4,7 @@
 export type {
   EngineAddress,
   EngineExchange,
+  EngineFallback,
   EngineRoute,
   EngineStartOptions,
   HttpEngine,

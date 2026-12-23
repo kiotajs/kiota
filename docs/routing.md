@@ -65,7 +65,7 @@ while `TestEngine` refuses it at `start`.
   too, with `ApplicationError`: after `/users/:id`, `/users/me` would never run, and after `/files/*path`,
   `/files/readme` wouldn't either. Add the more specific route first. Only literal segments, whole-segment `:name`
   parameters and a last `*name` are compared; a path with other Express syntax, such as `{.:format}`, isn't checked.
-- Express answers a `HEAD` request with the first route for its path that has `GET` or `HEAD`, so a `HEAD` route added
+- A `GET` route answers `HEAD` requests too, without a body, and the first route that matches wins, so a `HEAD` route added
   after a `GET` route for the same path is refused the same way. Add the `HEAD` route first.
 
 ## Group routes
