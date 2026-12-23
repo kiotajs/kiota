@@ -14,7 +14,7 @@ import {
   type ListenAddress,
 } from '@kiotajs/core/engine';
 import { HttpError, Token } from '@kiotajs/core';
-import { collected, rawBytes } from './bytes.js';
+import { collected, discard, rawBytes } from './bytes.js';
 
 /** A request as the test engine hands it to the application. */
 export interface TestRequest {
@@ -306,8 +306,9 @@ class TestExchange implements EngineExchange<TestRequest, TestResponse> {
 
   async respond(reply: Reply): Promise<void> {
     const { request, response } = this;
-    if (response.sent) return;
     const head = request.method === 'HEAD';
+    if (response.sent || head) discard(reply.body);
+    if (response.sent) return;
     // Read first, so a stream that fails can still be answered as an error.
     const body = head ? undefined : await collected(reply.body, request.signal);
     response.sent = true;

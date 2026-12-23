@@ -70,6 +70,30 @@ describe('TestEngine', () => {
     expect((await engine.get('/users/')).headers.allow).toBe('POST');
   });
 
+  it('stops reading an idle stream when the request is aborted', async () => {
+    let cancelled = 0;
+    const idle = () =>
+      new ReadableStream<string>({
+        start(controller) {
+          controller.enqueue('first');
+        },
+        cancel() {
+          cancelled += 1;
+        },
+      });
+    const engine = new TestEngine();
+    await using app = new Application(engine).get('/events', idle);
+    await app.start();
+    const gone = new AbortController();
+    const events = engine.get('/events', { signal: gone.signal });
+    setTimeout(() => {
+      gone.abort();
+    }, 5);
+    await events;
+    await engine.get('/events', { signal: AbortSignal.abort() });
+    expect(cancelled).toBe(2);
+  });
+
   it('lets a handler respond itself through the response', async () => {
     await using ctx = await started((app) => {
       app.get('/', ({ response }) => {

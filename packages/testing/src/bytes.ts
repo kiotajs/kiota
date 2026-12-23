@@ -1,3 +1,9 @@
+import type { Readable } from 'node:stream';
+import type {
+  ReadableStream,
+  ReadableStreamDefaultReader,
+} from 'node:stream/web';
+
 /**
  * The bytes of a test request's body: `raw` if given, else `body` as a
  * client would send it (bytes and strings as they are, other values as
@@ -15,25 +21,31 @@ export function rawBytes(
   );
 }
 
+type Chunk = string | Uint8Array;
+
 /**
  * `body`, or when it is a readable stream (Node.js or web), what it holds:
- * a string when every chunk is one, otherwise bytes. Stops reading once
- * `signal` aborts, as a server does when the client goes away.
+ * a string when every chunk is one, otherwise bytes. Stops reading, and
+ * closes the stream, once `signal` aborts, as a server does when the client
+ * goes away.
  */
 export async function collected(
   body: unknown,
   signal?: AbortSignal,
 ): Promise<unknown> {
-  if (typeof body !== 'object' || body === null) return body;
-  if (!('pipe' in body || 'getReader' in body)) return body;
-  if (!(Symbol.asyncIterator in body)) return body;
+  if (!isReadable(body)) return body;
+  const chunks: Chunk[] = [];
+  const reader = 'getReader' in body ? body.getReader() : undefined;
   const stop = (): void => {
-    if ('destroy' in body) (body as { destroy(): void }).destroy();
+    if (reader === undefined) discard(body);
+    else reader.cancel().catch(ignore);
   };
+  if (signal?.aborted === true) stop();
   signal?.addEventListener('abort', stop, { once: true });
-  const chunks: (string | Uint8Array)[] = [];
   try {
-    for await (const chunk of body as AsyncIterable<string | Uint8Array>) {
+    for await (const chunk of reader === undefined
+      ? (body as AsyncIterable<Chunk>)
+      : read(reader)) {
       if (signal?.aborted === true) break;
       chunks.push(chunk);
     }
@@ -48,4 +60,41 @@ export async function collected(
   return new Uint8Array(
     Buffer.concat(chunks.map((chunk) => Buffer.from(chunk))),
   );
+}
+
+/** Close `body` when it is a stream that nobody will read. */
+export function discard(body: unknown): void {
+  if (!isReadable(body)) return;
+  if ('getReader' in body) {
+    body.cancel().catch(ignore);
+    return;
+  }
+  // One still opening may fail after it is destroyed.
+  body.on?.('error', ignore);
+  body.destroy?.();
+}
+
+/** Each chunk of a web stream. Unlike iterating it, a pending read ends when `reader` is cancelled. */
+async function* read(
+  reader: ReadableStreamDefaultReader<Chunk>,
+): AsyncGenerator<Chunk> {
+  for (;;) {
+    const { done, value } = await reader.read();
+    if (done) return;
+    yield value;
+  }
+}
+
+function isReadable(
+  body: unknown,
+): body is ReadableStream<Chunk> | (AsyncIterable<Chunk> & Partial<Readable>) {
+  return (
+    typeof body === 'object' &&
+    body !== null &&
+    ('getReader' in body || ('pipe' in body && Symbol.asyncIterator in body))
+  );
+}
+
+function ignore(): void {
+  // Nobody reads the stream.
 }

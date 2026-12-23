@@ -6,8 +6,6 @@
 
 **Unmatched methods answer `405`.** A request for a path that has routes, but none for its method, is answered `405` with an `Allow` header, through the app's interceptors and exception handlers. It was a `404`.
 
-**`container.build()` starts async singletons together.** Startup takes as long as the slowest chain of them rather than the sum. Failures are still reported in registration order.
-
 Breaking renames:
 
 - `container.validate()` is `container.build()`, since it builds every singleton. `ContainerValidationError` is `ContainerBuildError`, `ValidateOptions` is `BuildOptions` and `ValidationFailure` is `BuildFailure`.

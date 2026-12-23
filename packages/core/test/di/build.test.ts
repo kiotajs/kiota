@@ -6,6 +6,7 @@ import {
   NotRegisteredError,
   ServiceNotCreatedError,
   Token,
+  type Resolver,
   ContainerBuildError,
 } from '../../src/index.js';
 import { key } from '../keys.js';
@@ -171,28 +172,44 @@ describe('Build', () => {
     expect(await failuresOf(container)).toHaveLength(1);
   });
 
-  it('builds async singletons together, and reports in registration order', async () => {
-    const started: string[] = [];
-    const fails = (name: string, ms: number) => () => {
-      started.push(name);
-      return new Promise((_resolve, reject) => {
-        setTimeout(() => {
-          expect(started).toEqual(['slow', 'fast']);
-          reject(new Error(name));
-        }, ms);
-      });
+  it('reports a cycle of async singletons that meet after an await', async () => {
+    const wait = () => new Promise((resolve) => setTimeout(resolve, 1));
+    const needs = (other: string) => async (r: Resolver) => {
+      await wait();
+      return r.get(key(other));
     };
     const container = new Container()
-      .factory(key('slow'), fails('slow', 15))
-      .factory(key('fast'), fails('fast', 0));
+      .factory(key('a'), needs('b'))
+      .factory(key('b'), needs('a'));
     const failures = await failuresOf(container);
-    expect(failures).toHaveLength(2);
-    expect(failures[0]).toContain('slow');
+    expect(failures[0]).toMatch(/Circular dependency/);
+  });
+
+  it('disposes an async singleton after the services that use it', async () => {
+    const order: string[] = [];
+    const closes = (name: string) => ({
+      [Symbol.dispose]: () => order.push(name),
+    });
+    const container = new Container()
+      .factory(
+        key('db'),
+        () =>
+          new Promise((resolve) => {
+            setTimeout(resolve, 1, closes('db'));
+          }),
+      )
+      .factory(key('repo'), (r) => ({
+        db: r.get(key('db')),
+        ...closes('repo'),
+      }));
+    await container.build();
+    await container.dispose();
+    expect(order).toEqual(['repo', 'db']);
   });
 
   it('stops with DisposedError when the container is disposed meanwhile', async () => {
     let release: () => void = () => undefined;
-    const close = vi.fn();
+    const later = vi.fn(() => 1);
     const container = new Container()
       .factory(
         key('slow'),
@@ -204,13 +221,13 @@ describe('Build', () => {
           }),
         { lifetime: 'singleton' },
       )
-      .factory(key('later'), () => ({ [Symbol.dispose]: close }));
+      .factory(key('later'), later);
     const validation = container.build();
     const disposal = container.dispose();
     release();
     await expect(validation).rejects.toBeInstanceOf(DisposedError);
     await disposal;
-    expect(close).toHaveBeenCalledOnce();
+    expect(later).not.toHaveBeenCalled();
   });
 
   it('accepts an alias to a key that scopes provide, when told about it', async () => {

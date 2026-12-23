@@ -8,8 +8,8 @@ disposes, and the errors the container throws.
 
 ## Validation at startup
 
-`await container.build()` checks the whole container before you serve anything. It builds every singleton (async
-ones together, waiting for them all) and follows every alias, then throws a single `ContainerBuildError` that lists every failure. Without it,
+`await container.build()` checks the whole container before you serve anything. It builds every singleton, waiting
+for async ones, and follows every alias, then throws a single `ContainerBuildError` that lists every failure. Without it,
 a typo in one registration only surfaces when the first request needs that service.
 
 ```ts

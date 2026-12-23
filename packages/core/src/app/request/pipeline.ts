@@ -13,7 +13,7 @@ import {
   levelEnabled,
   type Logger,
 } from '../log.js';
-import { isReadable, isStream } from '../http/stream.js';
+import { holdError, isReadable, isStream } from '../http/stream.js';
 import { readQuery } from '../http/request.js';
 import { ResponseValidationError, type ResponseChecker } from './responses.js';
 import { ServiceRef } from './service.js';
@@ -94,6 +94,7 @@ export class RequestPipeline<Req, Res> {
     const last: Chain<Req, Res> = async (call, exchange) => {
       const checked = await checkInput(call, input);
       const value = thrownIfError(await handle(checked));
+      holdError(isReply(value) ? value.body : value);
       // Inside the chain, so interceptors see a mismatch as the handler's
       // error (a transaction interceptor rolls back).
       return this.#checkResponse(value, exchange, input);

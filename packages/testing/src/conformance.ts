@@ -376,6 +376,17 @@ export function engineChecks<Req, Res>(
       ),
     ),
 
+    check('closes a stream it does not send, for HEAD', () => {
+      const stream = Readable.from(['never sent']);
+      return withApp(
+        (app) => app.get('/stream', () => stream),
+        async (request) => {
+          await request({ method: 'HEAD', path: '/stream' });
+          ok(stream.destroyed, 'the stream is destroyed');
+        },
+      );
+    }),
+
     check('reports a stream that fails before its first chunk', () =>
       withApp(
         (app) =>
