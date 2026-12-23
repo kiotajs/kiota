@@ -65,5 +65,7 @@ if it works", catch the error explicitly.
 clear error at boot.
 
 **Share one transaction through a scope.** To run several services on one database transaction, start a scope that
-holds the transaction as a scope value under the database's key, and make those services scoped. [One transaction
-across several services](../recipes.md#one-transaction-across-several-services) shows it in an application.
+holds the transaction as a scope value under the key they ask for the database by, and make those services scoped. Make
+that key a scoped service too, returning the database kept under a key of its own: a service left a singleton by mistake
+then fails `build` instead of writing outside the transaction. [One transaction across several
+services](../recipes.md#one-transaction-across-several-services) shows it in an application.

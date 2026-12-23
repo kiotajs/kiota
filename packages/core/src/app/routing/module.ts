@@ -1,6 +1,7 @@
 import type { AbstractConstructor, Container, Key } from '../../di/index.js';
 import type { ConfigKey } from '../config.js';
 import type { ApplicationAddress, HttpEngine, HttpMethod } from '../engine.js';
+import type { ProblemOptions } from '../http/reply.js';
 import type { JoinPath, RouteParams } from '../http/params.js';
 import type { Logger } from '../log.js';
 import type { InputOf, RouteInputSchemas } from '../request/contract.js';
@@ -187,9 +188,15 @@ export interface Routes<
    * `new HttpError(status, error.message)`. For a client error (`4xx`) the
    * message becomes the Problem Details' `detail`, so it reaches the
    * client; a server error (`5xx`) sends no `detail`, since its message is
-   * about the server. Write a handler to send something else.
+   * about the server. `options` sets the problem's `type` and `title`, so
+   * that clients can tell apart errors with the same status. Write a
+   * handler to send something else.
    */
-  exception(type: AbstractConstructor<unknown>, status: number): this;
+  exception(
+    type: AbstractConstructor<unknown>,
+    status: number,
+    options?: ProblemOptions,
+  ): this;
 }
 
 /** Runs as the application starts or stops. */

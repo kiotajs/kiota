@@ -10,6 +10,7 @@ import type {
 import { ApplicationError } from '../errors.js';
 import type { JoinPath } from '../http/params.js';
 import { joinPath, parsePath } from '../http/path.js';
+import type { ProblemOptions } from '../http/reply.js';
 import type { Logger } from '../log.js';
 import { answerWith } from '../request/exceptions.js';
 import type {
@@ -27,6 +28,7 @@ import {
   assertDocs,
   assertInput,
   assertKnown,
+  assertProblem,
   assertResponses,
   assertTarget,
   mergeDocs,
@@ -100,16 +102,22 @@ export class RouteBuilder<
     type: AbstractConstructor<Err>,
     handler: ExceptionHandler<Err, E>,
   ): this;
-  exception(type: AbstractConstructor<unknown>, status: number): this;
+  exception(
+    type: AbstractConstructor<unknown>,
+    status: number,
+    options?: ProblemOptions,
+  ): this;
   exception<Err>(
     type: AbstractConstructor<Err>,
     handler: ExceptionHandler<Err, E> | number,
+    options?: ProblemOptions,
   ): this {
     this.#host.assertConfiguring('add an exception handler');
+    if (options !== undefined) assertProblem(options, typeof handler);
     this.#routeScope.exceptions[0]?.add(
       type,
       typeof handler === 'number'
-        ? answerWith(handler)
+        ? answerWith(handler, options)
         : (handler as ExceptionHandler<Err, Engine<E>>),
     );
     return this;

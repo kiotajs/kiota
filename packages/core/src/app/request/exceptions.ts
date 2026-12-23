@@ -1,6 +1,6 @@
 import type { AbstractConstructor } from '../../di/index.js';
 import { ApplicationError } from '../errors.js';
-import { HttpError } from '../http/reply.js';
+import { HttpError, type ProblemOptions } from '../http/reply.js';
 import type { HttpEngine } from '../engine.js';
 import type { ExceptionHandler } from './handlers.js';
 
@@ -52,8 +52,11 @@ export class ExceptionHandlers<Req, Res> {
   }
 }
 
-/** The exception handler for `exception(type, status)`. */
-export function answerWith(status: number): ExceptionHandler {
+/** The exception handler for `exception(type, status, options)`. */
+export function answerWith(
+  status: number,
+  { type, title }: ProblemOptions = {},
+): ExceptionHandler {
   if (!Number.isInteger(status) || status < 400 || status > 599) {
     throw new ApplicationError(
       `An exception can only be answered with an error status (400 to 599), not ${String(status)}.`,
@@ -65,7 +68,11 @@ export function answerWith(status: number): ExceptionHandler {
     throw new HttpError(
       status,
       shown && error instanceof Error ? error.message : undefined,
-      { cause: error },
+      {
+        cause: error,
+        ...(type === undefined ? {} : { type }),
+        ...(title === undefined ? {} : { title }),
+      },
     );
   };
 }

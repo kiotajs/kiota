@@ -25,7 +25,11 @@ export {
 } from './request/responses.js';
 export { ValidationError } from './http/schema.js';
 export type { ValidationIssue, Schema, StandardSchema } from './http/schema.js';
-export type { HttpErrorOptions, ResponseHeaders } from './http/reply.js';
+export type {
+  HttpErrorOptions,
+  ProblemOptions,
+  ResponseHeaders,
+} from './http/reply.js';
 export { toList } from './http/request.js';
 export type { RequestView } from './http/request.js';
 export type { Params, PathParams } from './http/params.js';

@@ -73,7 +73,9 @@ once, with `app.exception(ErrorClass, (error, call) => ...)`. What the handler r
 handler, and it can throw (or return) an `HttpError` to answer with Problem Details instead. When a status is all you
 need, give it in place of the handler: `app.exception(NotFoundError, 404)` answers as if the handler threw
 `new HttpError(404, error.message)`, so the error's message is sent as the `detail`. A server error status (`5xx`), such
-as `app.exception(DbError, 503)`, sends no `detail`: the message is about the server, not for the client. The most
+as `app.exception(DbError, 503)`, sends no `detail`: the message is about the server, not for the client. When several
+errors share a status, give each a `type`, a URI clients can tell them apart by, and a `title` if you like:
+`app.exception(PricesChangedError, 422, { type: 'https://example.com/problems/prices-changed' })`. The most
 specific class registered wins, so a handler for `UserNotFoundError` beats one for its base class `NotFoundError`. An
 `HttpError` only goes to a handler for `HttpError` or one of its subclasses, so a catch-all such as
 `app.exception(Error, 500)` leaves 400s and 404s as they are. An error that an exception handler answers with a server
@@ -89,7 +91,9 @@ class NotFoundError extends Error {}
 class ConflictError extends Error {}
 
 const app = new Application(new ExpressEngine())
-  .exception(NotFoundError, 404)
+  .exception(NotFoundError, 404, {
+    type: 'https://example.com/problems/no-user',
+  })
   .exception(ConflictError, (error, { path }) =>
     reply(409, { error: error.message, path }),
   )
@@ -103,7 +107,7 @@ const app = new Application(new ExpressEngine())
 const client = await testClient(app);
 try {
   console.log(await (await client.get('/users/7')).json());
-  // { type: 'about:blank', title: 'Not Found', status: 404, detail: 'No user 7' }
+  // { type: 'https://example.com/problems/no-user', title: 'Not Found', status: 404, detail: 'No user 7' }
   console.log(await (await client.post('/users')).json());
   // { error: 'That name is taken', path: '/users' }
 } finally {

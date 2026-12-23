@@ -1,6 +1,7 @@
 import { Token } from '../../di/index.js';
 import { describeKey } from '../../di/token.js';
 import { ApplicationError } from '../errors.js';
+import type { ProblemOptions } from '../http/reply.js';
 import type { RouteInputSchemas } from '../request/contract.js';
 import { ServiceRef } from '../request/service.js';
 import type {
@@ -154,6 +155,29 @@ export function assertInput(options: RouteInputSchemas): void {
     throw new ApplicationError(
       `A route's ${name} schema must be a Standard Schema (such as a Zod schema) or a function.`,
     );
+  }
+}
+
+/** Every option of `exception(type, status, options)`. */
+const PROBLEM_OPTIONS = Object.keys({
+  type: true,
+  title: true,
+} satisfies Record<keyof ProblemOptions, true>);
+
+/** Throw unless `options` describes a problem, for a status (a number) rather than a handler. */
+export function assertProblem(options: unknown, handler: string): void {
+  if (handler !== 'number') {
+    throw new ApplicationError(
+      'exception takes options only with a status: a handler sets them on the HttpError it throws.',
+    );
+  }
+  if (typeof options !== 'object' || options === null) {
+    throw new ApplicationError("An exception's options must be an object.");
+  }
+  assertKnown(options, PROBLEM_OPTIONS, 'An exception');
+  for (const [name, value] of Object.entries(options)) {
+    if (value === undefined || typeof value === 'string') continue;
+    throw new ApplicationError(`An exception's ${name} must be a string.`);
   }
 }
 

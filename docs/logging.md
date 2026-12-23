@@ -116,3 +116,112 @@ app.container.get(Mailer).send('ada@example.com');
 await app.stop();
 console.log(lines); // [ 'info Listening on http://127.0.0.1:3000', 'info Mail to ada@example.com' ]
 ```
+
+### pino
+
+[pino](https://getpino.io) takes a line's fields before its message, and kiota after it, so it needs a small adapter:
+`pinoLogger` below merges each call's data into one object, with an `Error` under `err`, which pino writes with its
+stack, and anything that isn't an object in a list under `data`.
+
+`call.log` reaches only the code that is given it. For the lines of a singleton, which logs through `Log`, keep the
+request's fields in an `AsyncLocalStorage` and have pino's `mixin` add them to every line written while the request
+runs. Add them with `call.addLogFields` as well: the lines the app writes once the interceptors are done, such as a
+failure's, come from outside the storage. The mixin leaves out what the logger has already, or the line would have the
+field twice.
+
+```ts
+import { AsyncLocalStorage } from 'node:async_hooks';
+import { pino, type Logger as Pino } from 'pino';
+import {
+  Application,
+  Log,
+  inject,
+  type LogFields,
+  type LogLevel,
+  type Logger,
+} from '@kiotajs/core';
+import { TestEngine } from '@kiotajs/testing';
+
+/** kiota's `Logger` over pino. */
+function pinoLogger(log: Pino): Logger {
+  const to =
+    (level: LogLevel) =>
+    (message: string, ...data: unknown[]): void => {
+      const fields: Record<string, unknown> = {};
+      const other: unknown[] = [];
+      for (const item of data) {
+        if (item instanceof Error) fields.err = item;
+        else if (typeof item === 'object' && !Array.isArray(item)) {
+          Object.assign(fields, item);
+        } else other.push(item);
+      }
+      if (other.length > 0) fields.data = other;
+      log[level](fields, message);
+    };
+  return {
+    trace: to('trace'),
+    debug: to('debug'),
+    info: to('info'),
+    warn: to('warn'),
+    error: to('error'),
+    isLevelEnabled: (level) => log.isLevelEnabled(level),
+    child: (fields) => pinoLogger(log.child(fields)),
+  };
+}
+
+const context = new AsyncLocalStorage<LogFields>();
+
+const lines: string[] = [];
+const log = pino(
+  {
+    level: 'info',
+    mixin(_fields, _level, logger) {
+      const bound = logger.bindings();
+      return Object.fromEntries(
+        Object.entries(context.getStore() ?? {}).filter(
+          ([name]) => !(name in bound),
+        ),
+      );
+    },
+  },
+  // Only to show the lines here: without it, pino writes to stdout.
+  { write: (line: string) => void lines.push(line) },
+);
+
+class Mailer {
+  readonly #log: Logger;
+  constructor(log: Logger) {
+    this.#log = log;
+  }
+  send(to: string): void {
+    this.#log.info('Mail sent', { to });
+  }
+}
+
+const engine = new TestEngine();
+const app = new Application(engine, { log: pinoLogger(log) })
+  .intercept((call, next) => {
+    const fields = { requestId: call.headers.get('x-request-id') };
+    call.addLogFields(fields);
+    return context.run(fields, () => next.handle(call));
+  })
+  .post(
+    '/mails',
+    inject([Mailer], (mailer, call) => {
+      mailer.send('ada@example.com');
+      call.log.info('Done');
+    }),
+  );
+app.container.class(Mailer, [Log]);
+try {
+  await app.start();
+  await engine.post('/mails', { headers: { 'x-request-id': 'abc-1' } });
+  console.log(lines.slice(-2));
+  // [ '{"level":30,...,"requestId":"abc-1","to":"ada@example.com","msg":"Mail sent"}',
+  //   '{"level":30,...,"requestId":"abc-1","msg":"Done"}' ]
+} finally {
+  await app.stop();
+}
+```
+
+Work that has no request, such as a job, can run in `context.run({ jobId }, ...)` the same way.
