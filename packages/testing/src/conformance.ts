@@ -3,7 +3,7 @@ import {
   Application,
   HttpError,
   reply,
-  type EngineAddress,
+  type ApplicationAddress,
   type HttpEngine,
   type HttpMethod,
   type ResponseInfo,
@@ -12,7 +12,7 @@ import type { EngineExchange, EngineFallback } from '@kiotajs/core/engine';
 import { TestEngine } from './engine.js';
 
 /** A request a conformance check sends. */
-export interface ConformanceRequest {
+export interface EngineCheckRequest {
   readonly method: HttpMethod;
   /** The path, with a query string if any, such as `/items/7?page=2`. */
   readonly path: string;
@@ -30,7 +30,7 @@ export interface ConformanceRequest {
 }
 
 /** A response as a conformance check reads it. */
-export interface ConformanceResponse {
+export interface EngineCheckResponse {
   readonly status: number;
   readonly headers: Headers;
   /** The body: parsed when it is JSON, text otherwise; `undefined` or `''` when empty. */
@@ -49,9 +49,9 @@ export interface EngineHarness<Req, Res> {
    */
   readonly send?: (
     engine: HttpEngine<Req, Res>,
-    address: EngineAddress,
-    request: ConformanceRequest,
-  ) => Promise<ConformanceResponse>;
+    address: ApplicationAddress,
+    request: EngineCheckRequest,
+  ) => Promise<EngineCheckResponse>;
 }
 
 /** One behaviour an engine must have: `run` throws when it hasn't. */
@@ -92,7 +92,7 @@ export function engineChecks<Req, Res>(
       exchangeOf: (response: Res) => EngineExchange<Req, Res> | undefined,
     ) => void,
     body: (
-      request: (r: ConformanceRequest) => Promise<ConformanceResponse>,
+      request: (r: EngineCheckRequest) => Promise<EngineCheckResponse>,
       app: Application<HttpEngine<Req, Res>>,
     ) => Promise<void>,
   ): Promise<void> => {
@@ -220,8 +220,8 @@ export function engineChecks<Req, Res>(
       withApp(
         (app) =>
           app.get('/', ({ scope, request, response }) => ({
-            request: scope.get(app.engine.request) === request,
-            response: scope.get(app.engine.response) === response,
+            request: scope.get(app.engine.requestKey) === request,
+            response: scope.get(app.engine.responseKey) === response,
           })),
         async (request) => {
           const response = await request({ method: 'GET', path: '/' });
@@ -329,7 +329,7 @@ export function engineChecks<Req, Res>(
         (app) =>
           app
             .post('/closed', ({ readBody }) => readBody((body) => body), {
-              intercept: [() => reply(401)],
+              interceptors: [() => reply(401)],
             })
             .post('/unread', () => ({ read: false })),
         async (request) => {
@@ -349,12 +349,12 @@ export function engineChecks<Req, Res>(
       withApp(
         (app) =>
           app
-            .post('/after', async ({ readBody, rawBody }) => ({
+            .post('/after', async ({ readBody, readRawBody }) => ({
               body: await readBody((body) => body),
-              bytes: new TextDecoder().decode(await rawBody()),
+              bytes: new TextDecoder().decode(await readRawBody()),
             }))
-            .post('/before', async ({ readBody, rawBody }) => ({
-              bytes: new TextDecoder().decode(await rawBody()),
+            .post('/before', async ({ readBody, readRawBody }) => ({
+              bytes: new TextDecoder().decode(await readRawBody()),
               body: await readBody((body) => body),
             })),
         async (request) => {
@@ -780,9 +780,9 @@ export function engineChecks<Req, Res>(
 
 async function defaultSend<Req, Res>(
   engine: HttpEngine<Req, Res>,
-  address: EngineAddress,
-  request: ConformanceRequest,
-): Promise<ConformanceResponse> {
+  address: ApplicationAddress,
+  request: EngineCheckRequest,
+): Promise<EngineCheckResponse> {
   const headers = new Headers(request.headers);
   if (engine instanceof TestEngine) {
     const response = await engine.call(request.method, request.path, {
@@ -831,7 +831,7 @@ const MALFORMED = {
   text: '{"name":',
 } as const;
 
-function problemType(response: ConformanceResponse): boolean {
+function problemType(response: EngineCheckResponse): boolean {
   const type = response.headers.get('content-type')?.split(';')[0];
   return type === 'application/problem+json';
 }
@@ -848,17 +848,17 @@ async function asText(body: unknown): Promise<string> {
 }
 
 /** Thrown by an `EngineCheck` whose behaviour the engine doesn't have. */
-export class ConformanceError extends Error {
-  override readonly name = 'ConformanceError';
+export class EngineCheckError extends Error {
+  override readonly name = 'EngineCheckError';
 }
 
 function ok(value: boolean, what: string): void {
-  if (!value) throw new ConformanceError(`${what}: check failed.`);
+  if (!value) throw new EngineCheckError(`${what}: check failed.`);
 }
 
 function equal(actual: unknown, expected: unknown, what: string): void {
   if (!Object.is(actual, expected)) {
-    throw new ConformanceError(
+    throw new EngineCheckError(
       `${what}: expected ${JSON.stringify(expected)}, got ${JSON.stringify(actual)}.`,
     );
   }
@@ -866,7 +866,7 @@ function equal(actual: unknown, expected: unknown, what: string): void {
 
 function deepEqual(actual: unknown, expected: unknown, what: string): void {
   if (JSON.stringify(sorted(actual)) !== JSON.stringify(sorted(expected))) {
-    throw new ConformanceError(
+    throw new EngineCheckError(
       `${what}: expected ${JSON.stringify(expected)}, got ${JSON.stringify(actual)}.`,
     );
   }

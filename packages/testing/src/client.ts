@@ -1,8 +1,8 @@
-import type { EngineAddress, ListenOptions } from '@kiotajs/core';
+import type { ApplicationAddress, ListenOptions } from '@kiotajs/core';
 
 /** What `testClient` needs of an application. */
 export interface Startable {
-  start(options: ListenOptions): Promise<EngineAddress>;
+  start(options: ListenOptions): Promise<ApplicationAddress>;
   stop(): Promise<void>;
 }
 
@@ -23,7 +23,7 @@ export interface TestClientResponse extends Response {
 }
 
 /** A request for `TestClient.request`: `fetch` options, plus `json` to send a body as JSON. */
-export interface TestRequestInit extends RequestInit {
+export interface TestClientRequestInit extends RequestInit {
   /** Sent as the body, as JSON, with `content-type: application/json`. */
   readonly json?: unknown;
 }
@@ -48,17 +48,26 @@ export interface TestClient extends AsyncDisposable {
   /** The app's base URL, such as `http://127.0.0.1:53124`. */
   readonly url: string;
   /** Send a request to `path`, such as `/users/7?full=1`. */
-  request(path: string, init?: TestRequestInit): Promise<TestClientResponse>;
+  request(
+    path: string,
+    init?: TestClientRequestInit,
+  ): Promise<TestClientResponse>;
   /** Send a `GET` request, as `request(path, { ...init, method: 'GET' })`. */
-  get(path: string, init?: TestRequestInit): Promise<TestClientResponse>;
+  get(path: string, init?: TestClientRequestInit): Promise<TestClientResponse>;
   /** Send a `POST` request, as `request(path, { ...init, method: 'POST' })`. */
-  post(path: string, init?: TestRequestInit): Promise<TestClientResponse>;
+  post(path: string, init?: TestClientRequestInit): Promise<TestClientResponse>;
   /** Send a `PUT` request, as `request(path, { ...init, method: 'PUT' })`. */
-  put(path: string, init?: TestRequestInit): Promise<TestClientResponse>;
+  put(path: string, init?: TestClientRequestInit): Promise<TestClientResponse>;
   /** Send a `PATCH` request, as `request(path, { ...init, method: 'PATCH' })`. */
-  patch(path: string, init?: TestRequestInit): Promise<TestClientResponse>;
+  patch(
+    path: string,
+    init?: TestClientRequestInit,
+  ): Promise<TestClientResponse>;
   /** Send a `DELETE` request, as `request(path, { ...init, method: 'DELETE' })`. */
-  delete(path: string, init?: TestRequestInit): Promise<TestClientResponse>;
+  delete(
+    path: string,
+    init?: TestClientRequestInit,
+  ): Promise<TestClientResponse>;
   /**
    * A client for the same app with more default headers, such as an
    * admin's token beside an anonymous client:
@@ -100,7 +109,7 @@ function client(
 ): TestClient {
   const request = (
     path: string,
-    { json, ...init }: TestRequestInit = {},
+    { json, ...init }: TestClientRequestInit = {},
   ): Promise<TestClientResponse> => {
     const headers = withHeaders(defaults, init.headers);
     if (json !== undefined) headers.set('content-type', 'application/json');
@@ -113,7 +122,10 @@ function client(
   };
   const method =
     (name: string) =>
-    (path: string, init: TestRequestInit = {}): Promise<TestClientResponse> =>
+    (
+      path: string,
+      init: TestClientRequestInit = {},
+    ): Promise<TestClientResponse> =>
       request(path, { ...init, method: name });
   return {
     url,

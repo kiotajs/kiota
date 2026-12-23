@@ -11,18 +11,18 @@ import {
 
 const text = (bytes: Uint8Array) => new TextDecoder().decode(bytes);
 
-describe('call.rawBody', () => {
+describe('call.readRawBody', () => {
   it('gives the bytes the engine kept, next to the parsed body', async () => {
     const engine = new TestEngine();
     await using app = new Application(engine).post(
       '/hooks',
-      async ({ readBody, rawBody }) => {
+      async ({ readBody, readRawBody }) => {
         const body = await readBody(z.object({ id: z.number() }));
-        const bytes = await rawBody();
+        const bytes = await readRawBody();
         return {
           id: body.id,
           raw: text(bytes),
-          same: bytes === (await rawBody()),
+          same: bytes === (await readRawBody()),
         };
       },
     );
@@ -37,8 +37,9 @@ describe('call.rawBody', () => {
 
   it('defaults to the body as a client sends it', async () => {
     const engine = new TestEngine();
-    await using app = new Application(engine).post('/', async ({ rawBody }) =>
-      text(await rawBody()),
+    await using app = new Application(engine).post(
+      '/',
+      async ({ readRawBody }) => text(await readRawBody()),
     );
     await app.start();
     expect((await engine.call('POST', '/', { body: { a: 1 } })).body).toBe(
@@ -78,9 +79,9 @@ describe('call.rawBody', () => {
       let caught: unknown;
       await using app = new Application(engine).post(
         '/',
-        async ({ rawBody }) => {
+        async ({ readRawBody }) => {
           try {
-            await rawBody();
+            await readRawBody();
           } catch (error) {
             caught = error;
           }
@@ -96,9 +97,11 @@ describe('call.rawBody', () => {
 
   it('works on a testCall', async () => {
     const call = testCall({ body: { a: 1 }, rawBody: new Uint8Array([1, 2]) });
-    expect([...(await call.rawBody())]).toEqual([1, 2]);
-    expect(await call.rawBody()).toBe(await call.rawBody());
-    expect(text(await testCall({ body: { a: 1 } }).rawBody())).toBe('{"a":1}');
-    expect((await testCall().rawBody()).length).toBe(0);
+    expect([...(await call.readRawBody())]).toEqual([1, 2]);
+    expect(await call.readRawBody()).toBe(await call.readRawBody());
+    expect(text(await testCall({ body: { a: 1 } }).readRawBody())).toBe(
+      '{"a":1}',
+    );
+    expect((await testCall().readRawBody()).length).toBe(0);
   });
 });

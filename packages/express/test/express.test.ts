@@ -6,12 +6,12 @@ import {
   HttpError,
   ValidationError,
   reply,
-  responded,
+  respondsItself,
   service,
   type HttpEngine,
   type Logger,
   type Module,
-  type RequestHandler,
+  type Handler,
   type Routes,
   Token,
 } from '@kiotajs/core';
@@ -149,14 +149,14 @@ describe('ExpressEngine', () => {
     expect(await response.json()).toEqual({ id: 1 });
   });
 
-  it('lets a handler respond itself, now or later (returning responded)', async () => {
+  it('lets a handler respond itself, now or later (returning respondsItself)', async () => {
     await using app = new Application(new ExpressEngine())
       .get('/teapot', ({ response }) => {
         response.status(418).send('short and stout');
       })
       .get('/later', ({ response }) => {
         setTimeout(() => response.status(202).send('done later'), 20);
-        return responded;
+        return respondsItself;
       });
     const request = await serve(app);
 
@@ -318,7 +318,7 @@ describe('ExpressEngine', () => {
   });
 
   it('resolves handler classes and runs group interceptors', async () => {
-    class MeHandler implements RequestHandler<ExpressEngine> {
+    class MeHandler implements Handler<ExpressEngine> {
       constructor(private readonly user: string) {}
       handle(): unknown {
         return { user: this.user };
@@ -831,7 +831,7 @@ describe('Handlers that respond later', () => {
       ({ scope, response }) => {
         const tx = scope.get(Tx);
         setTimeout(() => response.send(`closed=${String(tx.closed)}`), 10);
-        return responded;
+        return respondsItself;
       },
     );
     app.container.factory(Tx, () => ({ closed: false }), {
@@ -853,7 +853,7 @@ describe('Handlers that respond later', () => {
       })
       .get('/', ({ response }) => {
         setTimeout(() => response.status(404).send('late'), 20);
-        return responded;
+        return respondsItself;
       });
     await using client = await testClient(app);
 

@@ -54,7 +54,7 @@ metadata (see [Modules and plugins](modules.md)).
    error goes to the engine, which answers it its own way: Express sends Problem Details, with the error's `4xx` status
    or a `500`.
 7. The engine sends the response: the value, or `204 No Content` for nothing. A handler that responded itself through
-   the engine's response (returning `responded` when it does so later) has nothing sent for it.
+   the engine's response (returning `respondsItself` when it does so later) has nothing sent for it.
 8. Once the response is complete, or the client went away, the [response hooks](responses.md#response-hooks) run, and
    the scope closes, disposing the request's scoped services, such as a transaction.
 

@@ -40,7 +40,7 @@ describe('Observe', () => {
     ]);
     for (const event of events) {
       if (event.status === 'end') {
-        expect(event.ms).toBeGreaterThanOrEqual(0);
+        expect(event.duration).toBeGreaterThanOrEqual(0);
         expect(event).not.toHaveProperty('error');
       }
     }

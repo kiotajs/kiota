@@ -3,14 +3,14 @@ export { ApplicationError } from './errors.js';
 export { ConfigError, ConfigKey, mergeConfig, readConfig } from './config.js';
 export type {
   ConfigIssue,
-  ConfigOptions,
+  ConfigKeyOptions,
   ConfigSource,
   ConfigSources,
   ReadConfigOptions,
 } from './config.js';
-export { HttpError, Reply, reply, responded } from './http/reply.js';
+export { HttpError, Reply, reply, respondsItself } from './http/reply.js';
 export { Log, RequestLog, consoleLogger, withLogFields } from './log.js';
-export { Stopping } from './stopping.js';
+export { StopSignal } from './stop-signal.js';
 export type {
   ConsoleLoggerOptions,
   LogFields,
@@ -29,7 +29,7 @@ export type { HttpErrorOptions, ResponseHeaders } from './http/reply.js';
 export { toList } from './http/request.js';
 export type { RequestView } from './http/request.js';
 export type { Params, PathParams } from './http/params.js';
-export type { ApplicationChecks, ApplicationOptions } from './options.js';
+export type { ApplicationOptions } from './options.js';
 export type {
   ApplicationSetup,
   LifecycleHook,
@@ -45,7 +45,7 @@ export type {
   Interceptor,
   InterceptorFunction,
   InterceptorLike,
-  RequestHandler,
+  Handler,
   ResponseHook,
   ResponseInfo,
 } from './request/handlers.js';
@@ -58,13 +58,13 @@ export type {
   RouteOptions,
 } from './routing/route.js';
 export type {
-  ResponseDoc,
-  RouteInput,
+  ResponseSpec,
+  RouteInputSchemas,
   RouteResponses,
 } from './request/contract.js';
 // What engines implement is in @kiotajs/core/engine; apps meet only these.
 export type {
-  EngineAddress,
+  ApplicationAddress,
   HttpEngine,
   HttpMethod,
   ListenOptions,

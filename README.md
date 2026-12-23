@@ -60,7 +60,7 @@ import {
   service,
   type Call,
   type Module,
-  type RequestHandler,
+  type Handler,
 } from '@kiotajs/core';
 import { TestEngine } from '@kiotajs/testing';
 
@@ -74,7 +74,7 @@ class Users {
   }
 }
 
-class CreateUser implements RequestHandler {
+class CreateUser implements Handler {
   constructor(private readonly users: Users) {}
   async handle({ readBody }: Call): Promise<unknown> {
     const { name } = await readBody(z.object({ name: z.string().min(1) }));

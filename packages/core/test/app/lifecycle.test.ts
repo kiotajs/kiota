@@ -5,7 +5,7 @@ import {
   ConfigKey,
   DisposedError,
   Log,
-  Stopping,
+  StopSignal,
   type Logger,
 } from '../../src/index.js';
 import type { EngineRoute } from '../../src/engine.js';
@@ -71,7 +71,7 @@ describe('Lifecycle hooks', () => {
     );
   });
 
-  it('runs start hooks before listening and stop hooks before disposal', async () => {
+  it('runs start hooks before listening and stopped hooks before disposal', async () => {
     const engine = new FakeEngine();
     const app = new Application(engine);
     app.container.factory(
@@ -89,8 +89,8 @@ describe('Lifecycle hooks', () => {
         await Promise.resolve();
         engine.events.push('start 2');
       })
-      .onStop(() => engine.events.push('stop 1'))
-      .onStop(() =>
+      .onStopped(() => engine.events.push('stop 1'))
+      .onStopped(() =>
         engine.events.push(
           `stop 2, db: ${typeof app.container.get(key('db'))}`,
         ),
@@ -109,7 +109,7 @@ describe('Lifecycle hooks', () => {
     ]);
   });
 
-  it('does not start when a start hook fails, and still runs the stop hooks', async () => {
+  it('does not start when a start hook fails, and still runs the stopped hooks', async () => {
     const engine = new FakeEngine();
     const order: string[] = [];
     const app = new Application(engine)
@@ -117,29 +117,29 @@ describe('Lifecycle hooks', () => {
       .onStart(() => {
         throw new Error('cache warm-up failed');
       })
-      .onStop(() => order.push('stopped job'));
+      .onStopped(() => order.push('stopped job'));
 
     await expect(app.start()).rejects.toThrow('cache warm-up failed');
     expect(engine.events).toEqual([]);
     expect(order).toEqual(['started job', 'stopped job']);
   });
 
-  it('runs the stop hooks when the engine fails to start', async () => {
+  it('runs the stopped hooks when the engine fails to start', async () => {
     const engine = new FakeEngine();
     engine.failStart = new Error('port in use');
     const order: string[] = [];
     const app = new Application(engine)
       .onStart(() => order.push('start'))
-      .onStop(() => order.push('stop'));
+      .onStopped(() => order.push('stop'));
 
     await expect(app.start()).rejects.toThrow('port in use');
     expect(order).toEqual(['start', 'stop']);
   });
 
-  it('runs no stop hooks when start failed before the start hooks', async () => {
+  it('runs no stopped hooks when start failed before the start hooks', async () => {
     const engine = new FakeEngine();
     let stopped = false;
-    const app = new Application(engine).onStop(() => {
+    const app = new Application(engine).onStopped(() => {
       stopped = true;
     });
     app.container.factory(
@@ -154,12 +154,12 @@ describe('Lifecycle hooks', () => {
     expect(stopped).toBe(false);
   });
 
-  it('runs every stop hook and disposes the container when one fails', async () => {
+  it('runs every stopped hook and disposes the container when one fails', async () => {
     const engine = new FakeEngine();
     const order: string[] = [];
     const app = new Application(engine)
-      .onStop(() => order.push('first'))
-      .onStop(() => {
+      .onStopped(() => order.push('first'))
+      .onStopped(() => {
         throw new Error('job did not stop');
       });
     app.container.factory(
@@ -192,7 +192,7 @@ describe('Lifecycle hooks', () => {
         ),
       )
       .onStopping(() => engine.events.push('stopping 2'))
-      .onStop(() => engine.events.push('stop'));
+      .onStopped(() => engine.events.push('stop'));
 
     await app.start({ port: 3000 });
     await app.stop();
@@ -216,7 +216,7 @@ describe('Lifecycle hooks', () => {
         throw new Error('registry unreachable');
       })
       .onStopping(() => order.push('stopping'))
-      .onStop(() => order.push('stop'));
+      .onStopped(() => order.push('stop'));
 
     await expect(app.start()).rejects.toThrow('registry unreachable');
     expect(engine.events).toEqual(['engine start', 'engine stop']);
@@ -244,7 +244,7 @@ describe('Lifecycle hooks', () => {
       .onStopping(() => {
         throw new Error('deregister failed');
       })
-      .onStop(() => order.push('stop'));
+      .onStopped(() => order.push('stop'));
     await app.start();
 
     await expect(app.stop()).rejects.toThrow('deregister failed');
@@ -274,7 +274,7 @@ describe('Lifecycle hooks', () => {
     expect(() => app.onStart(() => undefined)).toThrow(
       'Cannot add a start hook: the application is started.',
     );
-    expect(() => app.onStop(() => undefined)).toThrow(ApplicationError);
+    expect(() => app.onStopped(() => undefined)).toThrow(ApplicationError);
     expect(() => app.onReady(() => undefined)).toThrow(
       'Cannot add a ready hook: the application is started.',
     );
@@ -351,7 +351,7 @@ describe('A failed start', () => {
       .onStart(() => {
         throw new Error('no database');
       })
-      .onStop(() => {
+      .onStopped(() => {
         throw failure;
       });
     await expect(app.start()).rejects.toThrow('no database');
@@ -377,7 +377,7 @@ describe('stop called by a hook', () => {
     },
   );
 
-  it.each(['onStopping', 'onStop'] as const)(
+  it.each(['onStopping', 'onStopped'] as const)(
     'rejects in an %s hook, which it would wait for, and still stops',
     async (add) => {
       const engine = new FakeEngine();
@@ -388,16 +388,16 @@ describe('stop called by a hook', () => {
       });
       await app.start();
       await expect(app.stop()).rejects.toThrow(
-        'A stopping or stop hook cannot wait for the application to stop',
+        'A stopping or stopped hook cannot wait for the application to stop',
       );
       expect(engine.listening).toBe(false);
       expect(() => app.container.has(Log)).toThrow(DisposedError);
     },
   );
 
-  it('does no harm in a stop hook that does not wait for it', async () => {
+  it('does no harm in a stopped hook that does not wait for it', async () => {
     const app = new Application(new FakeEngine());
-    app.onStopping(() => void app.stop()).onStop(() => void app.stop());
+    app.onStopping(() => void app.stop()).onStopped(() => void app.stop());
     await app.start();
     await expect(app.stop()).resolves.toBeUndefined();
   });
@@ -439,13 +439,13 @@ describe('stop called by a hook', () => {
   });
 });
 
-describe('app.stopping', () => {
+describe('app.stopSignal', () => {
   it('aborts after the stopping hooks, before the engine stops', async () => {
     const seen: [string, boolean][] = [];
     const engine = new FakeEngine();
     const app = new Application(engine);
     const note = (at: string): void => {
-      seen.push([at, app.stopping.aborted]);
+      seen.push([at, app.stopSignal.aborted]);
     };
     const stop = engine.stop.bind(engine);
     engine.stop = (options) => {
@@ -456,7 +456,7 @@ describe('app.stopping', () => {
       note('hook');
     });
     await app.start();
-    expect(app.container.get(Stopping)).toBe(app.stopping);
+    expect(app.container.get(StopSignal)).toBe(app.stopSignal);
     await app.stop();
     expect(seen).toEqual([
       ['hook', false],
@@ -470,7 +470,7 @@ describe('app.stopping', () => {
     const app = new Application(engine, { log });
     app.group('/api', (group) => {
       group.get('/wait', ({ scope }) => {
-        const signal = scope.get(Stopping);
+        const signal = scope.get(StopSignal);
         return new Promise((_resolve, reject) => {
           signal.addEventListener('abort', () => {
             reject(signal.reason as Error);
@@ -478,7 +478,7 @@ describe('app.stopping', () => {
         });
       });
       group.install((inner) => {
-        expect(inner.stopping).toBe(app.stopping);
+        expect(inner.stopSignal).toBe(app.stopSignal);
       });
     });
     await app.start();

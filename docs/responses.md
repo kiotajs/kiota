@@ -63,7 +63,7 @@ Return a readable stream (Node.js or web) or a `Blob` to send its bytes, with `r
 `application/octet-stream` unless you give a type or the `Blob` has one. The request's scope stays open until the
 stream has been sent, and the stream is destroyed when the client goes away, or when an interceptor answers with
 something else and nothing began to read it. Return the stream itself: what
-`file.pipe(response)` returns can't be sent, so after piping, return `responded`.
+`file.pipe(response)` returns can't be sent, so after piping, return `respondsItself`.
 
 ```ts
 import { Readable } from 'node:stream';
@@ -92,7 +92,7 @@ try {
 
 A handler can respond itself through `call.response`. When it has done so by the time it returns, it can return
 nothing. **When it responds later** (such as with `response.sendFile(...)`, which sends the file once it has read it, or
-in a callback), **it returns `responded`**, so the engine sends nothing. The app waits for that response to finish (or
+in a callback), **it returns `respondsItself`**, so the engine sends nothing. The app waits for that response to finish (or
 the client to go away) before it runs [response hooks](#response-hooks) and closes the request's scope, so a response
 sent later can still use scoped services.
 
@@ -100,7 +100,7 @@ A handler that returns nothing (`undefined`) and hasn't responded is answered wi
 it set, and no body), so a forgotten `return` never leaves the client waiting.
 
 ```ts
-import { Application, reply, responded } from '@kiotajs/core';
+import { Application, reply, respondsItself } from '@kiotajs/core';
 import { ExpressEngine } from '@kiotajs/express';
 import { testClient } from '@kiotajs/testing';
 
@@ -118,7 +118,7 @@ const app = new Application(new ExpressEngine())
   })
   .get('/later', ({ response }) => {
     setTimeout(() => response.send('done'), 10);
-    return responded;
+    return respondsItself;
   });
 
 const client = await testClient(app);
@@ -191,7 +191,7 @@ say which body goes with which status, so each body need only fit one of them.
 Left unchecked, since the types can't tell: a handler typed to return `unknown` (write `(): unknown => ...` to opt out)
 or only `object`, properties typed `any` or `unknown`, a status that is only a `number`
 (`reply(status, body)` with a variable), statuses the route doesn't document with a schema, its groups' `responses`,
-binary bodies, streams, `undefined`, `responded` and `HttpError`s. The run-time check covers the first three.
+binary bodies, streams, `undefined`, `respondsItself` and `HttpError`s. The run-time check covers the first three.
 
 The check lets a body carry fields its schema doesn't list, as TypeScript lets an object have more properties than its
 type names. The run-time check drops them before the body is sent (below); to make them fail instead, make the
@@ -202,7 +202,7 @@ response schemas strict (`z.strictObject`).
 The app checks each response against the schema documented for the status it is sent with. A body that passes is sent
 as the schema returns it, defaults and transforms applied. A `z.object` drops the fields it doesn't list: an internal
 field (a password hash, a cost price) can't leak into a response whose schema leaves it out. A `z.looseObject` keeps
-them. Interceptors around the handler see the body the schema returned, too. The app's `responses` option says what a
+them. Interceptors around the handler see the body the schema returned, too. The app's `onResponseMismatch` option says what a
 mismatch does:
 
 - `'throw'`, the default, fails the request with `ResponseValidationError`, as if the handler had thrown it:

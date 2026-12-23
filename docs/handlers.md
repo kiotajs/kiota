@@ -11,11 +11,11 @@ choose its lifetime.
 A route takes one of three things as its handler, and which one is always plain from what you pass:
 
 - a **function**, which is called with the call;
-- a **`RequestHandler` object**, anything with a `handle(call)` method, whose `handle` is called;
-- **`service(key)`**, a `RequestHandler` registered in the container under `key` (a class, a token, a string or a
+- a **`Handler` object**, anything with a `handle(call)` method, whose `handle` is called;
+- **`service(key)`**, a `Handler` registered in the container under `key` (a class, a token, a string or a
   symbol).
 
-`RequestHandler` has one method, `handle(call)`, that takes the request and returns the response. The call's `params`,
+`Handler` has one method, `handle(call)`, that takes the request and returns the response. The call's `params`,
 `query`, `headers` and `readBody` read the request, next to the request's `scope`. So a handler takes the services it
 needs in its constructor and reads the request from the call. Nothing in it belongs to one request, so one instance
 serves them all: a `singleton`, the container's default lifetime.
@@ -27,7 +27,7 @@ import {
   service,
   type Call,
   type HttpEngine,
-  type RequestHandler,
+  type Handler,
 } from '@kiotajs/core';
 import { ExpressEngine, type ExpressModule } from '@kiotajs/express';
 import { testClient } from '@kiotajs/testing';
@@ -39,7 +39,7 @@ class UserRepository {
   }
 }
 
-class UserHandler implements RequestHandler {
+class UserHandler implements Handler {
   constructor(private readonly users: UserRepository) {}
 
   handle({ params }: Call<HttpEngine, { readonly id: string }>): unknown {
@@ -65,8 +65,8 @@ try {
 }
 ```
 
-`RequestHandler` and `Call` with no engine named suit a handler meant for any engine, as this one is. When a handler
-needs the engine's own objects, `Call<ExpressEngine>` gives it Express's types (as do `RequestHandler<ExpressEngine>`
+`Handler` and `Call` with no engine named suit a handler meant for any engine, as this one is. When a handler
+needs the engine's own objects, `Call<ExpressEngine>` gives it Express's types (as do `Handler<ExpressEngine>`
 and `ExpressModule`). `ExpressRequest` is the token for the request in a scope, not
 its type.
 
@@ -98,7 +98,7 @@ Which lifetime to give a handler depends on what it needs, and the same choice a
 **Read the request from the call.** Start here. The constructor takes what lives as long as the app, and `handle` reads
 everything about the request from the call: `params`, `query` and `headers` (see [Reading the
 request](requests.md#reading-the-request)), `call.readBody(schema)` for the body. `start` builds every singleton while
-it validates the container (see [validation](di/validation.md#validation-at-startup)), so a handler whose dependencies
+it builds the container (see [building at startup](di/building.md#building-at-startup)), so a handler whose dependencies
 are missing or broken fails at boot, not on the first request. A singleton can't take a request-scoped service in its
 constructor: the [scope rule](di/resolution.md#the-scope-rule) forbids it, and `start` fails with a `ScopeError` if one
 does. That includes the request itself (`ExpressRequest`), which is why it comes through the call.
@@ -110,7 +110,7 @@ request, from that request's scope, so its dependencies are plain constructor pa
 costs one construction per request. `start` doesn't build scoped services, but it does check the keys a class registered
 with `class(ctor, deps)` names, so a missing one fails at boot; a factory that throws still shows up on the first
 request (a test with [`testClient`](testing.md) finds it, as does
-[`checks.scoped`](lifecycle.md#check-scoped-services-at-start)). Keep reading the request from the call even here,
+[`buildScoped`](lifecycle.md#build-scoped-services-at-start)). Keep reading the request from the call even here,
 rather than taking `ExpressRequest` in the constructor: the handler then works with any call it's given.
 [Interceptors](interceptors.md#pass-on-what-an-interceptor-found) shows an interceptor handing such a handler the
 signed-in user.
@@ -141,7 +141,7 @@ import {
   service,
   type Call,
   type HttpEngine,
-  type RequestHandler,
+  type Handler,
 } from '@kiotajs/core';
 import { ExpressEngine, type ExpressModule } from '@kiotajs/express';
 import { testClient } from '@kiotajs/testing';
@@ -163,7 +163,7 @@ class Transaction implements Disposable {
 }
 
 // Every request writes, so the transaction comes through the constructor.
-class CreateOrderHandler implements RequestHandler {
+class CreateOrderHandler implements Handler {
   constructor(private readonly tx: Transaction) {}
 
   handle({ params }: Call<HttpEngine, { readonly id: string }>): unknown {
@@ -173,7 +173,7 @@ class CreateOrderHandler implements RequestHandler {
 }
 
 // Only a refresh writes, so the handler stays a singleton and asks the scope.
-class OrderReportHandler implements RequestHandler {
+class OrderReportHandler implements Handler {
   handle({ query, scope }: Call): unknown {
     if (!query.has('refresh')) return 'cached report';
     scope.get(Transaction).insert('report');
@@ -300,7 +300,7 @@ const app = new Application(engine)
     return next.handle(call);
   })
   .declareScopeValue(Role)
-  .get('/settings', () => 'secret', { intercept: [adminsOnly] });
+  .get('/settings', () => 'secret', { interceptors: [adminsOnly] });
 try {
   await app.start();
   console.log((await engine.get('/settings')).status); // 403
@@ -315,7 +315,7 @@ try {
 
 For an engine's own request and response types, name the engine: `InterceptorFunction<ExpressEngine>`.
 
-`inject` checks that the keys are registered, and container validation builds the singletons among them; what a scoped
+`inject` checks that the keys are registered, and building the container builds the singletons among them; what a scoped
 service's factory resolves is still found on the first request (see [the table below](#what-start-checks)). To call an
 `inject` handler in a unit test, give it a [`testCall`](testing.md) whose `container` has the services (or test
 doubles) registered: `handler(testCall({ container }))`.

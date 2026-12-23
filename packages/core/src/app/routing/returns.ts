@@ -1,9 +1,9 @@
-import type { HttpError, Reply, responded } from '../http/reply.js';
+import type { HttpError, Reply, respondsItself } from '../http/reply.js';
 
 /*
  * Types that check what a route's handler returns against the schemas its
  * `responses` document, at compile time: the type side of
- * `ApplicationOptions.responses`, which checks at run time.
+ * the run-time check (`ResponseChecker`).
  */
 
 /**
@@ -124,7 +124,7 @@ type Unchecked =
 
 /** One thing a handler may return, checked; `never` when it fits. */
 type ReturnMismatch<Responses, X> = X extends
-  undefined | typeof responded | HttpError
+  undefined | typeof respondsItself | HttpError
   ? never
   : X extends Reply<infer S, infer B>
     ? number extends S

@@ -273,7 +273,7 @@ describe('Errors thrown by exception handlers', () => {
         throw new ConflictError('x');
       })
       .get('/route', () => 'ok', {
-        intercept: [() => new HttpError(401)],
+        interceptors: [() => new HttpError(401)],
       });
     await app.start();
 

@@ -183,7 +183,7 @@ export class Container extends BaseResolver {
    * check it. The singletons it builds stay cached, as if resolved.
    *
    * Name the keys your scopes provide with `scope.value` in
-   * `options.scopeValues`, so that an alias to one isn't reported as
+   * `options.scopeKeys`, so that an alias to one isn't reported as
    * pointing at nothing.
    */
   async build(options: BuildOptions = {}): Promise<void> {

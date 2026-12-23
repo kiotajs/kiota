@@ -98,9 +98,9 @@ joined by `, ` as `Headers` does.
 
 ## Raw request bodies
 
-`call.rawBody()` gives the body's bytes, typed `Uint8Array` and a `Buffer` at run time. It works for a body of any type, read
+`call.readRawBody()` gives the body's bytes, typed `Uint8Array` and a `Buffer` at run time. It works for a body of any type, read
 or not, and a request with no body gives an empty `Buffer`. Only a body parser of your own takes the bytes away: add
-`keepRawBody` as its `verify` option (`express.json`, `express.urlencoded`, `express.text`) to keep them, or `rawBody`
+`keepRawBody` as its `verify` option (`express.json`, `express.urlencoded`, `express.text`) to keep them, or `readRawBody`
 rejects. A `Buffer` that `express.raw()` left is returned as is. Those two give a compressed body (one with a
 `content-encoding`) decompressed, since Express's parsers do; left to the engine, its bytes are the ones that arrived.
 
@@ -113,8 +113,8 @@ import { testClient } from '@kiotajs/testing';
 const engine = new ExpressEngine({
   express: express().use(express.urlencoded({ verify: keepRawBody })),
 });
-const app = new Application(engine).post('/hooks', async ({ rawBody }) =>
-  new TextDecoder().decode(await rawBody()),
+const app = new Application(engine).post('/hooks', async ({ readRawBody }) =>
+  new TextDecoder().decode(await readRawBody()),
 );
 
 const client = await testClient(app);
@@ -146,7 +146,7 @@ with a request without answering it, so Express still answers `OPTIONS` requests
 
 `engine.express.use(...)` runs middleware for every request, or for a path you name. To run it for the routes of a group, or
 one route, instead, `middleware(...handlers)` makes it an [interceptor](interceptors.md): give it to `group.intercept`
-or a route's `intercept` option, and it applies wherever the routes go, with no paths to repeat. It runs in the
+or a route's `interceptors` option, and it applies wherever the routes go, with no paths to repeat. It runs in the
 interceptor's place with the route's `req` and `res`:
 
 - `next()` goes on to the next interceptor and the handler.
@@ -207,7 +207,7 @@ A package's middleware works the same way, such as
 [`express-rate-limit`](https://www.npmjs.com/package/express-rate-limit) with
 `handler: (_req, _res, next) => next(new HttpError(429, ...))`, so its `429` is Problem Details too. Middleware that
 needs [configuration](configuration.md), which is read as the app starts, can be a service:
-`group.intercept(service(AuthLimit))` with a factory that returns `{ intercept: middleware(...) }` built from the
+`group.intercept(service(AuthLimit))` with a factory that returns `{ interceptors: middleware(...) }` built from the
 settings. It is a singleton by default, so its counters last as long as the app.
 
 An interceptor runs only for requests a route matched. So keep middleware that must see every request on

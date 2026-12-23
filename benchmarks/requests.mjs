@@ -60,7 +60,7 @@ function routes(app) {
   const pass = (call, next) => next.handle(call);
   return app
     .get('/plain', () => 'ok')
-    .get('/intercepted', () => 'ok', { intercept: [pass, pass, pass] })
+    .get('/intercepted', () => 'ok', { interceptors: [pass, pass, pass] })
     .get('/scoped', service(Handler))
     .post('/body', ({ input }) => input.body.id, { body: Item })
     .get('/list', () => items)

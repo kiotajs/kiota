@@ -61,7 +61,7 @@ scope value it needs, it never sees it.
 **Don't hide failures with `getOptional`.** It returns `undefined` only when nothing is registered. If you want "use it
 if it works", catch the error explicitly.
 
-**Validate at startup.** `await container.build()` once, before listening, turns most wiring mistakes into one
+**Build at startup.** `await container.build()` once, before listening, turns most wiring mistakes into one
 clear error at boot.
 
 **Share one transaction through a scope.** To run several services on one database transaction, start a scope that

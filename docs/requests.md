@@ -205,7 +205,7 @@ type `call.request` and `call.response` too.
 
 TypeScript reads the schemas before it types the handler, except when the options hold an inline interceptor whose
 parameters aren't typed: then it types the handler first, without them. Give such an interceptor typed parameters
-(`(call: Call, next: RequestHandler) => ...`), or define it apart.
+(`(call: Call, next: Handler) => ...`), or define it apart.
 
 ## Reading the body
 
@@ -222,14 +222,14 @@ import {
   reply,
   service,
   type Call,
-  type RequestHandler,
+  type Handler,
 } from '@kiotajs/core';
 import { ExpressEngine } from '@kiotajs/express';
 import { testClient } from '@kiotajs/testing';
 
 const NewUser = z.object({ name: z.string().min(1), email: z.email() });
 
-class CreateUser implements RequestHandler {
+class CreateUser implements Handler {
   async handle({ readBody }: Call): Promise<unknown> {
     const user = await readBody(NewUser); // { name: string; email: string }
     return reply(201, { id: 7, ...user });
@@ -264,7 +264,7 @@ routes, and a unit test hands it a [`testCall`](testing.md) without faking the e
 
 ### The raw bytes
 
-`call.rawBody()` resolves to the body's bytes exactly as they arrived (a `Uint8Array`, empty when there is no body),
+`call.readRawBody()` resolves to the body's bytes exactly as they arrived (a `Uint8Array`, empty when there is no body),
 whether or not the body was read and checked too. A webhook's signature covers those bytes, and not the parsed value,
 which can differ in spacing or key order. It rejects with an `ApplicationError` when the engine didn't keep them: see
 [Raw request bodies](express.md#raw-request-bodies) for Express, and the [webhook recipe](recipes.md#webhooks).

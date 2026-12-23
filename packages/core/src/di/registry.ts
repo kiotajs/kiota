@@ -163,9 +163,9 @@ export class Registry {
 
   /**
    * Throws unless the container's alias chain from `key` ends at a
-   * registration, or at one of `scopeValues`, keys that scopes provide.
+   * registration, or at one of `scopeKeys`, keys that scopes provide.
    */
-  assertAliasResolves(key: Key, scopeValues: ReadonlySet<Key>): void {
+  assertAliasResolves(key: Key, scopeKeys: ReadonlySet<Key>): void {
     const path: Key[] = [key];
     let registration = this.#registrations.get(key);
     while (registration?.kind === 'alias') {
@@ -177,7 +177,7 @@ export class Registry {
         );
       }
       registration = this.#registrations.get(target);
-      if (registration === undefined && scopeValues.has(target)) return;
+      if (registration === undefined && scopeKeys.has(target)) return;
       if (registration === undefined) {
         throw new NotRegisteredError(
           target,

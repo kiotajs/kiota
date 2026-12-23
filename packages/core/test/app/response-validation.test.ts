@@ -48,7 +48,7 @@ describe('Response validation', () => {
     expect(
       () =>
         new Application(new FakeEngine(), {
-          responses: mode as 'warn',
+          onResponseMismatch: mode as 'warn',
         }),
     ).toThrow(ApplicationError);
   });
@@ -60,11 +60,11 @@ describe('Response validation', () => {
     await using app = new Application(engine)
       .get('/cached', () => ({ id: 'u1' }), {
         responses,
-        intercept: [() => ({ id: 'u2', passwordHash: 'x' })],
+        interceptors: [() => ({ id: 'u2', passwordHash: 'x' })],
       })
       .get('/changed', () => ({ id: 'u1' }), {
         responses,
-        intercept: [
+        interceptors: [
           async (call, next) => {
             const user = (await next.handle(call)) as object;
             return { ...user, id: 7 };
@@ -73,7 +73,9 @@ describe('Response validation', () => {
       })
       .get('/status', () => ({ id: 'u1' }), {
         responses,
-        intercept: [async (call, next) => reply(203, await next.handle(call))],
+        interceptors: [
+          async (call, next) => reply(203, await next.handle(call)),
+        ],
       });
     await app.start();
     expect((await engine.send('GET', '/cached')).body).toEqual({ id: 'u2' });
@@ -158,7 +160,7 @@ describe('Response validation', () => {
     const engine = new FakeEngine();
     const outcomes: ResponseInfo[] = [];
     await using app = new Application(engine, {
-      responses: 'throw',
+      onResponseMismatch: 'throw',
     })
       .onResponse((_call, info) => {
         outcomes.push(info);
@@ -189,7 +191,10 @@ describe('Response validation', () => {
   it('goes to a catch-all, which tells the client nothing, and is logged', async () => {
     const engine = new FakeEngine();
     const log = testLogger();
-    await using app = new Application(engine, { responses: 'throw', log })
+    await using app = new Application(engine, {
+      onResponseMismatch: 'throw',
+      log,
+    })
       .exception(Error, 500)
       .get('/', (): unknown => ({ id: 1 }), { responses: { 200: Order } });
     await app.start();
@@ -211,7 +216,7 @@ describe('Response validation', () => {
   it('checks the body as JSON, so a Date passes as an ISO string', async () => {
     const engine = new FakeEngine();
     await using app = new Application(engine, {
-      responses: 'throw',
+      onResponseMismatch: 'throw',
     }).get('/', () => ({ id: 'o1', placedAt: new Date(0) }), {
       responses: { 200: Order },
     });
@@ -225,7 +230,7 @@ describe('Response validation', () => {
   it('checks against the status the response is sent with', async () => {
     const engine = new FakeEngine();
     await using app = new Application(engine, {
-      responses: 'throw',
+      onResponseMismatch: 'throw',
     })
       .post('/created', () => reply(201, { id: 'o1' }), {
         responses: { 200: z.string(), 201: z.object({ id: z.string() }) },
@@ -256,7 +261,7 @@ describe('Response validation', () => {
   it('uses the schema of a described response and the group’s responses', async () => {
     const engine = new FakeEngine();
     await using app = new Application(engine, {
-      responses: 'throw',
+      onResponseMismatch: 'throw',
     }).group(
       '/admin',
       {
@@ -273,7 +278,7 @@ describe('Response validation', () => {
   it('skips empty, binary and undocumented bodies, and the 404', async () => {
     const engine = new FakeEngine();
     await using app = new Application(engine, {
-      responses: 'throw',
+      onResponseMismatch: 'throw',
     })
       .get('/empty', () => reply(200), { responses: { 200: Order } })
       .get('/binary', () => new Uint8Array([1]), {
@@ -291,7 +296,7 @@ describe('Response validation', () => {
     class NotFound extends Error {}
     const engine = new FakeEngine();
     await using app = new Application(engine, {
-      responses: 'throw',
+      onResponseMismatch: 'throw',
     })
       .exception(NotFound, () => reply(404, { reason: 42 }))
       .get(
@@ -316,7 +321,7 @@ describe('Response validation', () => {
   it('reports a mismatch in what an exception handler returns, not the first error', async () => {
     const engine = new FakeEngine();
     const outcomes: ResponseInfo[] = [];
-    await using app = new Application(engine, { responses: 'throw' })
+    await using app = new Application(engine, { onResponseMismatch: 'throw' })
       .exception(HttpError, (error) => reply(error.status, { reason: 42 }))
       .onResponse((_call, info) => {
         outcomes.push(info);
@@ -338,7 +343,7 @@ describe('Response validation', () => {
   it('lets an exception handler answer a mismatch', async () => {
     const engine = new FakeEngine();
     await using app = new Application(engine, {
-      responses: 'throw',
+      onResponseMismatch: 'throw',
     })
       .exception(ResponseValidationError, () => reply(503, 'mismatch'))
       .get('/', (): unknown => ({ id: 1 }), { responses: { 200: Order } });
@@ -353,7 +358,7 @@ describe('Response validation', () => {
     const engine = new FakeEngine();
     const log = recordingLog();
     await using app = new Application(engine, {
-      responses: 'warn',
+      onResponseMismatch: 'warn',
       log,
     }).get('/', (): unknown => ({ id: 1 }), { responses: { 200: Order } });
     await app.start();
@@ -367,7 +372,7 @@ describe('Response validation', () => {
     const engine = new FakeEngine();
     const User = z.object({ id: z.string(), name: z.string() });
     const seen: unknown[] = [];
-    await using app = new Application(engine, { responses: 'warn' })
+    await using app = new Application(engine, { onResponseMismatch: 'warn' })
       .intercept(async (call, next) => {
         const value = await next.handle(call);
         seen.push(value);
@@ -408,11 +413,11 @@ describe('Response validation', () => {
         amount: z.number().transform((cents) => cents / 100),
         currency: z.string().default('NGN'),
       });
-      await using app = new Application(engine, { responses }).get(
-        '/',
-        () => ({ amount: 1250, cost: 900 }),
-        { responses: { 200: Price } },
-      );
+      await using app = new Application(engine, {
+        onResponseMismatch: responses,
+      }).get('/', () => ({ amount: 1250, cost: 900 }), {
+        responses: { 200: Price },
+      });
       await app.start();
       expect((await engine.send('GET', '/')).body).toEqual({
         amount: 12.5,
@@ -424,7 +429,7 @@ describe('Response validation', () => {
   it('keeps unknown fields a loose schema lets through', async () => {
     const engine = new FakeEngine();
     await using app = new Application(engine, {
-      responses: 'throw',
+      onResponseMismatch: 'throw',
     }).get('/', () => ({ id: 'o1', note: 'kept' }), {
       responses: { 200: z.looseObject({ id: z.string() }) },
     });
@@ -439,7 +444,7 @@ describe('Response validation', () => {
     const engine = new FakeEngine();
     const seen: unknown[] = [];
     await using app = new Application(engine, {
-      responses: 'throw',
+      onResponseMismatch: 'throw',
     })
       .intercept(async (call, next) => {
         try {
@@ -461,7 +466,7 @@ describe('Response validation', () => {
   it('skips a value returned after the handler responded itself', async () => {
     const engine = new FakeEngine();
     await using app = new Application(engine, {
-      responses: 'throw',
+      onResponseMismatch: 'throw',
     }).get(
       '/',
       ({ response }): unknown => {
@@ -488,7 +493,7 @@ describe('Response validation', () => {
     const engine = new FakeEngine();
     const log = recordingLog();
     await using app = new Application(engine, {
-      responses: 'warn',
+      onResponseMismatch: 'warn',
       log,
     })
       .get('/big', (): unknown => ({ id: 1n }), { responses: { 200: Order } })
@@ -505,7 +510,7 @@ describe('Response validation', () => {
   it('fails the request when a body can’t be checked, with throw', async () => {
     const engine = new FakeEngine();
     await using app = new Application(engine, {
-      responses: 'throw',
+      onResponseMismatch: 'throw',
     }).get('/big', (): unknown => ({ id: 1n }), { responses: { 200: Order } });
     await app.start();
     await expect(engine.send('GET', '/big')).rejects.toThrow(TypeError);

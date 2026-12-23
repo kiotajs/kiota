@@ -1,7 +1,7 @@
 import { Token } from '../../di/index.js';
 import { describeKey } from '../../di/token.js';
 import { ApplicationError } from '../errors.js';
-import type { RouteInput } from '../request/contract.js';
+import type { RouteInputSchemas } from '../request/contract.js';
 import { ServiceRef } from '../request/service.js';
 import type {
   GroupDoc,
@@ -77,7 +77,7 @@ export const GROUP_OPTIONS = Object.keys({
 
 /** Every route option. */
 export const ROUTE_OPTIONS = Object.keys({
-  intercept: true,
+  interceptors: true,
   body: true,
   query: true,
   params: true,
@@ -140,7 +140,7 @@ function isClose(a: string, b: string): boolean {
 }
 
 /** Throw unless each input schema in `options` is a Standard Schema or a function. */
-export function assertInput(options: RouteInput): void {
+export function assertInput(options: RouteInputSchemas): void {
   for (const name of INPUTS) {
     // Unknown: plain JavaScript can pass anything.
     const schema: unknown = options[name];

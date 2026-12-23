@@ -26,7 +26,7 @@ so the examples stay true to the code.
   - [Registering services](di/registration.md)
   - [Resolving services](di/resolution.md): lifetimes and scopes.
   - [Disposal](di/disposal.md)
-  - [Validation and errors](di/validation.md)
+  - [Building and errors](di/building.md)
   - [Testing with the container](di/testing.md)
   - [Patterns and pitfalls](di/patterns.md)
 

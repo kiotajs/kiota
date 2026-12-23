@@ -8,7 +8,7 @@ import type { ServiceRef } from './service.js';
  * engine): a value, or `reply(status, body)` to set the status. Returning
  * nothing (`undefined`) answers `204 No Content`, unless the handler
  * already responded itself through `call.response`; one that responds
- * later (a file, a callback) returns `responded`, so nothing is sent for
+ * later (a file, a callback) returns `respondsItself`, so nothing is sent for
  * it. Throw an `HttpError` to answer with an error; returning one answers
  * the same way.
  *
@@ -16,15 +16,15 @@ import type { ServiceRef } from './service.js';
  * resolves it from each request's scope. It is also what an interceptor's
  * `next` is.
  */
-export type RequestHandler<
+export type Handler<
   E extends HttpEngine = HttpEngine,
   P extends object = Params,
   In extends CallInput = CallInput,
   R = unknown,
-> = RequestHandlerOf<RequestOf<E>, ResponseOf<E>, P, In, R>;
+> = HandlerOf<RequestOf<E>, ResponseOf<E>, P, In, R>;
 
-/** `RequestHandler` by the engine's request and response types (see `CallOf`). */
-export interface RequestHandlerOf<
+/** `Handler` by the engine's request and response types (see `CallOf`). */
+export interface HandlerOf<
   Req = unknown,
   Res = unknown,
   P extends object = Params,
@@ -42,7 +42,7 @@ export interface RequestHandlerOf<
  * to send. `next` runs the rest once; a second call rejects with
  * `ApplicationError`. The handlers after it get the call passed in.
  *
- * `next` is a plain `RequestHandler`, so a test can call `intercept` with
+ * `next` is a plain `Handler`, so a test can call `intercept` with
  * `{ handle: () => 'stub' }`. Routes take one as an object, or as a
  * service: `service(Auth)`.
  */
@@ -53,10 +53,10 @@ export type Interceptor<E extends HttpEngine = HttpEngine> = InterceptorOf<
 
 /** `Interceptor` by the engine's request and response types (see `CallOf`). */
 export interface InterceptorOf<Req = unknown, Res = unknown> {
-  intercept(call: CallOf<Req, Res>, next: RequestHandlerOf<Req, Res>): unknown;
+  intercept(call: CallOf<Req, Res>, next: HandlerOf<Req, Res>): unknown;
 }
 
-/** A handler as a function: `RequestHandler.handle` on its own. */
+/** A handler as a function: `Handler.handle` on its own. */
 export type HandlerFunction<
   E extends HttpEngine = HttpEngine,
   P extends object = Params,
@@ -67,13 +67,13 @@ export type HandlerFunction<
 /** An interceptor as a function: `Interceptor.intercept` on its own. */
 export type InterceptorFunction<E extends HttpEngine = HttpEngine> = (
   call: Call<E>,
-  next: RequestHandler<E>,
+  next: Handler<E>,
 ) => unknown;
 
 /**
  * What a route takes as its handler: a function, which is called; a
- * `RequestHandler` object, whose `handle` is called; or `service(key)`, a
- * `RequestHandler` resolved from each request's scope.
+ * `Handler` object, whose `handle` is called; or `service(key)`, a
+ * `Handler` resolved from each request's scope.
  */
 export type HandlerLike<
   E extends HttpEngine = HttpEngine,
@@ -82,8 +82,8 @@ export type HandlerLike<
   R = unknown,
 > =
   | HandlerFunction<E, P, In, R>
-  | RequestHandler<E, P, In, R>
-  | ServiceRef<RequestHandler<E, P, In, R>>;
+  | Handler<E, P, In, R>
+  | ServiceRef<Handler<E, P, In, R>>;
 
 /**
  * What `intercept` takes: a function, which is called; an `Interceptor`

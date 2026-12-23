@@ -124,7 +124,7 @@ export class RouteBuilder<
     this.#host.assertConfiguring('add a route');
     assertTarget(handler, 'handle');
     assertKnown(options, ROUTE_OPTIONS, 'A route');
-    const own = [...(options.intercept ?? [])];
+    const own = [...(options.interceptors ?? [])];
     for (const interceptor of own) assertTarget(interceptor, 'intercept');
     assertInput(options);
     assertResponses(options.responses, "A route's");
@@ -281,7 +281,7 @@ class GroupSetup<E extends HttpEngine>
   readonly container: Container;
   readonly engine: E;
   readonly log: Logger;
-  readonly stopping: AbortSignal;
+  readonly stopSignal: AbortSignal;
   readonly #app: ApplicationSetup<E>;
 
   constructor(
@@ -293,7 +293,7 @@ class GroupSetup<E extends HttpEngine>
     this.container = app.container;
     this.engine = app.engine;
     this.log = app.log;
-    this.stopping = app.stopping;
+    this.stopSignal = app.stopSignal;
     this.#app = app;
   }
 
@@ -326,8 +326,8 @@ class GroupSetup<E extends HttpEngine>
     return this;
   }
 
-  onStop(hook: LifecycleHook): this {
-    this.#app.onStop(hook);
+  onStopped(hook: LifecycleHook): this {
+    this.#app.onStopped(hook);
     return this;
   }
 

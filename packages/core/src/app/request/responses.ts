@@ -8,7 +8,7 @@ import {
   type StandardSchema,
   type ValidationIssue,
 } from '../http/schema.js';
-import type { ResponseDoc, RouteResponses } from './contract.js';
+import type { ResponseSpec, RouteResponses } from './contract.js';
 
 /**
  * What the app does with a body that doesn't match the schema its route's
@@ -159,7 +159,7 @@ function unchecked(body: unknown): boolean {
   );
 }
 
-function schemaOf(doc: ResponseDoc | undefined): StandardSchema | undefined {
+function schemaOf(doc: ResponseSpec | undefined): StandardSchema | undefined {
   if (doc === undefined) return undefined;
   if ('~standard' in doc) return doc;
   return doc.schema;

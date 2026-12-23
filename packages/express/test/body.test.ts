@@ -16,7 +16,7 @@ describe('Request bodies on Express', () => {
     const statuses: (number | undefined)[] = [];
     const app = new Application(new ExpressEngine())
       .post('/closed', ({ readBody }) => readBody((body) => body), {
-        intercept: [
+        interceptors: [
           () => {
             throw new HttpError(401);
           },
@@ -194,7 +194,7 @@ describe('Streams on Express', () => {
     const app = new Application(new ExpressEngine(), { log: testLogger() })
       .get('/', missing)
       .get('/slow', missing, {
-        intercept: [
+        interceptors: [
           async (call, next) => {
             const value = await next.handle(call);
             await new Promise((resolve) => setTimeout(resolve, 30));
@@ -279,7 +279,7 @@ describe('Requests and replies cut short on Express', () => {
           where === 'the handler'
             ? {}
             : {
-                intercept: [
+                interceptors: [
                   middleware(async (request, _response, next) => {
                     await readSome(request);
                     next(new HttpError(413));

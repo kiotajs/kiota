@@ -10,7 +10,7 @@ import {
   service,
   type Interceptor,
   type InterceptorFunction,
-  type RequestHandler,
+  type Handler,
 } from '../../src/index.js';
 import type { TestRequest } from '@kiotajs/testing';
 import { FakeEngine } from './fake-engine.js';
@@ -32,7 +32,7 @@ describe('Handlers and interceptors as services', () => {
   it('resolves a handler class from the request scope', async () => {
     const engine = new FakeEngine();
     const built: unknown[] = [];
-    class UserHandler implements RequestHandler<FakeEngine> {
+    class UserHandler implements Handler<FakeEngine> {
       constructor(
         private readonly users: Repository,
         private readonly request: TestRequest,
@@ -48,7 +48,7 @@ describe('Handlers and interceptors as services', () => {
       .class(Repository, { lifetime: 'singleton' })
       .factory(
         UserHandler,
-        (r) => new UserHandler(r.get(Repository), r.get(engine.request)),
+        (r) => new UserHandler(r.get(Repository), r.get(engine.requestKey)),
         { lifetime: 'scoped' },
       );
     await app.start();
@@ -60,10 +60,10 @@ describe('Handlers and interceptors as services', () => {
 
   it('resolves handlers and interceptors registered under tokens', async () => {
     const engine = new FakeEngine();
-    const HelloHandler = new Token<RequestHandler>('HelloHandler');
+    const HelloHandler = new Token<Handler>('HelloHandler');
     const Shout = new Token<Interceptor>('Shout');
     await using app = new Application(engine).get('/', service(HelloHandler), {
-      intercept: [service(Shout)],
+      interceptors: [service(Shout)],
     });
     app.container.value(HelloHandler, { handle: () => 'hello' }).value(Shout, {
       intercept: async (call, next) =>
@@ -77,7 +77,7 @@ describe('Handlers and interceptors as services', () => {
   it('resolves an interceptor class from the request scope', async () => {
     const engine = new FakeEngine();
     class Auth implements Interceptor {
-      intercept(call: Call, next: RequestHandler): unknown {
+      intercept(call: Call, next: Handler): unknown {
         return next.handle(call);
       }
     }
@@ -89,7 +89,7 @@ describe('Handlers and interceptors as services', () => {
     await using app = new Application(engine)
       .intercept(service(Auth))
       .get('/open', () => 'ok')
-      .get('/closed', () => 'secret', { intercept: [service(Deny)] });
+      .get('/closed', () => 'secret', { interceptors: [service(Deny)] });
     app.container
       .class(Auth, { lifetime: 'scoped' })
       .class(Deny, { lifetime: 'scoped' });
@@ -101,7 +101,7 @@ describe('Handlers and interceptors as services', () => {
 
   it('fails to start when a route uses a service that is not registered', async () => {
     const engine = new FakeEngine();
-    class Missing implements RequestHandler {
+    class Missing implements Handler {
       handle(): unknown {
         return undefined;
       }
@@ -113,8 +113,8 @@ describe('Handlers and interceptors as services', () => {
     }
     const app = new Application(engine)
       .get('/', service(Missing))
-      .get('/token', service(key<RequestHandler>('missing-handler')), {
-        intercept: [service(AlsoMissing)],
+      .get('/token', service(key<Handler>('missing-handler')), {
+        interceptors: [service(AlsoMissing)],
       });
 
     await expect(app.start()).rejects.toThrow(
@@ -141,7 +141,7 @@ describe('Route interceptors and groups', () => {
       .intercept(tag('app', order))
       .group('/api', (api) => {
         api
-          .get('/users', () => 'users', { intercept: [tag('route', order)] })
+          .get('/users', () => 'users', { interceptors: [tag('route', order)] })
           .group('/admin', (admin) => {
             admin.intercept(tag('admin', order)).get('/', () => 'admin');
           })
@@ -294,7 +294,7 @@ describe('Replies and HTTP errors', () => {
       .exception(ApplicationError, (error) => reply(500, error.message));
     await app.start();
     expect((await engine.send('GET', '/')).body).toMatch(
-      /return `responded` after piping/,
+      /return `respondsItself` after piping/,
     );
   });
 
@@ -363,11 +363,11 @@ describe('Handler and interceptor targets', () => {
       handle = (): string => 'field';
     }
     class FieldInterceptor {
-      intercept = async (call: Call, next: RequestHandler): Promise<unknown> =>
+      intercept = async (call: Call, next: Handler): Promise<unknown> =>
         `<${String(await next.handle(call))}>`;
     }
     await using app = new Application(engine).get('/', service(FieldHandler), {
-      intercept: [service(FieldInterceptor)],
+      interceptors: [service(FieldInterceptor)],
     });
     app.container
       .class(FieldHandler, { lifetime: 'scoped' })
@@ -419,7 +419,7 @@ describe('Handler and interceptor targets', () => {
 
   it('lets a test call an interceptor with a stub next', async () => {
     class Shout implements Interceptor {
-      async intercept(call: Call, next: RequestHandler): Promise<string> {
+      async intercept(call: Call, next: Handler): Promise<string> {
         return String(await next.handle(call)).toUpperCase();
       }
     }
@@ -447,7 +447,7 @@ describe('Handler and interceptor targets', () => {
         'An interceptor must be a function, an object with an intercept() method, or service(key). To route to the service Token(auth), pass service(key).',
       ),
     );
-    expect(() => route.get('/', { intercept: () => 'x' })).toThrow(
+    expect(() => route.get('/', { interceptors: () => 'x' })).toThrow(
       ApplicationError,
     );
   });
@@ -480,7 +480,7 @@ describe('Handler and interceptor targets', () => {
   });
 
   it('fails to start when a service is not registered', async () => {
-    class FieldHandler implements RequestHandler {
+    class FieldHandler implements Handler {
       handle = (): string => 'field';
     }
     const app = new Application(new FakeEngine()).get(

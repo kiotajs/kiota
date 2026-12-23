@@ -16,7 +16,7 @@ export type ConfigSource = Readonly<Record<string, unknown>>;
 export type ConfigSources = ConfigSource | readonly ConfigSource[];
 
 /** Options for `readConfig` and `new ConfigKey`. */
-export interface ConfigOptions {
+export interface ConfigKeyOptions {
   /**
    * Read only this top-level key of the source, such as `'mail'` for
    * `{ mail: { from: '...' } }`: the schema sees its object (an empty one
@@ -58,7 +58,7 @@ export class ConfigError extends Error {
 }
 
 /** Options for `readConfig`. */
-export interface ReadConfigOptions extends ConfigOptions {
+export interface ReadConfigOptions extends ConfigKeyOptions {
   /** The source, or sources merged in order, to read. Defaults to `process.env`. */
   readonly from?: ConfigSources;
 }
@@ -80,7 +80,7 @@ export class ConfigKey<T> extends Token<T> {
   constructor(
     description: string,
     readonly schema: Schema<T, ConfigSource>,
-    options: ConfigOptions = {},
+    options: ConfigKeyOptions = {},
   ) {
     super(description);
     this.section = options.section;

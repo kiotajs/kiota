@@ -29,7 +29,7 @@ state a request needs (such as its abort signal) in one place:
 | `response`        | The server's response object: `call.response`.                                                                                                                                                                                                   |
 | `readRequest()`   | Return a `RequestView` (method, path, params, query, headers), for the call. Called at most once.                                                                                                                                                |
 | `readBody()`      | Read and parse the body (or return `undefined`), for `call.readBody` and a route's `body` schema. Called at most once, and only when asked for; throw an `HttpError` for a body that can't be read, a `415` for a type the engine doesn't parse. |
-| `readRawBody()`   | Optional: the body's bytes as they arrived (empty for none), or `undefined` when they are gone, for `call.rawBody`. Called before or after `readBody`.                                                                                           |
+| `readRawBody()`   | Optional: the body's bytes as they arrived (empty for none), or `undefined` when they are gone, for `call.readRawBody`. Called before or after `readBody`.                                                                                       |
 | `signal()`        | Optional: an `AbortSignal` that aborts (reason: an `AbortError`) when the connection closes before the response is complete, for `call.signal`.                                                                                                  |
 | `respond(reply)`  | Send a `Reply` (status, headers, body), unless a response was already sent. Not called when a handler responds itself.                                                                                                                           |
 | `headersSent()`   | Whether the response has begun. The app won't answer errors after that.                                                                                                                                                                          |
@@ -106,7 +106,7 @@ describe('ExpressEngine', () => {
 The checks send requests with `fetch` to the address `start` resolves to. For an engine that serves no socket, pass
 `send(engine, address, request)`, which sends `{ method, path, headers?, json? }` its own way and resolves to
 `{ status, headers, body }` (the body parsed when it is JSON); `TestEngine` is handled without it. A failing check
-throws a `ConformanceError` that names what differed.
+throws a `EngineCheckError` that names what differed.
 
 ## Types
 
@@ -124,7 +124,7 @@ throws a `ConformanceError` that names what differed.
 | `EngineStartOptions`                            | `ListenOptions` and `log`, the application's `Logger`: what `start` receives.              |
 | `StopOptions`                                   | `{ timeout? }`, for `stop`: milliseconds to wait for requests in flight.                   |
 | `ListenAddress`                                 | `{ host, port, secure? }`, where the engine listens, as its `start` resolves.              |
-| `EngineAddress`                                 | `{ host, port, url }`, as `app.start` resolves and `onReady` hooks get it, with its URL.   |
+| `ApplicationAddress`                            | `{ host, port, url }`, as `app.start` resolves and `onReady` hooks get it, with its URL.   |
 | `EngineHarness`, `EngineCheck`                  | `{ create, send? }` for `engineChecks`, and `{ name, run }`, one check it returns.         |
-| `ConformanceRequest`, `ConformanceResponse`     | What a harness's `send` receives and resolves to.                                          |
-| `ConformanceError`                              | Thrown by a check the engine fails.                                                        |
+| `EngineCheckRequest`, `EngineCheckResponse`     | What a harness's `send` receives and resolves to.                                          |
+| `EngineCheckError`                              | Thrown by a check the engine fails.                                                        |

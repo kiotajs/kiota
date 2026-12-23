@@ -4,7 +4,7 @@ import {
   ApplicationError,
   Container,
   Token,
-  responded,
+  respondsItself,
   ContainerBuildError,
   type Module,
 } from '../../src/index.js';
@@ -68,7 +68,7 @@ describe('Application', () => {
     await using app = new Application(engine);
     app.container.factory(
       RequestLog,
-      (r) => new RequestLog(r.get(engine.request)),
+      (r) => new RequestLog(r.get(engine.requestKey)),
       {
         lifetime: 'scoped',
       },
@@ -76,7 +76,7 @@ describe('Application', () => {
     const seen: unknown[] = [];
     app.get('/a', ({ scope, request, response }) => {
       seen.push(scope.get(RequestLog) === scope.get(RequestLog));
-      seen.push(scope.get(engine.response) === response);
+      seen.push(scope.get(engine.responseKey) === response);
       return scope.get(RequestLog).request === request;
     });
     await app.start();
@@ -168,7 +168,7 @@ describe('Application', () => {
       })
       .get('/forgot', () => 'lost', {
         // An interceptor that forgets to return the handler's value.
-        intercept: [
+        interceptors: [
           async (call, next) => {
             await next.handle(call);
           },
@@ -193,11 +193,11 @@ describe('Application', () => {
     expect(await engine.send('GET', '/forgot')).toMatchObject({ status: 204 });
   });
 
-  it('sends nothing for a handler that returns responded', async () => {
+  it('sends nothing for a handler that returns respondsItself', async () => {
     const engine = new FakeEngine();
     await using app = new Application(engine)
-      .get('/', () => responded)
-      .exception(TypeError, () => responded)
+      .get('/', () => respondsItself)
+      .exception(TypeError, () => respondsItself)
       .get('/error', () => {
         throw new TypeError('x');
       });
@@ -265,7 +265,7 @@ describe('Application', () => {
   it('validates the container on start, counting the request and response as scope values', async () => {
     const engine = new FakeEngine();
     const app = new Application(engine);
-    app.container.alias(key('req'), engine.request);
+    app.container.alias(key('req'), engine.requestKey);
     app.container.factory(
       key('broken'),
       () => {
@@ -281,11 +281,11 @@ describe('Application', () => {
     expect(engine.events).toEqual([]);
   });
 
-  it('checks scoped services on start with checks.scoped, with stand-ins for declared scope values', async () => {
+  it('checks scoped services on start with buildScoped, with stand-ins for declared scope values', async () => {
     const CurrentUser = new Token<{ name: string }>('CurrentUser');
     const engine = new FakeEngine();
     const built: string[] = [];
-    const app = new Application(engine, { checks: { scoped: true } })
+    const app = new Application(engine, { buildScoped: true })
       .declareScopeValue(CurrentUser)
       .declareScopeValue(CurrentUser);
     app.container
@@ -293,7 +293,10 @@ describe('Application', () => {
         key('profile'),
         (r) => {
           built.push('profile');
-          return { user: r.get(CurrentUser), request: r.get(engine.request) };
+          return {
+            user: r.get(CurrentUser),
+            request: r.get(engine.requestKey),
+          };
         },
         { lifetime: 'scoped' },
       )

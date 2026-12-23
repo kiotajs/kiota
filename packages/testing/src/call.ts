@@ -41,7 +41,7 @@ export interface TestCallOptions<
   /** The body `call.readBody` checks, as the JSON value it is sent as: a `Date` in it arrives as a string. */
   readonly body?: unknown;
   /**
-   * The bytes `call.rawBody` returns: bytes, or a string as UTF-8. Defaults
+   * The bytes `call.readRawBody` returns: bytes, or a string as UTF-8. Defaults
    * to `body` as a client would send it: a string or bytes as they are, any
    * other value as JSON text, none when there is no body.
    */

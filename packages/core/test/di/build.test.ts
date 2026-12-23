@@ -241,7 +241,7 @@ describe('Build', () => {
     ).toBe('r1');
     expect(await failuresOf(container)).toHaveLength(2);
     expect(
-      await container.build({ scopeValues: [RequestToken] }).then(
+      await container.build({ scopeKeys: [RequestToken] }).then(
         () => [],
         (e: unknown) =>
           (e as ContainerBuildError).failures.map(({ key }) => key),
@@ -255,9 +255,9 @@ describe('Build scoped services', () => {
 
   const failuresOf = async (
     container: Container,
-    scopeValues: Token<unknown>[] = [Request],
+    scopeKeys: Token<unknown>[] = [Request],
   ): Promise<string[]> => {
-    const error = await container.build({ scoped: true, scopeValues }).then(
+    const error = await container.build({ buildScoped: true, scopeKeys }).then(
       () => undefined,
       (e: unknown) => e,
     );

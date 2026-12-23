@@ -1,5 +1,5 @@
 export { testCall } from './call.js';
-export { ConformanceError, engineChecks } from './conformance.js';
+export { EngineCheckError, engineChecks } from './conformance.js';
 export { testClient } from './client.js';
 export { testLogger } from './logger.js';
 export { TestEngine, TestEngineRequest, TestEngineResponse } from './engine.js';
@@ -15,7 +15,7 @@ export type {
   TestClientDefaults,
   TestClientOptions,
   TestClientResponse,
-  TestRequestInit,
+  TestClientRequestInit,
 } from './client.js';
 export type {
   TestEngineRequestOptions,
@@ -23,8 +23,8 @@ export type {
   TestResponse,
 } from './engine.js';
 export type {
-  ConformanceRequest,
-  ConformanceResponse,
+  EngineCheckRequest,
+  EngineCheckResponse,
   EngineCheck,
   EngineHarness,
 } from './conformance.js';

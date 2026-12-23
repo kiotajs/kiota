@@ -1,7 +1,7 @@
 import type { HttpEngine } from '../engine.js';
 import type {
   RouteContract,
-  RouteInput,
+  RouteInputSchemas,
   RouteResponses,
 } from '../request/contract.js';
 import type { InterceptorLike } from '../request/handlers.js';
@@ -69,21 +69,21 @@ export interface GroupOptions {
  */
 export interface RouteOptions<
   E extends HttpEngine = HttpEngine,
-> extends RouteInput {
+> extends RouteInputSchemas {
   /**
    * Interceptors for this route only. They run inside the app's and its
    * groups' interceptors, first listed outermost.
    */
-  readonly intercept?: readonly InterceptorLike<E>[];
+  readonly interceptors?: readonly InterceptorLike<E>[];
   /**
    * The responses the route sends, by status. What the handler returns must
-   * fit them, and is checked at run time with `ApplicationOptions.responses`.
+   * fit them, and is checked at run time (see `ApplicationOptions.onResponseMismatch`).
    */
   readonly responses?: RouteResponses;
   /**
    * Documentation only, such as `{ summary: 'Create a user' }`: nothing here
    * changes how a request is handled. `security` describes what
-   * `intercept` does; it protects nothing.
+   * `interceptors` do; it protects nothing.
    */
   readonly docs?: RouteDoc;
 }
