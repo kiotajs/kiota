@@ -1,5 +1,59 @@
 # @kiotajs/core
 
+## 0.11.0
+
+### Minor Changes
+
+- [#56](https://github.com/kiotajs/kiota/pull/56) [`1e005b1`](https://github.com/kiotajs/kiota/commit/1e005b1da0fc64ac38248a69de506496d5d34ec7) Thanks [@augusito](https://github.com/augusito)! - **Breaking:** clearer names. What they do is unchanged, and the old names are gone.
+
+  | Before                                                          | Now                                                             |
+  | --------------------------------------------------------------- | --------------------------------------------------------------- |
+  | `new Application(engine, { checks: { scoped } })`               | `new Application(engine, { buildScoped })`                      |
+  | `container.build({ scoped, scopeValues })`                      | `container.build({ buildScoped, scopeKeys })`                   |
+  | `app.onStop`                                                    | `app.onStopped`                                                 |
+  | a route's `intercept` option                                    | `interceptors`                                                  |
+  | `call.rawBody()`                                                | `call.readRawBody()`                                            |
+  | `responded`                                                     | `respondsItself`                                                |
+  | `ContainerEvent.ms`                                             | `ContainerEvent.duration`                                       |
+  | `RequestHandler`                                                | `Handler`                                                       |
+  | `ResponseDoc`                                                   | `ResponseSpec`                                                  |
+  | `RouteInput`                                                    | `RouteInputSchemas`                                             |
+  | `ConfigOptions`                                                 | `ConfigKeyOptions`                                              |
+  | `EngineAddress`                                                 | `ApplicationAddress`                                            |
+  | `HttpEngine.request`, `HttpEngine.response`                     | `requestKey`, `responseKey`                                     |
+  | `ConformanceRequest`, `ConformanceResponse`, `ConformanceError` | `EngineCheckRequest`, `EngineCheckResponse`, `EngineCheckError` |
+  | `TestRequestInit`                                               | `TestClientRequestInit`                                         |
+
+  The type `Constructor<T>` now means a class whose constructor takes any arguments; for one that takes none, write `Constructor<T, []>`. The type `ApplicationChecks` is gone with `checks`. The `intercept` methods of apps, groups and interceptors keep their name.
+
+- [#55](https://github.com/kiotajs/kiota/pull/55) [`8ff1c37`](https://github.com/kiotajs/kiota/commit/8ff1c37531b0f2d7cd3a3493bef22bac4f968b9f) Thanks [@augusito](https://github.com/augusito)! - What a route declares is now what it does, and the server and shutdown are yours to control.
+
+  **Breaking:**
+
+  - A body is always sent through the schema its route's `responses` give for the status, so fields a `z.object` doesn't list no longer go out. A mismatch fails the request with `ResponseValidationError` by default (`onResponseMismatch: 'throw'`, which replaces the app's `responses` option); `'warn'` logs it and sends the body as it is. `'off'` is gone: leave a status's schema out to skip the check. The type `ResponseValidation` is now `ResponseMismatch`.
+  - What an interceptor sends in place of the handler's value is checked too.
+  - The `contentType` a response declares is sent. A JSON body with a declared error status is sent as `application/problem+json`, as it was documented, and OpenAPI documents a string as `text/plain`, as it was sent.
+  - `stop` waits 10 seconds for requests in flight, not for ever. Set `stopTimeout`, or `Infinity` for no limit.
+  - A function schema refuses a value by throwing the new `ValidationError` (or an `HttpError`). Any other error it throws is a `500`, not a `400` that shows its message. Configuration schemas may still throw any error.
+  - A request body whose type isn't JSON, and that no middleware parsed, is answered with a `415`, not a `400`. Types that end in `+json` are parsed.
+  - `TestEngine` and `testCall` give handlers the JSON form of `body`, as a server would: a `Date` arrives as a string. `engineChecks` has two more checks.
+
+  **Added:**
+
+  - `app.stopSignal`, and `StopSignal` in the container: a signal that aborts as the app stops, to end streams and long polls.
+  - `ExpressEngine`: `createServer` (HTTPS, timeouts), `bodyLimit`, and `engine.server` while it listens. The address `start` gives says `https` for an HTTPS server.
+  - `toList`, for a query parameter that may be given once or more.
+  - `isJsonType` in `@kiotajs/core/engine`.
+
+### Patch Changes
+
+- [#53](https://github.com/kiotajs/kiota/pull/53) [`c24f500`](https://github.com/kiotajs/kiota/commit/c24f5003c7a481c3982810089766c3171a6260c3) Thanks [@augusito](https://github.com/augusito)! - Refuse async modules and fix three smaller faults:
+
+  - `install` and `group` throw for an `async` module or group function. Nothing waited for one, so what it added after an `await`, such as an interceptor that guards the group, was missed.
+  - `app.stop()` awaited in an `onStopping` or `onStopped` hook rejects instead of hanging.
+  - On Express, a wildcard parameter no longer includes the path's trailing slash: `/files/a/` gives `/files/*rest` the value `a`, as on `TestEngine`. `engineChecks` checks it.
+  - Adding many routes is faster.
+
 ## 0.10.0
 
 ### Minor Changes
