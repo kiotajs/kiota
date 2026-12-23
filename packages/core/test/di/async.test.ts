@@ -169,4 +169,49 @@ describe('Re-entrancy and async factories', () => {
     await expect(container.get<Promise<number>>(key('query'))).resolves.toBe(1);
     expect(runs).toBe(1);
   });
+
+  it('finds a cycle between async services started side by side', async () => {
+    const wait = () => new Promise((resolve) => setImmediate(resolve));
+    const container = new Container()
+      .factory(key('app'), async (r) =>
+        Promise.all([r.get(key('b')), r.get(key('c'))]),
+      )
+      .factory(key('b'), async (r) => {
+        await wait();
+        return r.get(key('c'));
+      })
+      .factory(key('c'), async (r) => {
+        await wait();
+        return r.get(key('b'));
+      });
+    const error: unknown = await Promise.resolve(
+      container.get(key('app')),
+    ).catch((e: unknown) => e);
+    expect(error).toBeInstanceOf(CircularDependencyError);
+    expect((error as CircularDependencyError).path).toEqual(
+      ['app', 'c', 'b', 'c'].map((name) => key(name)),
+    );
+  });
+
+  it('shares a slow async service between services started side by side', async () => {
+    const wait = () => new Promise((resolve) => setImmediate(resolve));
+    const container = new Container()
+      .factory(key('app'), async (r) =>
+        Promise.all([r.get(key('b')), r.get(key('c'))]),
+      )
+      .factory(key('b'), async (r) => {
+        await wait();
+        return r.get(key('shared'));
+      })
+      .factory(key('c'), async (r) => {
+        const shared = await r.get(key('shared'));
+        // Built already, though it was started beside this one.
+        return [shared, await r.get(key('b'))];
+      })
+      .factory(key('shared'), async () => {
+        await wait();
+        return 1;
+      });
+    expect(await container.get(key('app'))).toEqual([1, [1, 1]]);
+  });
 });

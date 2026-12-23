@@ -8,6 +8,27 @@ export interface Step {
   readonly site: Site | undefined;
   /** The registration's lifetime, for services a factory builds. */
   readonly lifetime?: Lifetime;
+  /** The async services it waits for, directly or not, while it is being built. */
+  waits?: Set<Step> | undefined;
+}
+
+/**
+ * The steps from `from` to one of `path` along what each waits for, ends
+ * included; `undefined` when `from` waits for none of them.
+ */
+export function waitsFor(
+  from: Step,
+  path: Path,
+  seen = new Set<Step>(),
+): Step[] | undefined {
+  if (path.includes(from)) return [from];
+  seen.add(from);
+  for (const next of from.waits ?? []) {
+    if (seen.has(next)) continue;
+    const rest = waitsFor(next, path, seen);
+    if (rest !== undefined) return [from, ...rest];
+  }
+  return undefined;
 }
 
 /**

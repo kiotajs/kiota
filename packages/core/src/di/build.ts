@@ -21,10 +21,9 @@ import type { BuildOptions, BuildFailure } from './types.js';
  * (see `checkScoped`). Stops with `DisposedError` if the container is
  * disposed meanwhile.
  *
- * One at a time on purpose. Started together, async singletons that need
- * each other wait on each other's pending promise forever, where the second
- * build along one path finds the cycle; and an async one would count as
- * created after the services that use it, so it would be disposed first.
+ * One at a time on purpose. Started together, an async singleton would
+ * count as created after the services that use it, so it would be
+ * disposed first.
  */
 export async function buildContainer(
   resolution: Resolution,

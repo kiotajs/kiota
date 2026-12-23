@@ -55,7 +55,8 @@ joined by `, ` as `Headers` does.
 `call.rawBody()` gives the body's bytes, typed `Uint8Array` and a `Buffer` at run time. It works for a body of any type, read
 or not, and a request with no body gives an empty `Buffer`. Only a body parser of your own takes the bytes away: add
 `keepRawBody` as its `verify` option (`express.json`, `express.urlencoded`, `express.text`) to keep them, or `rawBody`
-rejects. A `Buffer` that `express.raw()` left is returned as is.
+rejects. A `Buffer` that `express.raw()` left is returned as is. Those two give a compressed body (one with a
+`content-encoding`) decompressed, since Express's parsers do; left to the engine, its bytes are the ones that arrived.
 
 ```ts
 import express from 'express';

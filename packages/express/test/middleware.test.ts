@@ -1,3 +1,5 @@
+import { once } from 'node:events';
+import { connect } from 'node:net';
 import express, { type RequestHandler } from 'express';
 import { describe, expect, expectTypeOf, it } from 'vitest';
 import {
@@ -230,5 +232,36 @@ describe('middleware', () => {
         next();
       }),
     ).toEqualTypeOf<InterceptorFunction<ExpressEngine>>();
+  });
+
+  it('ends the request when the client left before the middleware ran', async () => {
+    let ran = false;
+    let end = (): void => undefined;
+    const ended = new Promise<void>((resolve) => {
+      end = resolve;
+    });
+    await using client = await testClient(
+      app()
+        .onResponse(() => {
+          end();
+        })
+        .get('/', () => 'x', {
+          intercept: [
+            async (call, next) => {
+              socket.destroy();
+              await once(call.response, 'close');
+              return next.handle(call);
+            },
+            middleware((_req, res) => {
+              ran = true;
+              res.status(429).send('no');
+            }),
+          ],
+        }),
+    );
+    const socket = connect(Number(new URL(client.url).port), '127.0.0.1');
+    socket.write('GET / HTTP/1.1\r\nhost: a\r\n\r\n');
+    await ended;
+    expect(ran).toBe(false);
   });
 });

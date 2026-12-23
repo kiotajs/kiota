@@ -4,7 +4,8 @@ import {
   type Server,
   type ServerResponse,
 } from 'node:http';
-import type { AddressInfo } from 'node:net';
+import type { AddressInfo, Socket } from 'node:net';
+import type { Readable } from 'node:stream';
 import express, {
   type Express,
   type Request,
@@ -108,6 +109,8 @@ export class ExpressEngine implements HttpEngine<Request, Response> {
   readonly #routes: (() => void)[] = [];
   /** Responses in progress, so `stop` can end their connections when they finish. */
   readonly #responses = new Set<ServerResponse>();
+  /** Connections that sent no request yet: Node.js doesn't count them as idle. */
+  readonly #silent = new Set<Socket>();
   /** The server while it stops: new responses close their connection. */
   #closing: Server | undefined;
 
@@ -129,7 +132,7 @@ export class ExpressEngine implements HttpEngine<Request, Response> {
     const verb = method(route.method);
     const handler = this.#middleware((exchange) => route.handle(exchange));
     this.#routes.push(() => {
-      this.express[verb](route.path.text, handler);
+      this.express[verb](route.path.encoded, handler);
     });
   }
 
@@ -188,12 +191,20 @@ export class ExpressEngine implements HttpEngine<Request, Response> {
         resolve({ host: address, port });
       };
       const server = createServer((req, res) => {
-        // Node.js throws away a body nobody read, so that the connection can
-        // carry the next request. Deno leaves it, and that request hangs.
+        this.#silent.delete(req.socket);
+        // Read what nobody read of the body, so that the connection can carry
+        // the next request. Node.js does it only for a body nobody touched,
+        // Deno never. It takes nothing from a reader still at work.
         res.once('finish', () => {
-          if (!req.readableDidRead) req.resume();
+          req.resume();
         });
         this.#serve(req, res);
+      });
+      server.on('connection', (socket: Socket) => {
+        this.#silent.add(socket);
+        socket.once('close', () => {
+          this.#silent.delete(socket);
+        });
       });
       server.once('error', listening);
       const port = options.port ?? 0;
@@ -231,13 +242,6 @@ export class ExpressEngine implements HttpEngine<Request, Response> {
         done(error);
         return;
       }
-      if (refused !== undefined) {
-        // Middleware may have read part of the body: read what it left, so
-        // the connection can be reused.
-        response.once('finish', () => {
-          request.resume();
-        });
-      }
       this.#middleware((exchange) => fallback(exchange, refused))(
         request,
         response,
@@ -269,8 +273,6 @@ export class ExpressEngine implements HttpEngine<Request, Response> {
     const answer = anyError(error);
     if (answer.status >= 500) this.#report('A request failed:', error);
     void send(response, answer.toReply());
-    // Read what is left of the body, so the connection can be reused.
-    request.resume();
   }
 
   /**
@@ -324,6 +326,10 @@ export class ExpressEngine implements HttpEngine<Request, Response> {
         else reject(error);
       });
       this.#closeIdle(server);
+      // Such as one a browser opens ahead of need: it may never send any.
+      for (const socket of this.#silent) {
+        if (socket.bytesRead === 0) socket.destroy();
+      }
     });
   }
 
@@ -396,7 +402,7 @@ class ExpressExchange implements EngineExchange<Request, Response> {
   }
 
   /**
-   * The body's bytes, whatever its type: the ones kept as it was parsed
+   * The body's bytes as they arrived, whatever its type: the ones kept as it was parsed
    * (even when that failed), a `Buffer` that `express.raw()` left as
    * `req.body`, or the ones still to be read. `undefined` when middleware
    * read them without `keepRawBody`.
@@ -480,15 +486,40 @@ class ExpressExchange implements EngineExchange<Request, Response> {
 
 /**
  * Send `reply` on `response`, unless a response was sent already. Resolves
- * once a stream is sent; anything else is handed to Node.js at once.
+ * once a stream is sent; anything else is handed to Node.js at once. A reply
+ * that can't be sent, such as one JSON can't hold, leaves none of its
+ * status and headers for the error's answer.
  */
 async function send(response: Response, reply: Reply): Promise<void> {
-  const { body } = reply;
-  const stream = asStream(body);
+  const stream = asStream(reply.body);
   if (response.headersSent) {
     if (stream !== undefined) discard(stream);
     return;
   }
+  const begun = (): boolean => response.headersSent;
+  const status = response.statusCode;
+  const headers = response.getHeaders();
+  try {
+    await write(response, reply, stream);
+  } catch (error) {
+    if (!begun()) {
+      for (const name of response.getHeaderNames()) response.removeHeader(name);
+      for (const [name, value] of Object.entries(headers)) {
+        if (value !== undefined) response.setHeader(name, value);
+      }
+      response.statusCode = status;
+    }
+    throw error;
+  }
+}
+
+/** Write `reply`, its body as `stream` when it is one. */
+async function write(
+  response: Response,
+  reply: Reply,
+  stream: Readable | undefined,
+): Promise<void> {
+  const { body } = reply;
   const begin = (): void => {
     if (reply.status !== undefined) response.status(reply.status);
     for (const [name, value] of Object.entries(reply.headers)) {
@@ -560,7 +591,8 @@ const rawBodies = new WeakMap<IncomingMessage, Buffer>();
  * `express.urlencoded({ verify: keepRawBody })`. For the parsers you add
  * to an app of your own (`express.json`, `express.urlencoded`,
  * `express.text`); the engine needs no help with a body nothing parsed.
- * The bytes are kept as long as the request is.
+ * The bytes are kept as long as the request is. A parser gives them
+ * decompressed, for a request with a `content-encoding`.
  */
 export function keepRawBody(
   request: IncomingMessage,
@@ -580,16 +612,28 @@ function run(
   response: Response,
 ): Promise<void> {
   return new Promise((resolve, reject) => {
+    // A parser gives `verify` the decompressed bytes: keep the ones that came.
+    const arrived: Buffer[] = [];
+    const keep = (chunk: Buffer): void => {
+      arrived.push(chunk);
+    };
+    const encoding = request.headers['content-encoding'] ?? 'identity';
+    const encoded = encoding.toLowerCase() !== 'identity' && hasBody(request);
+    const read = encoded && !request.readableDidRead;
     void parser(request, response, (error?: unknown) => {
+      request.off('data', keep);
+      if (read && rawBodies.has(request)) {
+        rawBodies.set(request, Buffer.concat(arrived));
+      }
       if (error === undefined) {
         resolve();
         return;
       }
-      // Read what the parser left, so the connection can be reused.
-      request.resume();
       // eslint-disable-next-line @typescript-eslint/prefer-promise-reject-errors -- as the parser gave it
       reject(clientError(error) ?? error);
     });
+    // Only beside a parser that reads: a listener starts the body flowing.
+    if (read && request.readableFlowing === true) request.on('data', keep);
   });
 }
 

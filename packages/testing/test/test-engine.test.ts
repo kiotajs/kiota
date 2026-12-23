@@ -224,4 +224,18 @@ describe('TestEngine routing like Express', () => {
       rest: 'b/c',
     });
   });
+
+  it('refuses a JSON body that is no object or array, as Express does', async () => {
+    const engine = new TestEngine();
+    await using app = new Application(engine).post('/', ({ readBody }) =>
+      readBody((body) => body),
+    );
+    await app.start();
+    const headers = { 'content-type': 'application/json' };
+    const send = (rawBody: string) => engine.post('/', { rawBody, headers });
+
+    expect((await send('5')).status).toBe(400);
+    expect((await send('null')).status).toBe(400);
+    expect((await send('[5]')).body).toEqual([5]);
+  });
 });

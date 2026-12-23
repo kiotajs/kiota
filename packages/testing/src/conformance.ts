@@ -149,6 +149,18 @@ export function engineChecks<Req, Res>(
       ),
     ),
 
+    check('matches a path a URL has to encode', () =>
+      withApp(
+        (app) => app.get('/café menu/:id', ({ params }) => ({ id: params.id })),
+        async (request) => {
+          const path = '/caf%C3%A9%20menu/7';
+          const response = await request({ method: 'GET', path });
+          equal(response.status, 200, 'status');
+          deepEqual(response.body, { id: '7' }, 'body');
+        },
+      ),
+    ),
+
     check('reports the request in web-standard types', () =>
       withApp(
         (app) =>

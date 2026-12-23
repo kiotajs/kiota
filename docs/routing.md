@@ -47,7 +47,8 @@ What the handler returns is the response (see [Responses](responses.md)), and wh
 A path has the same syntax on every engine, and a route with any other is refused when it is added, with
 `ApplicationError`:
 
-- a literal segment matches itself, in any case: `/users`;
+- a literal segment matches itself, in any case: `/users`. Write text that a URL encodes either way: `/café` also
+  matches `/caf%C3%A9`, as clients send it;
 - `:name` captures one whole segment, read with `call.params.name` (typed from the path, see
   [Requests](requests.md#reading-the-request)): `/users/:id`;
 - `*name` captures the rest of the path, slashes included, and comes last: `/files/*path`;

@@ -74,7 +74,7 @@ app's work itself:
 
 - `matchPath(route, path)` matches a request path against a route's path, returning the decoded parameters or
   `undefined`, and throwing a `URIError` for a malformed escape. `TestEngine` routes with it.
-- `parsePath(text)` reads a route path into what an engine's `route` gets as `route.path`: `text`, and `segments`, each
+- `parsePath(text)` reads a route path into what an engine's `route` gets as `route.path`: `text`, `encoded` (as a request's URL has it, for a router that compares URLs as they come), and `segments`, each
   a `literal`, a `param` or a last `wildcard`. The app has checked the path by then, so an engine whose router has
   another syntax writes its own from the segments.
 - `createCall(source, { scope, log, input? })` builds a `Call` the way the app builds one, from the reading half of

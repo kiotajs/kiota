@@ -8,7 +8,7 @@ import { ApplicationError } from '../errors.js';
 
 /** One segment of a route path, between two slashes. */
 export type PathSegment =
-  /** Text, matched in any case. */
+  /** Text, matched in any case, percent-encoded or not where a URL encodes it. */
   | { readonly kind: 'literal'; readonly text: string }
   /** `:name`: one segment of any text. */
   | { readonly kind: 'param'; readonly name: string }
@@ -19,6 +19,8 @@ export type PathSegment =
 export interface RoutePath {
   /** The path as the route gave it, prefixes included, such as `/users/:id`. */
   readonly text: string;
+  /** `text` as a request's URL has it: `/caf%C3%A9` for `/café`. */
+  readonly encoded: string;
   /** Its segments; none for `/`. */
   readonly segments: readonly PathSegment[];
 }
@@ -69,7 +71,7 @@ export function parsePath(text: string): RoutePath {
     names.add(name);
     return { kind, name };
   });
-  return { text, segments };
+  return { text, encoded: encodeText(text), segments };
 }
 
 /** `path` without one trailing slash. */
@@ -104,7 +106,7 @@ export function matchPath(
     if (value === undefined || value === '') return undefined;
     if (segment.kind === 'param') {
       params[segment.name] = decodeURIComponent(value);
-    } else if (segment.text.toLowerCase() !== value.toLowerCase()) {
+    } else if (!sameText(segment.text, value)) {
       return undefined;
     }
   }
@@ -145,7 +147,15 @@ export function hides(earlier: RoutePath, later: RoutePath): boolean {
 }
 
 function sameText(a: string, b: string): boolean {
-  return a.toLowerCase() === b.toLowerCase();
+  return encodeText(a).toLowerCase() === encodeText(b).toLowerCase();
+}
+
+/**
+ * `text` with the characters a URL's path can't hold percent-encoded, as
+ * clients send them. What is encoded already stays as it is.
+ */
+function encodeText(text: string): string {
+  return text.replace(/[^!-~\p{Cs}]|["<>`]/gu, encodeURIComponent);
 }
 
 /** `path` under the group prefix `prefix`, as `JoinPath` types it. */

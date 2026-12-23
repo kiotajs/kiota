@@ -16,7 +16,9 @@ import {
   isOnPath,
   keysOf,
   sitesOf,
+  waitsFor,
   type Path,
+  type Step,
 } from './dependency-path.js';
 import type { FactoryProvider, Provider } from './registration.js';
 import { Registry } from './registry.js';
@@ -162,7 +164,12 @@ export class Resolution {
     scope: InstanceStore | undefined,
     path: Path,
   ): unknown {
-    if (store.instances.has(provider)) return store.instances.get(provider);
+    const above = path.slice(0, -1);
+    if (store.instances.has(provider)) {
+      const settling = store.settling.get(provider);
+      if (settling !== undefined) this.#wait(above, settling);
+      return store.instances.get(provider);
+    }
     // Reached again while its own factory runs, outside the tracked path: for
     // example through a captured container or a lazy getter.
     if (store.building.has(provider)) {
@@ -178,7 +185,32 @@ export class Resolution {
     // The factory disposed the store while running.
     store.assertOpen();
     store.cache(provider, instance);
+    const step = path.at(-1);
+    if (step !== undefined && isPromiseLike(instance)) {
+      store.settling.set(provider, step);
+      const settled = (): void => {
+        store.settling.delete(provider);
+        step.waits = undefined;
+      };
+      void Promise.resolve(instance).then(settled, settled);
+      this.#wait(above, step);
+    }
     return instance;
+  }
+
+  /**
+   * Note that the services being built along `path` wait for `target`, an
+   * async one that hasn't settled. Throws when it waits for one of them:
+   * each would wait for the other forever, on paths that never meet.
+   */
+  #wait(path: Path, target: Step): void {
+    if (path.length === 0) return;
+    const loop = waitsFor(target, path);
+    if (loop !== undefined) {
+      const whole = [...path, ...loop];
+      throw new CircularDependencyError(keysOf(whole), sitesOf(whole));
+    }
+    for (const step of path) (step.waits ??= new Set()).add(target);
   }
 
   /** Runs `provider`'s factory, wrapping what it throws or rejects with. */

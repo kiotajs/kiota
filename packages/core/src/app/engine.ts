@@ -166,8 +166,8 @@ export interface EngineExchange<Req = unknown, Res = unknown> {
 export interface EngineRoute<Req = unknown, Res = unknown> {
   readonly method: HttpMethod;
   /**
-   * The path to match, parsed: its `segments`, or its `text` for a server
-   * whose router reads `/users/:id` and `/files/*path` the same way. It
+   * The path to match, parsed: its `segments`, or its `encoded` text for a
+   * server whose router compares URLs as they come and reads `/users/:id` and `/files/*path` the same way. It
    * matches ignoring case and one trailing slash (see `matchPath`).
    */
   readonly path: RoutePath;
