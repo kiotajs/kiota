@@ -1,5 +1,12 @@
 # @kiotajs/openapi
 
+## 0.12.0
+
+### Patch Changes
+
+- Updated dependencies [[`9bedb75`](https://github.com/kiotajs/kiota/commit/9bedb7547a7ca83ed5344415c4e21a21c88b67b6)]:
+  - @kiotajs/core@0.12.0
+
 ## 0.11.0
 
 ### Minor Changes
