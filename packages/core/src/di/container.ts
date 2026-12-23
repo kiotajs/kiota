@@ -79,27 +79,27 @@ export class Container extends BaseResolver {
   }
 
   /** Register a class with a no-argument constructor under its own name. */
-  class<T>(ctor: Constructor<T>, options?: RegistrationOptions<T>): this;
+  class<T>(ctor: Constructor<T, []>, options?: RegistrationOptions<T>): this;
   /**
    * Register a class under its own name, built with the services `deps`
    * name, in the order of its constructor's parameters:
    * `class(SignupService, [Mailer, Clock])`.
    */
   class<T, A extends readonly unknown[]>(
-    ctor: new (...args: A) => T,
+    ctor: Constructor<T, A>,
     deps: NoInfer<DependencyKeys<A>>,
     options?: RegistrationOptions<T>,
   ): this;
   /** Register a class with a no-argument constructor under another key, such as a token or base class. */
   class<T>(
     key: Key<T>,
-    ctor: Constructor<T>,
+    ctor: Constructor<T, []>,
     options?: RegistrationOptions<T>,
   ): this;
   /** Register a class under another key, built with the services `deps` name. */
   class<T, A extends readonly unknown[]>(
     key: Key<T>,
-    ctor: new (...args: A) => NoInfer<T>,
+    ctor: Constructor<NoInfer<T>, A>,
     deps: NoInfer<DependencyKeys<A>>,
     options?: RegistrationOptions<T>,
   ): this;

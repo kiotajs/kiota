@@ -15,11 +15,16 @@ export class Token<T> {
   }
 }
 
-/** A class usable as a key. Abstract classes and constructors with arguments are allowed. */
+/** Any class, abstract or not, whatever its constructor takes: usable as a key. */
 export type AbstractConstructor<T> = abstract new (...args: never[]) => T;
 
-/** A class the container can instantiate: concrete, with a no-argument constructor. */
-export type Constructor<T> = new () => T;
+/**
+ * A class that can be built, whose constructor takes `A`: any arguments
+ * unless given, and none for `Constructor<T, []>`.
+ */
+export type Constructor<T, A extends readonly unknown[] = never[]> = new (
+  ...args: A
+) => T;
 
 /**
  * What identifies a service: a class, or a `Token` for one that has no class
