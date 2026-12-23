@@ -1,7 +1,9 @@
 import { createServer } from 'node:http';
 import { createServer as createHttpsServer } from 'node:https';
+import { text } from 'node:stream/consumers';
+import { connect as connectTls, type TLSSocket } from 'node:tls';
 import { connect, type Socket } from 'node:net';
-import { once } from 'node:events';
+import { EventEmitter, once } from 'node:events';
 import { afterEach, describe, expect, it } from 'vitest';
 import { Application } from '@kiotajs/core';
 import { ExpressEngine, type ExpressEngineOptions } from '../src/index.js';
@@ -53,6 +55,49 @@ describe('The HTTP server', () => {
     const { url } = await app.start({ host: '127.0.0.1' });
     expect(url).toMatch(/^https:/);
   });
+
+  // Bun and Deno have no cipher that needs no certificate.
+  it.skipIf('Bun' in globalThis || 'Deno' in globalThis)(
+    'stops without waiting for an HTTPS connection that sent no request, but for one in flight',
+    async () => {
+      const cipher = {
+        ciphers: 'AECDH-AES128-SHA:@SECLEVEL=0',
+        maxVersion: 'TLSv1.2',
+      } as const;
+      const events = new EventEmitter();
+      const app = make({
+        createServer: (listener) => createHttpsServer(cipher, listener),
+      }).get('/slow', async () => {
+        events.emit('begun');
+        await once(events, 'finish');
+        return 'done';
+      });
+      const { port } = await app.start({ host: '127.0.0.1' });
+      const open = async (): Promise<TLSSocket> => {
+        const socket = connectTls({
+          ...cipher,
+          port,
+          host: '127.0.0.1',
+          rejectUnauthorized: false,
+        });
+        await once(socket, 'secureConnect');
+        return socket;
+      };
+      const silent = await open();
+      const busy = await open();
+      const begun = once(events, 'begun');
+      busy.write('GET /slow HTTP/1.1\r\nHost: x\r\n\r\n');
+      const answer = text(busy);
+      await begun;
+
+      const stopped = app.stop({ timeout: Infinity });
+      silent.resume();
+      await once(silent, 'close');
+      events.emit('finish');
+      expect(await answer).toContain('done');
+      await stopped;
+    },
+  );
 
   it('takes an upgrade listener, and stop ends upgraded connections', async () => {
     const app = make();

@@ -128,8 +128,11 @@ export class ExpressEngine implements HttpEngine<Request, Response> {
   readonly #responses = new Set<ServerResponse>();
   /** Every open connection, those upgraded to another protocol included. */
   readonly #openSockets = new Set<Socket>();
-  /** Connections that sent no request yet: Node.js doesn't count them as idle. */
-  readonly #unusedSockets = new Set<Socket>();
+  /**
+   * Connections that sent no request yet, which Node.js doesn't count as
+   * idle, each with the bytes it had read when it opened: a TLS handshake's.
+   */
+  readonly #unusedSockets = new Map<Socket, number>();
   readonly #createServer: (listener: RequestListener) => Server;
   readonly #parsers: Parsers;
   /** The server while it stops: new responses close their connection. */
@@ -237,14 +240,17 @@ export class ExpressEngine implements HttpEngine<Request, Response> {
         });
         this.#serve(req, res);
       });
-      server.on('connection', (socket: Socket) => {
+      const opened = (socket: Socket): void => {
         this.#openSockets.add(socket);
-        this.#unusedSockets.add(socket);
+        this.#unusedSockets.set(socket, socket.bytesRead);
         socket.once('close', () => {
           this.#openSockets.delete(socket);
           this.#unusedSockets.delete(socket);
         });
-      });
+      };
+      server.on('connection', opened);
+      // The socket requests come on, in place of the one the handshake used.
+      server.on('secureConnection', opened);
       server.once('error', listening);
       const port = options.port ?? 0;
       if (options.host === undefined)
@@ -369,8 +375,8 @@ export class ExpressEngine implements HttpEngine<Request, Response> {
       });
       this.#closeIdle(server);
       // Such as one a browser opens ahead of need: it may never send any.
-      for (const socket of this.#unusedSockets) {
-        if (socket.bytesRead === 0) socket.destroy();
+      for (const [socket, atOpening] of this.#unusedSockets) {
+        if (socket.bytesRead === atOpening) socket.destroy();
       }
     });
   }
