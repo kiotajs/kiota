@@ -31,7 +31,7 @@ import type {
   ListenAddress,
 } from '@kiotajs/core/engine';
 import { anyError, clientError } from './errors.js';
-import { asStream, sendStream } from './stream.js';
+import { asStream, discard, sendStream } from './stream.js';
 
 /** The current request, in each request's scope. */
 export const ExpressRequest: Token<Request> = new Token<Request>(
@@ -230,6 +230,13 @@ export class ExpressEngine implements HttpEngine<Request, Response> {
       ) {
         done(error);
         return;
+      }
+      if (refused !== undefined) {
+        // Middleware may have read part of the body: read what it left, so
+        // the connection can be reused.
+        response.once('finish', () => {
+          request.resume();
+        });
       }
       this.#middleware((exchange) => fallback(exchange, refused))(
         request,
@@ -479,27 +486,34 @@ async function send(response: Response, reply: Reply): Promise<void> {
   const { body } = reply;
   const stream = asStream(body);
   if (response.headersSent) {
-    stream?.destroy();
+    if (stream !== undefined) discard(stream);
     return;
   }
-  if (reply.status !== undefined) response.status(reply.status);
-  for (const [name, value] of Object.entries(reply.headers)) {
-    response.set(name, typeof value === 'string' ? value : [...value]);
-  }
+  const begin = (): void => {
+    if (reply.status !== undefined) response.status(reply.status);
+    for (const [name, value] of Object.entries(reply.headers)) {
+      response.set(name, typeof value === 'string' ? value : [...value]);
+    }
+  };
   if (stream !== undefined) {
-    if (body instanceof Blob) {
-      response.set('Content-Length', String(body.size));
-    }
-    if (response.get('Content-Type') === undefined) {
-      const type = body instanceof Blob ? body.type : '';
-      response.type(type === '' ? 'application/octet-stream' : type);
-    }
+    const beginStream = (): void => {
+      begin();
+      if (body instanceof Blob) {
+        response.set('Content-Length', String(body.size));
+      }
+      if (response.get('Content-Type') === undefined) {
+        const type = body instanceof Blob ? body.type : '';
+        response.type(type === '' ? 'application/octet-stream' : type);
+      }
+    };
     if (response.req.method === 'HEAD') {
-      stream.destroy();
+      discard(stream);
+      beginStream();
       response.end();
-    } else await sendStream(response, stream);
+    } else await sendStream(response, stream, beginStream);
     return;
   }
+  begin();
   if (body === undefined) response.end();
   else if (typeof body === 'string') {
     if (response.get('Content-Type') === undefined) {

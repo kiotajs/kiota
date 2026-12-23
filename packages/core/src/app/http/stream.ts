@@ -17,3 +17,14 @@ export function isStream(body: unknown): body is object {
       typeof (body as { getReader?: unknown }).getReader === 'function')
   );
 }
+
+/**
+ * Keep a Node.js stream that fails before anyone reads it from ending the
+ * process: a file that doesn't exist fails while interceptors are still
+ * finishing, when nothing listens yet. Whoever reads it later still gets
+ * the error.
+ */
+export function holdError(body: unknown): void {
+  if (!isStream(body) || !isReadable(body) || !('on' in body)) return;
+  (body as NodeJS.EventEmitter).on('error', () => undefined);
+}

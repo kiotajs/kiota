@@ -1,5 +1,6 @@
 import { createReadStream, existsSync } from 'node:fs';
 import { once } from 'node:events';
+import { Agent, request as send } from 'node:http';
 import { Readable } from 'node:stream';
 import express from 'express';
 import { describe, expect, it } from 'vitest';
@@ -28,6 +29,38 @@ describe('Request bodies on Express', () => {
     // The connection still works after a body nobody read.
     expect((await client.post('/open', { json: { a: 1 } })).status).toBe(200);
     expect(statuses).toEqual([401, 413, 200]);
+  });
+
+  it('keeps the connection usable after middleware refuses half a body', async () => {
+    const engine = new ExpressEngine();
+    engine.express.use('/upload', (req, _res, next) => {
+      const first = (): void => {
+        req.off('data', first);
+        req.pause();
+        next(Object.assign(new Error('Too large'), { status: 413 }));
+      };
+      req.on('data', first);
+    });
+    const app = new Application(engine).get('/', () => 'home');
+    await using client = await testClient(app);
+    const agent = new Agent({ keepAlive: true, maxSockets: 1 });
+    const status = (method: string, path: string, body?: string) =>
+      new Promise((resolve, reject) => {
+        send(`${client.url}${path}`, { method, agent }, (response) => {
+          response.resume();
+          response.once('end', () => {
+            resolve(response.statusCode);
+          });
+        })
+          .once('error', reject)
+          .end(body);
+      });
+    try {
+      expect(await status('POST', '/upload', 'x'.repeat(3_000_000))).toBe(413);
+      expect(await status('GET', '/')).toBe(200);
+    } finally {
+      agent.destroy();
+    }
   });
 
   it('uses what middleware of the app parsed', async () => {
@@ -153,6 +186,60 @@ describe('Streams on Express', () => {
     await closed;
     expect(response.status).toBe(200);
     expect(stream.destroyed).toBe(true);
+  });
+
+  it('survives a file that fails to open with nobody reading it', async () => {
+    const missing = () => createReadStream(`${import.meta.filename}.missing`);
+    const app = new Application(new ExpressEngine(), { log: testLogger() })
+      .get('/', missing)
+      .get('/slow', missing, {
+        intercept: [
+          async (call, next) => {
+            const value = await next.handle(call);
+            await new Promise((resolve) => setTimeout(resolve, 30));
+            return value;
+          },
+        ],
+      });
+    await using client = await testClient(app);
+    // Vitest fails the run on an uncaught error.
+    await client.request('/', { method: 'HEAD' });
+    expect((await client.get('/slow')).status).toBe(500);
+    expect((await client.get('/')).status).toBe(500);
+  });
+
+  it('answers a stream that fails first without its status and headers', async () => {
+    const app = new Application(new ExpressEngine(), {
+      log: testLogger(),
+    }).get('/', () =>
+      reply(202, createReadStream(`${import.meta.filename}.missing`), {
+        'cache-control': 'public, max-age=31536000',
+        'content-disposition': 'attachment',
+      }),
+    );
+    await using client = await testClient(app);
+    const { status, headers } = await client.get('/');
+    expect(status).toBe(500);
+    expect(headers.get('content-type')).toMatch(/problem\+json/);
+    expect(headers.has('cache-control')).toBe(false);
+    expect(headers.has('content-disposition')).toBe(false);
+  });
+
+  it("closes another library's stream for a HEAD request", async () => {
+    const source = createReadStream(import.meta.filename);
+    // What readable-stream's look like: not an instance of Node's Readable.
+    const foreign = {
+      pipe: () => undefined,
+      on: source.on.bind(source),
+      destroy: () => source.destroy(),
+      [Symbol.asyncIterator]: () => source[Symbol.asyncIterator](),
+    };
+    const closed = once(source, 'close');
+    const app = new Application(new ExpressEngine()).get('/', () => foreign);
+    await using client = await testClient(app);
+    await client.request('/', { method: 'HEAD' });
+    await closed;
+    expect(source.destroyed).toBe(true);
   });
 
   it('waits for a slow reader', async () => {

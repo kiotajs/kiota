@@ -176,7 +176,7 @@ export class Container extends BaseResolver {
 
   /**
    * Build the container at startup, before serving anything: make every
-   * singleton (waiting for async ones, together) and follow every alias, then throw one
+   * singleton (waiting for async ones) and follow every alias, then throw one
    * `ContainerBuildError` listing every failure, instead of failing one request
    * at a time. Scoped and transient services are not built, since that
    * would need a scope or make throwaway instances; resolve one yourself to

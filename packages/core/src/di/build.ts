@@ -12,16 +12,19 @@ import { Token, describeKey, type Key } from './token.js';
 import type { BuildOptions, BuildFailure } from './types.js';
 
 /**
- * Builds every singleton registered in the container and follows every
- * alias, collecting each failure instead of stopping at the first. Async
- * singletons are started in registration order and awaited together, so
- * startup takes as long as the slowest chain of them, and failures are
- * reported in registration order whichever fails first. A service that
- * several registrations need, and that fails, is reported once, under the
- * first of them. An alias may end at a key in `options.scopeValues`, which
- * scopes provide. With `options.scoped`, then builds every scoped service in
- * a throwaway scope (see `checkScoped`). Stops with `DisposedError` if the
- * container is disposed meanwhile.
+ * Builds every singleton registered in the container, waiting for async
+ * ones, and follows every alias, collecting each failure instead of
+ * stopping at the first. A service that several registrations need, and
+ * that fails, is reported once, under the first of them. An alias may end
+ * at a key in `options.scopeValues`, which scopes provide. With
+ * `options.scoped`, then builds every scoped service in a throwaway scope
+ * (see `checkScoped`). Stops with `DisposedError` if the container is
+ * disposed meanwhile.
+ *
+ * One at a time on purpose. Started together, async singletons that need
+ * each other wait on each other's pending promise forever, where the second
+ * build along one path finds the cycle; and an async one would count as
+ * created after the services that use it, so it would be disposed first.
  */
 export async function buildContainer(
   resolution: Resolution,
@@ -30,24 +33,19 @@ export async function buildContainer(
   const { registry, root } = resolution;
   root.assertOpen();
   const scopeValues = new Set<Key>(options.scopeValues);
-  const checks: { readonly key: Key; readonly done: Promise<unknown> }[] = [];
-  const check = (key: Key, run: () => unknown): void => {
-    // The executor runs now, and what it throws rejects.
-    const done = new Promise((resolve) => {
-      resolve(run());
-    });
-    checks.push({ key, done });
-  };
-  const fail = (key: Key, error: unknown): void => {
-    check(key, () => {
-      throw error;
-    });
+  const failures: BuildFailure[] = [];
+  const reported = new ReportedFailures(resolution);
+  const report = (key: Key, error: unknown): void => {
+    if (reported.isNew(error)) failures.push({ key, error });
   };
   for (const [key, registration] of registry.entries()) {
     if (registration.kind === 'alias') {
-      check(key, () => {
+      root.assertOpen();
+      try {
         registry.assertAliasResolves(key, scopeValues);
-      });
+      } catch (error) {
+        report(key, error);
+      }
       continue;
     }
     // Each provider on its own, so one broken plugin doesn't hide the next.
@@ -55,29 +53,26 @@ export async function buildContainer(
       registration.kind === 'multi' ? registration.providers : [registration];
     for (const provider of providers) {
       if (provider.kind !== 'factory') continue;
-      if (provider.lifetime === 'singleton') {
-        check(key, () => resolution.provide(provider, key, undefined, []));
-      } else if (provider.lifetime === 'transient' || options.scoped !== true) {
+      if (provider.lifetime !== 'singleton') {
         // Not built here (scoped ones only with `scoped`): check the keys a
         // `class(X, [deps])` registration names, without building.
-        checkDeps(resolution, provider, key, scopeValues, fail);
+        if (provider.lifetime === 'transient' || options.scoped !== true) {
+          checkDeps(resolution, provider, key, scopeValues, report);
+        }
+        continue;
+      }
+      // Disposed meanwhile (while an async singleton was awaited): stop,
+      // rather than report every remaining singleton as disposed.
+      root.assertOpen();
+      try {
+        const instance = resolution.provide(provider, key, undefined, []);
+        if (isPromiseLike(instance)) await instance;
+      } catch (error) {
+        root.assertOpen();
+        report(key, error);
       }
     }
   }
-  const results = await Promise.allSettled(checks.map(({ done }) => done));
-  // Disposed meanwhile: say so, rather than report what that broke.
-  root.assertOpen();
-  const failures: BuildFailure[] = [];
-  const reported = new ReportedFailures(resolution);
-  const report = (key: Key, error: unknown): void => {
-    if (reported.isNew(error)) failures.push({ key, error });
-  };
-  results.forEach((result, i) => {
-    const key = checks[i]?.key;
-    if (result.status === 'rejected' && key !== undefined) {
-      report(key, result.reason);
-    }
-  });
   if (options.scoped === true) {
     await checkScoped(resolution, scopeValues, report);
   }
