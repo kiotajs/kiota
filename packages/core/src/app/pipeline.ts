@@ -8,7 +8,11 @@ import type { ExceptionHandlers } from './exceptions.js';
 import { HttpError, Reply, isReply, responded } from './http.js';
 import { RequestLog, RequestLogger, levelEnabled, type Logger } from './log.js';
 import { readQuery } from './request.js';
-import { ResponseValidationError, type ResponseChecker } from './responses.js';
+import {
+  ResponseValidationError,
+  isStream,
+  type ResponseChecker,
+} from './responses.js';
 import { ServiceRef } from './service.js';
 import type {
   Call,
@@ -206,11 +210,13 @@ export class RequestPipeline<Req, Res> {
     let value: unknown;
     try {
       value = await target.chain(call, exchange);
+      assertSendable(value, exchange);
     } catch (error) {
       thrown.error = error;
       // Too late to answer: the engine cuts the response.
       if (exchange.headersSent()) throw error;
       value = await this.#recover(error, call, target, exchange, thrown, trace);
+      assertSendable(value, exchange);
     }
     // The handler responds itself, later.
     if (value === responded) return;
@@ -458,6 +464,22 @@ function asInterceptor<Req, Res>(
 function thrownIfError(value: unknown): unknown {
   if (value instanceof HttpError) throw value;
   return value;
+}
+
+/**
+ * Throw if `value`, about to be sent, is a stream or a `Blob`: an engine
+ * would send it as JSON, a `200` with its internal state. A handler that
+ * responded already may return anything, such as Express's `response`.
+ */
+function assertSendable<Req, Res>(
+  value: unknown,
+  exchange: EngineExchange<Req, Res>,
+): void {
+  if (!isStream(isReply(value) ? value.body : value)) return;
+  if (exchange.headersSent()) return;
+  throw new ApplicationError(
+    "A stream or a Blob can't be returned as a response. Send it through call.response and return `responded`, or return its bytes.",
+  );
 }
 
 /**

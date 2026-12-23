@@ -202,11 +202,13 @@ function unchecked(body: unknown): boolean {
   );
 }
 
-function isStream(body: unknown): boolean {
+/** Whether `body` is a Node.js stream, a web stream or a `Blob`: JSON can't hold one. */
+export function isStream(body: unknown): boolean {
   return (
     typeof body === 'object' &&
     body !== null &&
-    (typeof (body as { pipe?: unknown }).pipe === 'function' ||
+    (body instanceof Blob ||
+      typeof (body as { pipe?: unknown }).pipe === 'function' ||
       typeof (body as { getReader?: unknown }).getReader === 'function')
   );
 }

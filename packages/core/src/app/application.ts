@@ -1,3 +1,4 @@
+import { AsyncLocalStorage } from 'node:async_hooks';
 import { Container, type AbstractConstructor, type Key } from '../di/index.js';
 import { describeKey } from '../di/token.js';
 import {
@@ -105,6 +106,8 @@ export class Application<E extends HttpEngine = HttpEngine>
   /** Whether `stop` ran the stopping hooks, so a retried `stop` doesn't run them again. */
   #stoppingRan = false;
   #starting: Promise<unknown> | undefined;
+  /** The start or ready hook the current code runs in, to refuse a `stop` that would wait for itself. */
+  readonly #startHook = new AsyncLocalStorage<{ running: boolean }>();
   #stopping: Promise<void> | undefined;
 
   constructor(engine: E, options: ApplicationOptions = {}) {
@@ -353,8 +356,9 @@ export class Application<E extends HttpEngine = HttpEngine>
    * the scoped services too with `checks.scoped`), check that every handler
    * and interceptor key is registered, hand the routes to the engine, run
    * the start hooks, start listening, log the address and run the ready
-   * hooks. If any step fails, the app is stopped (its container disposed)
-   * and the error is rethrown. An app starts once.
+   * hooks. If any step fails, the app is stopped (its container disposed),
+   * waiting at most `stopTimeout` for requests in flight, and the error is
+   * rethrown; an error while stopping it is logged. An app starts once.
    */
   async start(options: ListenOptions = {}): Promise<EngineAddress> {
     this.#assertConfiguring('start');
@@ -364,8 +368,25 @@ export class Application<E extends HttpEngine = HttpEngine>
     try {
       return await starting;
     } catch (error) {
-      await this.#shutdown(false).catch(() => undefined);
+      await this.#shutdown(false, this.#stopTimeout).catch(
+        (failure: unknown) => {
+          this.log.error('Stopping after a failed start failed:', failure);
+        },
+      );
       throw error;
+    } finally {
+      // Tracking the context slows every promise on some Node.js versions.
+      this.#startHook.disable();
+    }
+  }
+
+  /** Run a start or ready hook, so that `stop` can tell it is called by one. */
+  async #runStartHook(hook: () => unknown): Promise<void> {
+    const state = { running: true };
+    try {
+      await this.#startHook.run(state, hook);
+    } finally {
+      state.running = false;
     }
   }
 
@@ -442,14 +463,16 @@ export class Application<E extends HttpEngine = HttpEngine>
     // refuses fails `start` before they have any effect; nothing listens yet.
     this.#hooksStarted = true;
     this.#traceHooks('start', this.#onStart);
-    for (const hook of this.#onStart) await hook();
+    for (const hook of this.#onStart) await this.#runStartHook(hook);
     const address = withUrl(
       await this.#engine.start({ ...options, log: this.log }),
     );
     this.#state = 'started';
     this.log.info(`Listening on ${address.url}`);
     this.#traceHooks('ready', this.#onReady);
-    for (const hook of this.#onReady) await hook(address);
+    for (const hook of this.#onReady) {
+      await this.#runStartHook(() => hook(address));
+    }
     return address;
   }
 
@@ -480,7 +503,8 @@ export class Application<E extends HttpEngine = HttpEngine>
    * to call more than once (the first call's options apply), and before
    * `start`, which then can't be called. If the engine fails to stop, the
    * container stays open (requests may still use it) and this rejects;
-   * call `stop` again to retry.
+   * call `stop` again to retry. A start or ready hook can't call it, since
+   * it waits for them: it rejects there. Throw from the hook to stop the app.
    *
    * `options.timeout` (or the app's `stopTimeout`) bounds the wait for
    * requests in flight: after that many milliseconds the engine closes
@@ -489,6 +513,13 @@ export class Application<E extends HttpEngine = HttpEngine>
    * `DisposedError`; the client has lost the response either way.
    */
   stop(options: StopOptions = {}): Promise<void> {
+    if (this.#startHook.getStore()?.running === true) {
+      return Promise.reject(
+        new ApplicationError(
+          'A start or ready hook cannot stop the application: stop waits for the hook to finish. Throw from the hook to stop it.',
+        ),
+      );
+    }
     return this.#shutdown(true, options.timeout ?? this.#stopTimeout);
   }
 

@@ -437,3 +437,41 @@ describe('Group prefixes in route helpers', () => {
     });
   });
 });
+
+describe('Unknown options', () => {
+  const app = (): Application<FakeEngine> => new Application(new FakeEngine());
+
+  it('refuses a misspelled route option next to a valid one, which TypeScript misses', () => {
+    let guarded = 0;
+    const guard = (): string => {
+      guarded += 1;
+      return 'stopped';
+    };
+    expect(() =>
+      app().get('/', () => 'secret', { summary: 's', intercepts: [guard] }),
+    ).toThrow('A route has no option "intercepts". Did you mean intercept?');
+    expect(() =>
+      app().get('/', () => 'x', { summary: 's', Boddy: Item }),
+    ).toThrow('Did you mean body?');
+    expect(guarded).toBe(0);
+  });
+
+  it('lists the options when none is close', () => {
+    expect(() =>
+      app().get('/', () => 'x', { summary: 's', middleware: [] }),
+    ).toThrow(
+      'A route has no option "middleware". The options are intercept, body, query, params,',
+    );
+  });
+
+  it('refuses an unknown group option', () => {
+    const options = { tag: ['a'] };
+    expect(() => app().group('/a', options as object, () => undefined)).toThrow(
+      'A group has no option "tag". Did you mean tags?',
+    );
+    const intercept = { intercept: [] };
+    expect(() =>
+      app().group('/a', intercept as object, () => undefined),
+    ).toThrow(ApplicationError);
+  });
+});

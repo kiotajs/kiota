@@ -1,3 +1,4 @@
+import { Readable } from 'node:stream';
 import { describe, expect, it } from 'vitest';
 import {
   Application,
@@ -248,6 +249,56 @@ describe('Replies and HTTP errors', () => {
     });
   });
 
+  it("sends an HttpError's type, which extensions can't replace", () => {
+    const type = 'https://example.com/problems/out-of-stock';
+    const error = new HttpError(409, 'Sold out', {
+      type,
+      extensions: { type: 'other', sku: 'tea' },
+    });
+    expect(error.type).toBe(type);
+    expect(error.toReply().body).toEqual({
+      type,
+      title: 'Conflict',
+      status: 409,
+      detail: 'Sold out',
+      sku: 'tea',
+    });
+  });
+
+  it.each<[string, () => unknown]>([
+    ['a Node.js stream', () => Readable.from(['a'])],
+    ['a web stream', () => new Blob(['a']).stream()],
+    ['a Blob', () => new Blob(['a'])],
+    ['a reply holding one', () => reply(200, new Blob(['a']))],
+  ])('refuses %s as a response', async (_name, make) => {
+    const engine = new FakeEngine();
+    const errors: unknown[] = [];
+    await using app = new Application(engine)
+      .get('/left', make)
+      .group('/caught', (group) =>
+        group
+          .exception(ApplicationError, (error) => {
+            errors.push(error);
+            return reply(500, 'refused');
+          })
+          .get('/', make),
+      )
+      .get('/fallback', () => {
+        throw new RangeError('no');
+      })
+      .exception(RangeError, make);
+    await app.start();
+
+    await expect(engine.send('GET', '/left')).rejects.toThrow(
+      "A stream or a Blob can't be returned",
+    );
+    expect((await engine.send('GET', '/caught')).body).toBe('refused');
+    expect(errors).toHaveLength(1);
+    await expect(engine.send('GET', '/fallback')).rejects.toThrow(
+      ApplicationError,
+    );
+  });
+
   it('lets interceptors see and replace an HttpError', async () => {
     const engine = new FakeEngine();
     await using app = new Application(engine)
@@ -483,6 +534,17 @@ describe('Duplicate routes', () => {
       ApplicationError,
     );
     expect(() => app.get('/users/:id/posts', () => 'posts')).not.toThrow();
+  });
+
+  it('tells apart segments that are more than one parameter', () => {
+    const app = new Application(new FakeEngine())
+      .get('/files/:name.json', () => 'json')
+      .get('/spans/:from-:to', () => 'span');
+    expect(() => app.get('/files/:name.xml', () => 'xml')).not.toThrow();
+    expect(() => app.get('/spans/:id', () => 'one')).not.toThrow();
+    expect(() => app.get('/files/:name.json/', () => 'again')).toThrow(
+      ApplicationError,
+    );
   });
 
   it('accepts the same path for another method', async () => {

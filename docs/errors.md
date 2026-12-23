@@ -57,8 +57,9 @@ await app.stop();
 ```
 
 `new HttpError(status, detail?, options?)` takes a `detail` for the client, so leave it out when there is nothing to
-tell. `options.title` replaces the status text, `options.extensions` adds members, `options.cause` keeps the cause, and
-`options.headers` adds response headers, such as `WWW-Authenticate` on a `401` or `Retry-After` on a `429` or `503`
+tell. `options.type` is a URI that names the kind of problem (`about:blank` by default), so clients can tell apart two
+problems with the same status. `options.title` replaces the status text, `options.extensions` adds members (never
+replacing the standard ones), `options.cause` keeps the cause, and `options.headers` adds response headers, such as `WWW-Authenticate` on a `401` or `Retry-After` on a `429` or `503`
 (`content-type` stays `application/problem+json`).
 The conversion happens outside every interceptor, so an interceptor can catch an `HttpError` from `next.handle(call)`
 and return something else, such as a custom 404 page. Any other error goes to the engine, which reports it its own way

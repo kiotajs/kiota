@@ -73,16 +73,16 @@ describe('Registration sites in errors', () => {
     );
   });
 
-  it('names a scope value, a multi list and an alias where they were registered', () => {
+  it('names a multi list and an alias where they were registered, but not a scope value', () => {
     const container = new Container();
     const list = nextLine();
     container.value('list', 1, { multi: true });
     const alias = nextLine();
     container.alias('a', 'list');
     const scope = container.createScope();
-    const value = nextLine();
+    // A scope value is set on every request: capturing a stack each time is too slow.
     scope.value('v', 1);
-    expect(caught(() => scope.value('v', 2)).sites.get('v')).toMatch(value);
+    expect(caught(() => scope.value('v', 2)).sites.size).toBe(0);
     expect(caught(() => scope.value('list', 2)).sites.get('list')).toMatch(
       list,
     );

@@ -54,10 +54,13 @@ with `await using`.
     - `routing.ts`: routes, groups, and the check that service handlers are registered; `service.ts`: `service()`
     - `pipeline.ts`: running one request (scope, interceptor chain, error recovery)
     - `exceptions.ts`: `exception()` handlers; `errors.ts`: `ApplicationError`
-    - `paths.ts`: route paths as Express matches them, for the duplicate and hidden-route checks and `TestEngine`
+    - `call.ts`: building the `Call` for one request; `inject.ts`: `inject()`
+    - `path-syntax.ts`: the path syntax the core understands and `matchPath`; `paths.ts`: the duplicate and
+      hidden-route checks; `params.ts`: path parameter types
+    - `responses.ts`: checking what is sent against `responses`, with `project.ts` trimming it for `'strip'`;
+      `returns.ts`: the same check at compile time (`CheckReturn`, `JsonOf`); `json-schema.ts`: schemas as JSON Schema
     - `http.ts` (`Reply`, `HttpError`), `schema.ts` (`Schema` and the checks for bodies, params and config),
-      `request.ts` (`RequestView`, `call.param`, `call.parseQuery`), `returns.ts` (`CheckReturn`, `JsonOf`: handler returns checked against `responses` at compile time), `params.ts` (path parameter types), `config.ts`
-      (`app.config`, `readConfig`), `log.ts` (`Logger`, `Log`), `engine.ts` (the `HttpEngine` interface)
+      `request.ts` (`RequestView`, reading the query), `config.ts` (`app.config`, `readConfig`), `log.ts` (`Logger`, `Log`), `engine.ts` (the `HttpEngine` interface)
   - `test/di/` has one file per container feature, with shared fixtures; `test/app/` has one file per `Application`
     feature, run on `TestEngine` (`fake-engine.ts` records what the app does with it); `declarations.test.ts` keeps
     internal modules out of the published types and `entry-points.test.ts` keeps the core free of dependencies

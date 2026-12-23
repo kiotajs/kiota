@@ -29,7 +29,7 @@ stream, a long poll) can hold shutdown forever. Give it a limit with `stop({ tim
 option, in milliseconds: when it runs out, the engine closes the connections still open, and `stop` goes on. Handlers of
 those requests may still be running when the container is disposed, so their services can fail with `DisposedError`;
 their clients have lost the response either way. A process manager usually kills the process some seconds after
-`SIGTERM`, so pick a timeout below that.
+`SIGTERM`, so pick a timeout below that. `stopTimeout` also limits the cleanup after a failed `start`.
 
 ```ts no-run
 import { Application } from '@kiotajs/core';
@@ -111,7 +111,8 @@ A module can run code as the app starts and stops:
   started stops first. One that throws doesn't stop the others or the disposal; `stop` rethrows its error.
 - `app.onReady(hook)` runs once the engine listens, with its address (`{ host, port, url }`): register with service
   discovery, mark the app ready. Requests may already be arriving. Hooks run in the order they were added; if one
-  throws, the app stops and `start` rejects.
+  throws, the app stops and `start` rejects. To stop the app from a start or ready hook, throw: `stop` rejects there,
+  since it would wait for the hook that called it.
 - `app.onStopping(hook)` runs first thing when a listening app stops, before the engine stops, so requests are still
   served: mark the app not ready and give load balancers time to notice before the engine stops taking connections.
   Hooks run in reverse order; one that throws doesn't stop the shutdown, and `stop` rethrows its error. A retried

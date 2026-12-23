@@ -73,6 +73,80 @@ function assertTarget(value: unknown, method: 'handle' | 'intercept'): void {
 
 const INPUTS = ['body', 'query', 'params'] as const;
 
+/** Every group option. The type makes a missing or extra name an error. */
+const GROUP_OPTIONS = Object.keys({
+  tags: true,
+  deprecated: true,
+  hidden: true,
+  security: true,
+  responses: true,
+  extensions: true,
+} satisfies Record<keyof GroupOptions, true>);
+
+/** Every route option, as `GROUP_OPTIONS`. */
+const ROUTE_OPTIONS = Object.keys({
+  intercept: true,
+  body: true,
+  query: true,
+  params: true,
+  summary: true,
+  description: true,
+  tags: true,
+  operationId: true,
+  deprecated: true,
+  hidden: true,
+  responses: true,
+  security: true,
+  extensions: true,
+} satisfies Record<keyof RouteOptions, true>);
+
+/**
+ * Throw if `options` has a key that isn't `known`. TypeScript misses a
+ * misspelled one next to a valid one, and ignoring `intercepts` would serve
+ * the route without its authentication.
+ */
+function assertKnown(
+  options: object,
+  known: readonly string[],
+  of: string,
+): void {
+  for (const name of Object.keys(options)) {
+    if (known.includes(name)) continue;
+    const close = known.find((other) => isClose(name, other));
+    throw new ApplicationError(
+      `${of} has no option ${JSON.stringify(name)}. ${
+        close === undefined
+          ? `The options are ${known.join(', ')}.`
+          : `Did you mean ${close}?`
+      }`,
+    );
+  }
+}
+
+/**
+ * Whether `a` looks like a misspelling of `b`: at most two letters added,
+ * dropped or changed (Levenshtein distance), whatever their case.
+ */
+function isClose(a: string, b: string): boolean {
+  const from = a.toLowerCase();
+  const to = b.toLowerCase();
+  let row = Array.from({ length: to.length + 1 }, (_, i) => i);
+  for (let i = 0; i < from.length; i += 1) {
+    const next = [i + 1];
+    for (let j = 0; j < to.length; j += 1) {
+      next.push(
+        Math.min(
+          (next[j] ?? 0) + 1,
+          (row[j + 1] ?? 0) + 1,
+          (row[j] ?? 0) + (from[i] === to[j] ? 0 : 1),
+        ),
+      );
+    }
+    row = next;
+  }
+  return (row[to.length] ?? Infinity) <= 2;
+}
+
 /** Throw unless each input schema in `options` is a Standard Schema or a function. */
 function assertInput(options: RouteInput): void {
   for (const name of INPUTS) {
@@ -302,6 +376,7 @@ export class RouteGroup<Req, Res> implements Routes<string, Engine<Req, Res>> {
     const options: RouteOptions<Engine<Req, Res>> = given ?? {};
     this.#assertConfiguring('add a route');
     assertTarget(handler, 'handle');
+    assertKnown(options, ROUTE_OPTIONS, 'A route');
     const own = [...(options.intercept ?? [])];
     for (const interceptor of own) assertTarget(interceptor, 'intercept');
     assertInput(options);
@@ -410,6 +485,7 @@ export class RouteGroup<Req, Res> implements Routes<string, Engine<Req, Res>> {
         'A group needs a function to define its routes.',
       );
     }
+    assertKnown(options, GROUP_OPTIONS, 'A group');
     assertDoc(options, "A group's");
     const group = new RouteGroup(
       joinPath(this.prefix, prefix),

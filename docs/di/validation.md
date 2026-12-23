@@ -207,7 +207,7 @@ Notes:
 
 Every error the container throws extends `ContainerError`, so one `instanceof` check tells container problems apart
 from your own. Each subclass carries the details as properties as well as in the message, and every one has `sites`:
-where each key it names was registered (see [below](#messages-say-where-each-service-was-registered)).
+where each key it names was registered with the container (see [below](#messages-say-where-each-service-was-registered)).
 
 | Error                      | Thrown when                                                              | Properties     |
 | -------------------------- | ------------------------------------------------------------------------ | -------------- |
@@ -290,8 +290,8 @@ Database as scoped.` A value an interceptor puts in the request's scope, such as
 
 ### Messages say where each service was registered
 
-The container remembers the file, line and column of every `value`, `factory`, `class` and `alias` call, and of every
-`scope.value`. An error that names keys ends with one line per key it knows the registration of, so you can jump
+The container remembers the file, line and column of every `value`, `factory`, `class` and `alias` call (not of
+`scope.value`, which runs on every request). An error that names keys ends with one line per key it knows the registration of, so you can jump
 straight to the code to fix. The same sites are on the error's `sites` property, a `Map` from key to `file:line:column`,
 in the order the keys are named. Paths are relative to the working directory.
 

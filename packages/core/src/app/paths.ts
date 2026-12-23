@@ -10,16 +10,18 @@ interface RoutePath {
   readonly path: string;
 }
 
-/** What makes two routes the same: `GET /users/:` for `GET /Users/:id/`. */
+/**
+ * What makes two routes the same: `GET /users/:` for `GET /Users/:id/`. A
+ * segment that is more than one parameter, such as `:name.json` or
+ * `:from-:to`, is compared as it is written.
+ */
 export function routeKey(route: RoutePath): string {
   const segments = trimSlash(route.path)
     .split('/')
     .map((segment) =>
-      segment.startsWith(':')
-        ? ':'
-        : segment.startsWith('*')
-          ? '*'
-          : segment.toLowerCase(),
+      /^[:*]/.test(segment) && NAME.test(segment.slice(1))
+        ? segment.charAt(0)
+        : segment.toLowerCase(),
     );
   return `${route.method} ${segments.join('/')}`;
 }

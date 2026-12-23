@@ -7,7 +7,6 @@ import {
 import type { InstanceStore } from './instance-store.js';
 import { checkKey } from './options.js';
 import type { Registration, SingleRegistration } from './registration.js';
-import { Site } from './site.js';
 import { describeKey, type Key } from './token.js';
 
 /**
@@ -102,11 +101,7 @@ export class Registry {
     }
     if (scope.registrations.has(key)) throw this.#conflict(key, scope);
     this.ownership.reserve(value);
-    scope.registrations.set(key, {
-      kind: 'value',
-      value,
-      site: new Site(),
-    });
+    scope.registrations.set(key, { kind: 'value', value });
   }
 
   /** The error for a second registration of `key`. */

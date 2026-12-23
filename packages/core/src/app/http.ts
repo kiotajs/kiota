@@ -58,9 +58,18 @@ export const responded: unique symbol = Symbol('kiota.responded');
 
 /** Options for `HttpError`. */
 export interface HttpErrorOptions {
+  /**
+   * A URI that names the kind of problem, for clients to tell problems with
+   * the same status apart, such as `https://example.com/problems/out-of-stock`.
+   * Defaults to `about:blank`: nothing beyond what the status says.
+   */
+  readonly type?: string;
   /** A short summary for the problem's `title`. Defaults to the status text, such as `Not Found`. */
   readonly title?: string;
-  /** More members for the problem details body, such as `{ errors: [...] }`. */
+  /**
+   * More members for the problem details body, such as `{ errors: [...] }`.
+   * They never replace the standard `type`, `title`, `status` and `detail`.
+   */
   readonly extensions?: Readonly<Record<string, unknown>>;
   /** The error that led to this one, kept as `cause`; never sent to the client. */
   readonly cause?: unknown;
@@ -83,6 +92,8 @@ export interface HttpErrorOptions {
  */
 export class HttpError extends Error {
   override readonly name = 'HttpError';
+  /** The problem's `type`, from `options.type`. */
+  readonly type: string;
   readonly title: string;
   readonly extensions: Readonly<Record<string, unknown>>;
   /** Headers sent with the response, from `options.headers`. */
@@ -100,6 +111,7 @@ export class HttpError extends Error {
       message ?? options.title ?? STATUS_CODES[status] ?? String(status),
       options.cause === undefined ? undefined : { cause: options.cause },
     );
+    this.type = options.type ?? 'about:blank';
     this.title = options.title ?? STATUS_CODES[status] ?? 'Error';
     this.extensions = options.extensions ?? {};
     this.headers = options.headers ?? {};
@@ -112,7 +124,7 @@ export class HttpError extends Error {
       this.status,
       {
         ...this.extensions,
-        type: 'about:blank',
+        type: this.type,
         title: this.title,
         status: this.status,
         ...(this.#hasDetail ? { detail: this.message } : {}),

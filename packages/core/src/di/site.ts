@@ -2,8 +2,8 @@
  * Where a registration was made: the first stack frame outside the
  * container's own modules, as `file:line:column`, relative to the working
  * directory when it is under it. The stack is captured when registering but
- * only formatted when an error asks for `location`, which keeps
- * registration, and `scope.value` on every request, cheap.
+ * only formatted when an error asks for `location`. Capturing it still takes
+ * microseconds, so nothing that runs on every request makes a `Site`.
  */
 export class Site {
   readonly #error: Error;

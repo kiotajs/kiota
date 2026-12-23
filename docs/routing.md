@@ -180,7 +180,8 @@ try {
 Route options can also carry documentation, which kiota keeps and changes nothing with: `summary`, `description`,
 `tags`, `operationId`, `deprecated`, `hidden` (leave it out of generated documents), `security` (OpenAPI security
 requirements, such as `[{ bearerAuth: [] }]`, or `[]` for a public route), `responses` by status (a schema, or
-`{ description, schema?, contentType?, headers? }`) and `extensions`, free-form entries for other tools.
+`{ description, schema?, contentType?, headers? }`) and `extensions`, free-form entries for other tools. An option
+kiota doesn't know, such as a misspelled `intercept`, is refused when the route or group is added.
 
 `app.group(prefix, options, define)` passes `tags`, `deprecated`, `hidden`, `security`, `responses` and `extensions` on
 to every route in the group: tags are added before the route's own, and the route's own values win (a route's
