@@ -1,6 +1,6 @@
 {
   "name": "@kiotajs/express",
-  "version": "0.11.0",
+  "version": "0.12.0",
   "description": "Serve a kiota application with Express 5",
   "license": "MIT",
   "keywords": [

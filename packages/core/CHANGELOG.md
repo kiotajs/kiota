@@ -1,5 +1,11 @@
 # @kiotajs/core
 
+## 0.12.0
+
+### Minor Changes
+
+- [#60](https://github.com/kiotajs/kiota/pull/60) [`9bedb75`](https://github.com/kiotajs/kiota/commit/9bedb7547a7ca83ed5344415c4e21a21c88b67b6) Thanks [@augusito](https://github.com/augusito)! - `exception(type, status)` takes the problem's `type` and `title` as options, so clients can tell apart errors with the same status: `app.exception(PricesChangedError, 422, { type: 'https://example.com/problems/prices-changed' })`.
+
 ## 0.11.0
 
 ### Minor Changes
