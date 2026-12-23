@@ -20,9 +20,9 @@ export type ResponseMismatch = 'throw' | 'warn';
 
 /**
  * A response didn't match the schema its route gives for its status, and
- * the app's `responses` isn't `'warn'`. It fails the request like any error the handler
- * throws: a `500` that is logged and tells the client nothing about the
- * schema, unless an exception handler answers it.
+ * the app's `onResponseMismatch` isn't `'warn'`. It fails the request like
+ * any error the handler throws: a `500` that is logged and tells the client
+ * nothing about the schema, unless an exception handler answers it.
  */
 export class ResponseValidationError extends Error {
   override readonly name = 'ResponseValidationError';
