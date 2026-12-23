@@ -32,7 +32,7 @@ import {
   mergeDocs,
   mergeResponses,
   pick,
-} from './options.js';
+} from './check-options.js';
 import type { GroupOptions, RouteInfo, RouteOptions } from './route.js';
 import type {
   ApplicationSetup,
@@ -41,14 +41,14 @@ import type {
   ReadyHook,
   RouteHandler,
   Routes,
-} from './setup.js';
-import { newLevel, type Host, type Level } from './table.js';
+} from './module.js';
+import { newRouteScope, type Host, type RouteScope } from './table.js';
 
 /** `E` as routes are kept: by its request and response objects. */
 type Engine<E> = HttpEngine<RequestOf<E>, ResponseOf<E>>;
 
 /**
- * Adds routes, interceptors and exception handlers to one level: a group,
+ * Adds routes, interceptors and exception handlers to one `RouteScope`: a group,
  * or the app, which extends it. Its members are documented on `Routes`,
  * which editors show for them too.
  */
@@ -57,13 +57,16 @@ export class RouteBuilder<
   E extends HttpEngine,
 > implements Routes<Prefix, E> {
   readonly prefix: Routes<Prefix, E>['prefix'];
-  readonly #level: Level<RequestOf<E>, ResponseOf<E>>;
+  readonly #routeScope: RouteScope<RequestOf<E>, ResponseOf<E>>;
   readonly #host: Host<E>;
 
   /** @internal */
-  constructor(level: Level<RequestOf<E>, ResponseOf<E>>, host: Host<E>) {
-    this.prefix = level.prefix as Routes<Prefix, E>['prefix'];
-    this.#level = level;
+  constructor(
+    routeScope: RouteScope<RequestOf<E>, ResponseOf<E>>,
+    host: Host<E>,
+  ) {
+    this.prefix = routeScope.prefix as Routes<Prefix, E>['prefix'];
+    this.#routeScope = routeScope;
     this.#host = host;
   }
 
@@ -73,8 +76,10 @@ export class RouteBuilder<
       throw new ApplicationError('install needs a module: a function.');
     }
     const app = this.#host.app();
-    const inApp = this.#level.interceptors.length === 1;
-    const setup = inApp ? app : new GroupSetup(this.#level, this.#host, app);
+    const inApp = this.#routeScope.interceptors.length === 1;
+    const setup = inApp
+      ? app
+      : new GroupSetup(this.#routeScope, this.#host, app);
     refuseAsync(
       (module as (app: ApplicationSetup<E>) => unknown)(setup),
       'A module',
@@ -85,7 +90,7 @@ export class RouteBuilder<
   intercept(interceptor: InterceptorLike<E>): this {
     this.#host.assertConfiguring('add an interceptor');
     assertTarget(interceptor, 'intercept');
-    this.#level.interceptors
+    this.#routeScope.interceptors
       .at(-1)
       ?.push(interceptor as InterceptorLike<Engine<E>>);
     return this;
@@ -101,7 +106,7 @@ export class RouteBuilder<
     handler: ExceptionHandler<Err, E> | number,
   ): this {
     this.#host.assertConfiguring('add an exception handler');
-    this.#level.exceptions[0]?.add(
+    this.#routeScope.exceptions[0]?.add(
       type,
       typeof handler === 'number'
         ? answerWith(handler)
@@ -129,22 +134,22 @@ export class RouteBuilder<
     assertInput(options);
     assertResponses(options.responses, "A route's");
     assertDocs(options.docs, DOC_OPTIONS, "A route's");
-    const level = this.#level;
-    const full = parsePath(joinPath(level.prefix, path));
+    const routeScope = this.#routeScope;
+    const full = parsePath(joinPath(routeScope.prefix, path));
     const info: RouteInfo = Object.freeze({
       method,
       path: full.text,
       ...pick(options, INPUTS),
-      ...mergeResponses(level.options, options),
-      docs: mergeDocs(level.options.docs, options.docs),
+      ...mergeResponses(routeScope.options, options),
+      docs: mergeDocs(routeScope.options.docs, options.docs),
     });
     this.#host.add({
       method,
       path: full,
       handler: handler as HandlerLike<Engine<E>>,
       info,
-      interceptors: [...level.interceptors, own],
-      exceptions: level.exceptions,
+      interceptors: [...routeScope.interceptors, own],
+      exceptions: routeScope.exceptions,
     });
     return this;
   }
@@ -237,8 +242,8 @@ export class RouteBuilder<
     assertKnown(options, GROUP_OPTIONS, 'A group');
     assertResponses(options.responses, "A group's");
     assertDocs(options.docs, GROUP_DOC_OPTIONS, "A group's");
-    const outer = this.#level;
-    const level = newLevel(
+    const outer = this.#routeScope;
+    const routeScope = newRouteScope(
       joinPath(outer.prefix, prefix),
       {
         ...mergeResponses(outer.options, options),
@@ -246,7 +251,7 @@ export class RouteBuilder<
       },
       outer,
     );
-    const group = new RouteBuilder<string, E>(level, this.#host);
+    const group = new RouteBuilder<string, E>(routeScope, this.#host);
     refuseAsync(
       (define as (group: Routes<string, E>) => unknown)(group),
       "A group's function",
@@ -285,11 +290,11 @@ class GroupSetup<E extends HttpEngine>
   readonly #app: ApplicationSetup<E>;
 
   constructor(
-    level: Level<RequestOf<E>, ResponseOf<E>>,
+    routeScope: RouteScope<RequestOf<E>, ResponseOf<E>>,
     host: Host<E>,
     app: ApplicationSetup<E>,
   ) {
-    super(level, host);
+    super(routeScope, host);
     this.container = app.container;
     this.engine = app.engine;
     this.log = app.log;

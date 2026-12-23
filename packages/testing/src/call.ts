@@ -13,7 +13,7 @@ import {
   type RequestOf,
   type ResponseOf,
 } from '@kiotajs/core/engine';
-import { parsedBody, rawBytes } from './bytes.js';
+import { parsedBody, rawBytes } from './body.js';
 
 export interface TestCallOptions<
   E extends HttpEngine = HttpEngine,

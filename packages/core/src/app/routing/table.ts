@@ -13,7 +13,7 @@ import type { HandlerLike, InterceptorLike } from '../request/handlers.js';
 import { injectedKeys } from '../request/inject.js';
 import { ServiceRef } from '../request/service.js';
 import type { GroupOptions, RouteInfo } from './route.js';
-import type { ApplicationSetup } from './setup.js';
+import type { ApplicationSetup } from './module.js';
 
 type Engine<Req, Res> = HttpEngine<Req, Res>;
 
@@ -38,7 +38,7 @@ export interface Route<Req, Res> {
  * interceptor and exception handler lists are shared, not copied, so what
  * is added to a group later still applies to its earlier routes.
  */
-export interface Level<Req, Res> {
+export interface RouteScope<Req, Res> {
   /** The path prefix, the enclosing groups' included. */
   readonly prefix: string;
   /** The interceptor lists that apply, outermost first; its own is last. */
@@ -49,12 +49,12 @@ export interface Level<Req, Res> {
   readonly options: GroupOptions;
 }
 
-/** A level inside `outer`, or the app's own, which has none. */
-export function newLevel<Req, Res>(
+/** A scope inside `outer`, or the app's own, which has none. */
+export function newRouteScope<Req, Res>(
   prefix: string,
   options: GroupOptions,
-  outer?: Level<Req, Res>,
-): Level<Req, Res> {
+  outer?: RouteScope<Req, Res>,
+): RouteScope<Req, Res> {
   return {
     prefix,
     interceptors: [...(outer?.interceptors ?? []), []],

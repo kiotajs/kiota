@@ -27,7 +27,7 @@ import {
   type Logger,
 } from './log.js';
 import { HttpError } from './http/reply.js';
-import type { ApplicationOptions } from './options.js';
+import type { ApplicationOptions } from './application-options.js';
 import type { Call } from './request/call.js';
 import type { ResponseHook } from './request/handlers.js';
 import { RequestPipeline } from './request/pipeline.js';
@@ -39,12 +39,12 @@ import type {
   ApplicationSetup,
   LifecycleHook,
   ReadyHook,
-} from './routing/setup.js';
+} from './routing/module.js';
 import {
   RouteTable,
   assertKeysRegistered,
-  newLevel,
-  type Level,
+  newRouteScope,
+  type RouteScope,
 } from './routing/table.js';
 
 /** `E` as the application uses it: typed by its request and response objects. */
@@ -79,7 +79,7 @@ export class Application<E extends HttpEngine = HttpEngine>
   /** `engine`, typed by its request and response objects. */
   readonly #engine: Engine<E>;
   readonly log: Logger;
-  readonly #level: Level<RequestOf<E>, ResponseOf<E>>;
+  readonly #routeScope: RouteScope<RequestOf<E>, ResponseOf<E>>;
   readonly #table = new RouteTable<RequestOf<E>, ResponseOf<E>>();
   readonly #onStart: LifecycleHook[] = [];
   readonly #onStopped: LifecycleHook[] = [];
@@ -107,8 +107,8 @@ export class Application<E extends HttpEngine = HttpEngine>
   #stopping: Promise<void> | undefined;
 
   constructor(engine: E, options: ApplicationOptions = {}) {
-    const level = newLevel<RequestOf<E>, ResponseOf<E>>('', {});
-    super(level, {
+    const routeScope = newRouteScope<RequestOf<E>, ResponseOf<E>>('', {});
+    super(routeScope, {
       app: () => this,
       add: (route) => {
         this.#table.add(route);
@@ -117,7 +117,7 @@ export class Application<E extends HttpEngine = HttpEngine>
         this.#assertConfiguring(action);
       },
     });
-    this.#level = level;
+    this.#routeScope = routeScope;
     this.engine = engine;
     // What `RequestOf` and `ResponseOf` read off any engine.
     this.#engine = engine as HttpEngine as Engine<E>;
@@ -259,7 +259,7 @@ export class Application<E extends HttpEngine = HttpEngine>
         ? 'Built the container, scoped services included'
         : 'Built the container',
     );
-    const appInterceptors = this.#level.interceptors.flat();
+    const appInterceptors = this.#routeScope.interceptors.flat();
     assertKeysRegistered(
       this.#table.routes,
       appInterceptors,
@@ -280,7 +280,7 @@ export class Application<E extends HttpEngine = HttpEngine>
         const count = interceptors.length;
         return `Route ${route.method} ${route.path.text}${count === 0 ? '' : `, with ${String(count)} interceptor${count === 1 ? '' : 's'}`}`;
       });
-      const target = pipeline.target({
+      const prepared = pipeline.prepare({
         handler: route.handler,
         interceptors,
         input: route.info,
@@ -289,18 +289,18 @@ export class Application<E extends HttpEngine = HttpEngine>
       this.#engine.route({
         method: route.method,
         path: route.path,
-        handle: (exchange) => pipeline.handle(target, exchange),
+        handle: (exchange) => pipeline.handle(prepared, exchange),
       });
     }
     // Unmatched requests go through the app's own interceptors and
     // exception handlers to a 404, or a 405 where another method has a route; so do those the engine refused, to the
     // engine's error.
     const unmatched = (handler: (call: Call) => never) =>
-      pipeline.target({
+      pipeline.prepare({
         handler,
         interceptors: appInterceptors,
         input: {},
-        exceptions: this.#level.exceptions,
+        exceptions: this.#routeScope.exceptions,
       });
     const missing = unmatched(({ method, path }) => {
       throw notFound(method, this.#table.methodsFor(path));

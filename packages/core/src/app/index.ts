@@ -29,14 +29,14 @@ export type { HttpErrorOptions, ResponseHeaders } from './http/reply.js';
 export { toList } from './http/request.js';
 export type { RequestView } from './http/request.js';
 export type { Params, PathParams } from './http/params.js';
-export type { ApplicationOptions } from './options.js';
+export type { ApplicationOptions } from './application-options.js';
 export type {
   ApplicationSetup,
   LifecycleHook,
   ReadyHook,
   Module,
   Routes,
-} from './routing/setup.js';
+} from './routing/module.js';
 export type { Call, CallInput } from './request/call.js';
 export type {
   ExceptionHandler,

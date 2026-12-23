@@ -333,7 +333,7 @@ class OperationBuilder {
         ...(acceptsNothing(route.body) ? {} : { required: true }),
         content: {
           [JSON_TYPE]: {
-            schema: this.#registry.toJson(
+            schema: this.#registry.toJsonSchema(
               route.body,
               'input',
               `${this.#where} body`,
@@ -369,7 +369,7 @@ class OperationBuilder {
     const { params } = this.#route;
     if (params === undefined) return {};
     const object = this.#registry.objectOf(
-      this.#registry.toJson(params, 'input', `${this.#where} params`),
+      this.#registry.toJsonSchema(params, 'input', `${this.#where} params`),
     );
     if (object !== undefined) {
       return object.properties as Record<string, JsonSchema>;
@@ -380,7 +380,7 @@ class OperationBuilder {
 
   /** One query parameter for each property of the `query` schema. */
   #queryParams(query: Schema<unknown>): unknown[] {
-    const schema = this.#registry.toJson(
+    const schema = this.#registry.toJsonSchema(
       query,
       'input',
       `${this.#where} query`,
@@ -447,7 +447,11 @@ class OperationBuilder {
         'The response.',
     };
     if (options.schema !== undefined) {
-      const schema = this.#registry.toJson(options.schema, 'output', where);
+      const schema = this.#registry.toJsonSchema(
+        options.schema,
+        'output',
+        where,
+      );
       // As the core sends it: a string as text, unless the route says a type.
       const type =
         schema.type === 'string' ? 'text/plain' : error ? PROBLEM : JSON_TYPE;
@@ -470,7 +474,7 @@ class OperationBuilder {
             schema:
               header.schema === undefined
                 ? { type: 'string' }
-                : this.#registry.toJson(
+                : this.#registry.toJsonSchema(
                     header.schema,
                     'output',
                     `${where} header ${name}`,

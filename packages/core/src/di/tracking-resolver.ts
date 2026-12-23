@@ -1,6 +1,6 @@
 import type { Resolution } from './resolution.js';
 import type { InstanceStore } from './instance-store.js';
-import type { Path } from './dependency-path.js';
+import type { DependencyPath } from './dependency-path.js';
 import type { Key } from './token.js';
 import type { Resolver } from './types.js';
 
@@ -11,15 +11,15 @@ import type { Resolver } from './types.js';
  * returns (or its promise settles); lookups it defers start afresh. A
  * container or scope resolves through one with an empty path.
  */
-export class PathResolver implements Resolver {
+export class TrackingResolver implements Resolver {
   readonly #resolution: Resolution;
   readonly #scope: InstanceStore | undefined;
-  #path: Path;
+  #path: DependencyPath;
 
   constructor(
     resolution: Resolution,
     scope: InstanceStore | undefined,
-    path: Path,
+    path: DependencyPath,
   ) {
     this.#resolution = resolution;
     this.#scope = scope;

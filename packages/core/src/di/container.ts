@@ -1,7 +1,7 @@
 import { BaseResolver } from './base-resolver.js';
 import { RegistrationError, ContainerBuildError } from './errors.js';
-import { PathResolver } from './path-resolver.js';
-import { checkFactoryOptions } from './options.js';
+import { TrackingResolver } from './tracking-resolver.js';
+import { checkFactoryOptions } from './check-options.js';
 import { Resolution } from './resolution.js';
 import { Scope } from './scope.js';
 import { Site } from './site.js';
@@ -49,7 +49,7 @@ export class Container extends BaseResolver {
       );
     }
     const resolution = new Resolution();
-    super(new PathResolver(resolution, undefined, []));
+    super(new TrackingResolver(resolution, undefined, []));
     this.#resolution = resolution;
   }
 
