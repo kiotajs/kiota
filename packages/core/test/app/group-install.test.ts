@@ -23,7 +23,7 @@ const greetings: Module = (app) => {
 
 describe('Async modules and groups', () => {
   // As the types let through: an async function fits one returning void.
-  const late = async (routes: Routes): Promise<void> => {
+  const late: (routes: Routes) => unknown = async (routes) => {
     routes.get('/secret', () => 'secret');
     await Promise.resolve();
     routes.intercept(() => {
