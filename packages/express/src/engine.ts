@@ -280,7 +280,7 @@ export class ExpressEngine implements HttpEngine<Request, Response> {
       // Once Node has released the connection, it is idle: close it.
       if (closing !== undefined) {
         setImmediate(() => {
-          closing.closeIdleConnections();
+          this.#closeIdle(closing);
         });
       }
     };
@@ -316,8 +316,21 @@ export class ExpressEngine implements HttpEngine<Request, Response> {
         if (error === undefined) resolve();
         else reject(error);
       });
-      server.closeIdleConnections();
+      this.#closeIdle(server);
     });
+  }
+
+  /**
+   * Close the connections of `server` with no request in flight. Deno
+   * never counts one as idle again when a request follows a streamed
+   * response on it, which would hold `stop` open; so there, with no
+   * request left, close them all.
+   */
+  #closeIdle(server: Server): void {
+    server.closeIdleConnections();
+    if ('Deno' in globalThis && this.#responses.size === 0) {
+      server.closeAllConnections();
+    }
   }
 }
 

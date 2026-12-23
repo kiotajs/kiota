@@ -97,6 +97,16 @@ describe('Streams on Express', () => {
     expect((await client.get('/missing')).status).toBe(500);
   });
 
+  it('stops after a stream and another request on its connection', async () => {
+    const app = new Application(new ExpressEngine())
+      .get('/stream', () => Readable.from(['a', 'b']))
+      .get('/', () => 'home');
+    const client = await testClient(app);
+    expect(await (await client.get('/stream')).text()).toBe('ab');
+    expect(await (await client.get('/')).text()).toBe('home');
+    await client.close();
+  });
+
   it('sends a Blob with its type and length', async () => {
     const app = new Application(new ExpressEngine()).get(
       '/',

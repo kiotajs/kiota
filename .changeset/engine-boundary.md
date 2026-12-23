@@ -19,3 +19,5 @@ Breaking: every request now goes through the app from start to end, and engines 
 **A rethrown error reaches the next handler.** An `exception` handler that rethrows its error passes it to a less specific one at the same level, such as a catch-all for `Error`.
 
 For engine authors: `readBody` and `readRawBody` are called only when asked for and may reject with an `HttpError`; `fallback`'s handler takes an optional `HttpError`; `getHeader(name)` replaces `hasHeader(name)`; `respond` must send streams, `Blob`s and array headers. `createCall` returns `headers()`. `engineChecks` covers all of it, and more.
+
+On Deno, `ExpressEngine` no longer leaves a connection stuck after a request whose body nobody read, and `stop` no longer waits forever for one that carried a streamed response.
