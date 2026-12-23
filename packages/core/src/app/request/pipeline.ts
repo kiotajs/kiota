@@ -20,7 +20,11 @@ import {
   isStream,
 } from '../http/stream.js';
 import { readQuery } from '../http/request.js';
-import { ResponseValidationError, type ResponseChecker } from './responses.js';
+import {
+  ResponseValidationError,
+  withDeclaredType,
+  type ResponseChecker,
+} from './responses.js';
 import { ServiceRef } from './service.js';
 import type { Call } from './call.js';
 import type {
@@ -46,12 +50,19 @@ export interface TargetSpec<Req, Res> {
   readonly exceptions: readonly ExceptionHandlers<Req, Res>[];
 }
 
+/** What one request leaves on its way through the chain. */
+interface Progress {
+  /** The streams that were returned, to close those never sent. */
+  readonly streams: Set<object>;
+  /** The handler's body as its schema returned it, and the status it was checked for. */
+  checked?: { readonly status: number; readonly body: unknown };
+}
+
 /** Runs the interceptors and the handler for one call: what is to be sent. */
 type Chain<Req, Res> = (
   call: AnyCall<Req, Res>,
   exchange: EngineExchange<Req, Res>,
-  /** Takes the streams that were returned, to close those never sent. */
-  streams: Set<object>,
+  progress: Progress,
 ) => Promise<unknown>;
 
 /** What the pipeline runs for one route (or the 404), its chain built once. */
@@ -98,18 +109,23 @@ export class RequestPipeline<Req, Res> {
   target(spec: TargetSpec<Req, Res>): Target<Req, Res> {
     const handle = asHandler(spec.handler);
     const { input } = spec;
-    const last: Chain<Req, Res> = async (call, exchange, streams) => {
+    const last: Chain<Req, Res> = async (call, exchange, progress) => {
       const checked = await checkInput(call, input);
       const value = thrownIfError(await handle(checked));
-      keepStream(value, streams);
+      keepStream(value, progress.streams);
       // Inside the chain, so interceptors see a mismatch as the handler's
       // error (a transaction interceptor rolls back).
-      return this.#checkResponse(value, exchange, input);
+      const sent = await this.#checkResponse(value, exchange, input);
+      progress.checked = {
+        status: statusOf(sent, exchange),
+        body: bodyOf(sent),
+      };
+      return sent;
     };
     const chain = spec.interceptors.reduceRight<Chain<Req, Res>>(
       (inner, interceptor) => {
         const intercept = asInterceptor(interceptor);
-        return async (call, exchange, streams) => {
+        return async (call, exchange, progress) => {
           let called = false;
           const next: RequestHandler<HttpEngine<Req, Res>> = {
             handle: (passed: AnyCall<Req, Res> | undefined) => {
@@ -122,11 +138,11 @@ export class RequestPipeline<Req, Res> {
               }
               called = true;
               // A plain JavaScript caller may leave the call out, as with next().
-              return inner(passed ?? call, exchange, streams);
+              return inner(passed ?? call, exchange, progress);
             },
           };
           const value = thrownIfError(await intercept(call, next));
-          keepStream(value, streams);
+          keepStream(value, progress.streams);
           return value;
         };
       },
@@ -156,7 +172,7 @@ export class RequestPipeline<Req, Res> {
         : 'matched no route',
     );
     const thrown: { error?: unknown } = {};
-    const streams = new Set<object>();
+    const progress: Progress = { streams: new Set() };
     try {
       try {
         await this.#answer(
@@ -166,11 +182,11 @@ export class RequestPipeline<Req, Res> {
           headers,
           thrown,
           trace,
-          streams,
+          progress,
         );
       } finally {
         // While the scope is open: a stream may read through its services.
-        streams.forEach(closeUnread);
+        progress.streams.forEach(closeUnread);
       }
     } catch (error) {
       if (cancelled(error, state)) {
@@ -232,11 +248,20 @@ export class RequestPipeline<Req, Res> {
     headers: CallHeaders,
     thrown: { error?: unknown },
     trace: Trace,
-    streams: Set<object>,
+    progress: Progress,
   ): Promise<void> {
     let value: unknown;
     try {
-      value = await target.chain(call, exchange, streams);
+      value = await target.chain(call, exchange, progress);
+      // An interceptor may have answered with another body, or status.
+      const { checked } = progress;
+      if (
+        checked === undefined ||
+        checked.body !== bodyOf(value) ||
+        checked.status !== statusOf(value, exchange)
+      ) {
+        value = await this.#checkResponse(value, exchange, target.input);
+      }
       assertSendable(value, exchange);
     } catch (error) {
       thrown.error = error;
@@ -257,11 +282,20 @@ export class RequestPipeline<Req, Res> {
       );
       return;
     }
+    const reply = headers.applyTo(
+      isReply(value) ? value : new Reply(undefined, value),
+      exchange,
+    );
+    const { input } = target;
     await exchange.respond(
-      headers.applyTo(
-        isReply(value) ? value : new Reply(undefined, value),
-        exchange,
-      ),
+      'method' in input
+        ? withDeclaredType(
+            reply,
+            statusOf(reply, exchange),
+            input.responses,
+            hasHeader(reply, exchange, 'content-type'),
+          )
+        : reply,
     );
   }
 
@@ -296,24 +330,22 @@ export class RequestPipeline<Req, Res> {
   }
 
   /**
-   * With response validation on, check what is about to be sent against
-   * the route's `responses` schema for its status, and return what to send
-   * (the schema's output, when the body passes).
+   * Check what is about to be sent against the route's `responses` schema
+   * for its status, and return what to send (the schema's output, when the
+   * body passes).
    */
   async #checkResponse(
     value: unknown,
     exchange: EngineExchange<Req, Res>,
     input: RouteInput | RouteContract,
   ): Promise<unknown> {
-    if (!this.#responses.enabled || !('method' in input)) return value;
+    if (!('method' in input)) return value;
     if (value === undefined || value === responded) return value;
     // Answered through `call.response` already: the value is never sent.
     if (exchange.headersSent()) return value;
-    const status =
-      (isReply(value) ? value.status : undefined) ?? exchange.statusCode();
     return this.#responses.check(
       value,
-      status,
+      statusOf(value, exchange),
       input.responses,
       `${input.method} ${input.path}`,
     );
@@ -463,9 +495,34 @@ function thrownIfError(value: unknown): unknown {
   return value;
 }
 
+/** The body `value` sends. */
+function bodyOf(value: unknown): unknown {
+  return isReply(value) ? value.body : value;
+}
+
+/** The status `value` is sent with. */
+function statusOf<Req, Res>(
+  value: unknown,
+  exchange: EngineExchange<Req, Res>,
+): number {
+  return (isReply(value) ? value.status : undefined) ?? exchange.statusCode();
+}
+
+/** Whether `reply`, or the engine's response already, has the header `name` (in lower case). */
+function hasHeader<Req, Res>(
+  reply: Reply,
+  exchange: EngineExchange<Req, Res>,
+  name: string,
+): boolean {
+  return (
+    Object.keys(reply.headers).some((own) => own.toLowerCase() === name) ||
+    exchange.getHeader?.(name) !== undefined
+  );
+}
+
 /** Add the readable stream `value` sends, if it does, to `streams`. */
 function keepStream(value: unknown, streams: Set<object>): void {
-  const body = isReply(value) ? value.body : value;
+  const body = bodyOf(value);
   if (!isStream(body) || !isReadable(body) || streams.has(body)) return;
   holdError(body);
   if (!(body instanceof Blob)) streams.add(body);
@@ -481,7 +538,7 @@ function assertSendable<Req, Res>(
   value: unknown,
   exchange: EngineExchange<Req, Res>,
 ): void {
-  const body = isReply(value) ? value.body : value;
+  const body = bodyOf(value);
   if (!isStream(body) || isReadable(body) || exchange.headersSent()) return;
   throw new ApplicationError(
     "A stream that can't be read was returned as a response. Return the readable stream itself, or return `responded` after piping it to call.response.",

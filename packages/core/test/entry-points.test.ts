@@ -43,6 +43,7 @@ describe('The engine entry point', () => {
     const engine = await import('../src/engine.js');
     expect(Object.keys(engine).sort()).toEqual([
       'createCall',
+      'isJsonType',
       'logLevels',
       'matchPath',
       'parsePath',

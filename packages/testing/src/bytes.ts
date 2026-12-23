@@ -21,6 +21,17 @@ export function rawBytes(
   );
 }
 
+/**
+ * `body`, a test request's, as an engine would have parsed it: the JSON
+ * value it is sent as, so that a `Date` arrives as a string and a field
+ * that is `undefined` doesn't arrive. Strings and bytes stay as they are.
+ */
+export function parsedBody(body: unknown): unknown {
+  if (typeof body !== 'object' || body === null) return body;
+  if (ArrayBuffer.isView(body) || body instanceof ArrayBuffer) return body;
+  return JSON.parse(JSON.stringify(body)) as unknown;
+}
+
 type Chunk = string | Uint8Array;
 
 /**

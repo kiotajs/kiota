@@ -16,9 +16,11 @@ every request, or an error handler.
 
 ## Options
 
-| Option    | Type      | Default                             | Description                                  |
-| --------- | --------- | ----------------------------------- | -------------------------------------------- |
-| `express` | `Express` | `express()`, without `X-Powered-By` | The Express app to serve the application on. |
+| Option         | Type                   | Default                             | Description                                                                   |
+| -------------- | ---------------------- | ----------------------------------- | ----------------------------------------------------------------------------- |
+| `express`      | `Express`              | `express()`, without `X-Powered-By` | The Express app to serve the application on.                                  |
+| `createServer` | `(listener) => Server` | `createServer` of `node:http`       | Makes the [HTTP server](#the-http-server): for HTTPS, timeouts or WebSockets. |
+| `bodyLimit`    | `number \| string`     | `'100kb'`                           | The largest [request body](#request-bodies) the engine reads.                 |
 
 `ExpressRequest` and `ExpressResponse` are the tokens for the current request and response, `ExpressModule` is
 `Module<ExpressEngine>`, a module whose `app.engine` is the `ExpressEngine` (so `app.engine.express.use(...)` adds
@@ -34,14 +36,58 @@ headers the handler set. A readable stream (Node.js or web) or a `Blob` is sent 
 and length. The headers go out with the stream's first chunk, so one that fails before it, such as a file that isn't
 there, is answered as an error; one that fails later cuts the connection.
 
+## The HTTP server
+
+`engine.server` is the Node.js server, from when it listens (so in [`onReady`](lifecycle.md#lifecycle-hooks) hooks) until
+the engine stops. Set its timeouts there: behind a load balancer, `keepAliveTimeout` should be longer than the
+balancer's own idle timeout, or it may send a request on a connection Node.js is closing.
+
+```ts
+import { Application } from '@kiotajs/core';
+import { ExpressEngine } from '@kiotajs/express';
+
+const app = new Application(new ExpressEngine());
+app.onReady(() => {
+  const { server } = app.engine;
+  if (server !== undefined) server.keepAliveTimeout = 65_000;
+});
+await app.start();
+console.log(app.engine.server?.keepAliveTimeout); // 65000
+await app.stop();
+```
+
+To make the server yourself, such as for HTTPS, pass `createServer`. The engine calls it once as it starts, with the
+listener for the app's requests, and listens on what it returns:
+
+```ts no-run
+import { readFileSync } from 'node:fs';
+import { createServer } from 'node:https';
+import { Application } from '@kiotajs/core';
+import { ExpressEngine } from '@kiotajs/express';
+
+const engine = new ExpressEngine({
+  createServer: (listener) =>
+    createServer(
+      { key: readFileSync('key.pem'), cert: readFileSync('cert.pem') },
+      listener,
+    ),
+});
+await new Application(engine).start({ port: 443 });
+```
+
+A WebSocket library attaches to `engine.server` in an `onReady` hook, or handles its `upgrade` events. Those connections
+are the library's: no interceptor or route sees them. `stop` waits for them until its timeout, then closes them, so
+close them in an `onStopping` hook to stop at once.
+
 ## Request bodies
 
-The engine parses a JSON body (up to Express's 100 KB) when the app first asks for it, through a route's `body` schema
+The engine parses a JSON body (up to `bodyLimit`, 100 KB by default) when the app first asks for it, through a route's `body` schema
 or `call.readBody`. So interceptors run first, and one that answers `401` spares the parsing. A malformed body is an
-`HttpError` `400` and one too large a `413`, which your exception handlers and response hooks see. `request.body` stays
+`HttpError` `400`, one too large a `413` and one of another type a `415`, which your exception handlers and response hooks see. `request.body` stays
 `undefined`: it belongs to Express middleware. When middleware of yours has set it, `call.readBody` checks that instead,
-which is how to read other types or allow larger bodies: `express().use(express.json({ limit: '1mb' }))`, or
-[`middleware(express.urlencoded())`](#on-a-group-or-a-route) on one route.
+which is how to read other types, or allow larger bodies on one route:
+[`middleware(express.urlencoded())`](#on-a-group-or-a-route). JSON is `application/json`, `text/json` and any type that
+ends in `+json`.
 
 ## Reading the request
 

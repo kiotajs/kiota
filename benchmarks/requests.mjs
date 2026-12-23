@@ -63,16 +63,13 @@ function routes(app) {
     .get('/intercepted', () => 'ok', { intercept: [pass, pass, pass] })
     .get('/scoped', service(Handler))
     .post('/body', ({ input }) => input.body.id, { body: Item })
-    .get('/list', () => items, { responses: { 200: z.array(Item) } });
+    .get('/list', () => items)
+    .get('/checked', () => items, { responses: { 200: z.array(Item) } });
 }
 
 const log = consoleLogger({ level: 'warn' });
-const off = new TestEngine();
-const checked = new TestEngine();
-const apps = [
-  routes(new Application(off, { log })),
-  routes(new Application(checked, { log, responses: 'warn' })),
-];
+const engine = new TestEngine();
+const app = routes(new Application(engine, { log }));
 
 const Config = new Token('Config');
 const container = new Container()
@@ -81,21 +78,21 @@ const container = new Container()
 
 const body = { id: '1', price: 2 };
 const cases = {
-  'GET, nothing else': () => off.get('/plain'),
-  'GET, 3 interceptors': () => off.get('/intercepted'),
-  'GET, handler service with a scoped dependency': () => off.get('/scoped'),
-  'POST, body schema': () => off.post('/body', { body }),
-  'GET, 100 items': () => off.get('/list'),
-  'GET, 100 items, checked against the schema': () => checked.get('/list'),
+  'GET, nothing else': () => engine.get('/plain'),
+  'GET, 3 interceptors': () => engine.get('/intercepted'),
+  'GET, handler service with a scoped dependency': () => engine.get('/scoped'),
+  'POST, body schema': () => engine.post('/body', { body }),
+  'GET, 100 items': () => engine.get('/list'),
+  'GET, 100 items, checked against the schema': () => engine.get('/checked'),
   'container.get of a value': () => container.get(Config),
   'container.get of a transient class': () => container.get(Session),
 };
 
-for (const app of apps) await app.start();
+await app.start();
 
 console.log(`Node.js ${process.version}, median of ${ROUNDS} rounds\n`);
 for (const [name, run] of Object.entries(cases)) {
   const micros = await measure(run);
   console.log(`${micros.toFixed(2).padStart(9)} µs  ${name}`);
 }
-for (const app of apps) await app.stop();
+await app.stop();

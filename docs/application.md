@@ -52,14 +52,14 @@ gracefully.
 
 `new Application(engine, options?)` takes these options:
 
-| Option          | Type                         | Default           | Description                                                                                                                               |
-| --------------- | ---------------------------- | ----------------- | ----------------------------------------------------------------------------------------------------------------------------------------- |
-| `container`     | `Container`                  | a new container   | The container to use. The application disposes it on stop.                                                                                |
-| `stopTimeout`   | `number`                     | none (wait)       | Milliseconds `stop` waits for requests in flight before closing their connections.                                                        |
-| `config`        | `ConfigSources`              | `process.env`     | Where `app.config` reads configuration from: one source, or a list merged in order.                                                       |
-| `log`           | `Logger`                     | `consoleLogger()` | Where the app and engine report; `app.log`, and `Log` in the container.                                                                   |
-| `checks.scoped` | `boolean`                    | `false`           | Also build each scoped service once on start (see [Check scoped services at start](lifecycle.md#check-scoped-services-at-start)).         |
-| `responses`     | `'off' \| 'warn' \| 'throw'` | `'off'`           | Check each response against its schema (see [Check responses against their schemas](responses.md#check-responses-against-their-schemas)). |
+| Option          | Type                | Default           | Description                                                                                                                                                                                                   |
+| --------------- | ------------------- | ----------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `container`     | `Container`         | a new container   | The container to use. The application disposes it on stop.                                                                                                                                                    |
+| `stopTimeout`   | `number`            | `10_000`          | Milliseconds `stop` waits for requests in flight before closing their connections; `Infinity` for no limit.                                                                                                   |
+| `config`        | `ConfigSources`     | `process.env`     | Where `app.config` reads configuration from: one source, or a list merged in order.                                                                                                                           |
+| `log`           | `Logger`            | `consoleLogger()` | Where the app and engine report; `app.log`, and `Log` in the container.                                                                                                                                       |
+| `checks.scoped` | `boolean`           | `false`           | Also build each scoped service once on start (see [Check scoped services at start](lifecycle.md#check-scoped-services-at-start)).                                                                             |
+| `responses`     | `'throw' \| 'warn'` | `'throw'`         | What a response that doesn't match its schema does: fail the request, or log a warning and go out as it is (see [Check responses against their schemas](responses.md#check-responses-against-their-schemas)). |
 
 Settings of your own, such as a database URL, come from [Configuration](configuration.md).
 

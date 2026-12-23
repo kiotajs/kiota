@@ -31,7 +31,8 @@ It gives them a structure without taking over:
 kiota is young and deliberately small. It has no built-in:
 
 - authentication, sessions, CORS, compression or static files: use the engine's middleware, such as Express's;
-- WebSockets or server-sent events;
+- WebSockets or server-sent events: a WebSocket library can use [the engine's server](express.md#the-http-server), and a
+  route can return a stream of events;
 - templating or HTML rendering;
 - support for edge runtimes: it is built for Node.js 22.13 or later. Its tests also pass on Bun and Deno, through their
   Node.js compatibility, but they aren't supported runtimes yet.

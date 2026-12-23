@@ -6,6 +6,7 @@ import {
   Container,
   DisposedError,
   HttpError,
+  ValidationError,
   type Call,
   type HttpEngine,
   type Interceptor,
@@ -192,7 +193,7 @@ describe('testCall params', () => {
   it('rejects invalid input with the errors the app answers with', async () => {
     const Body = z.object({ name: z.string(), tags: z.array(z.string()) });
     const parse = (): never => {
-      throw new Error('Not a note');
+      throw new ValidationError('Not a note');
     };
     const body = { tags: [1] };
     const engine = new TestEngine();

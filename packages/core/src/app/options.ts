@@ -1,7 +1,7 @@
 import type { Container } from '../di/index.js';
 import type { ConfigSources } from './config.js';
 import type { Logger } from './log.js';
-import type { ResponseValidation } from './request/responses.js';
+import type { ResponseMismatch } from './request/responses.js';
 
 /** Options for `new Application(engine, options)`. */
 export interface ApplicationOptions {
@@ -9,8 +9,9 @@ export interface ApplicationOptions {
   readonly container?: Container;
   /**
    * How long `stop` waits, in milliseconds, for requests in flight before
-   * the engine closes their connections. Defaults to waiting for as long as
-   * they take; `stop({ timeout })` overrides it.
+   * the engine closes their connections. Defaults to `10_000`;
+   * `Infinity` waits for as long as they take. `stop({ timeout })`
+   * overrides it.
    */
   readonly stopTimeout?: number;
   /**
@@ -29,18 +30,17 @@ export interface ApplicationOptions {
    */
   readonly log?: Logger;
   /**
-   * Check what each route sends against the schema its `responses` give for
-   * the status. A body that matches is sent as the schema returns it, in
-   * every environment: defaults and transforms applied, and fields a
-   * `z.object` doesn't list dropped, so they can't leak. The mode says what
-   * a mismatch does: `'warn'` logs it to `log` and sends the body as it is;
-   * `'throw'` fails the request with `ResponseValidationError`, as if the
-   * handler had thrown it, so nothing the schema doesn't allow goes out.
-   * The body is checked as the client gets it, in its JSON form, so a
-   * `Date` is checked as its ISO string. Defaults to `'off'`: nothing is
-   * checked, and bodies are sent as they are.
+   * What to do with a body that doesn't match the schema its route's
+   * `responses` give for the status. Defaults to `'throw'`: the request
+   * fails with `ResponseValidationError`, as if the handler had thrown it,
+   * so nothing the schema doesn't allow goes out. `'warn'` logs it to `log`
+   * and sends the body as it is, unlisted fields included.
+   * A body that matches is sent as the schema returns it either way:
+   * defaults and transforms applied, and fields a `z.object` doesn't list
+   * dropped, so they can't leak. The body is checked as the client gets it,
+   * in its JSON form, so a `Date` is checked as its ISO string.
    */
-  readonly responses?: ResponseValidation;
+  readonly responses?: ResponseMismatch;
   /**
    * Extra checks, off by default, that catch mistakes the types can't:
    * turn them on in tests.

@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest';
 import {
   Application,
   HttpError,
+  ValidationError,
   type StandardSchema,
 } from '../../src/index.js';
 import { FakeEngine } from './fake-engine.js';
@@ -103,10 +104,10 @@ describe('call.readBody', () => {
     });
   });
 
-  it('accepts a parse function, turning what it throws into a 400', async () => {
+  it('accepts a parse function, turning its ValidationError into a 400', async () => {
     const engine = new FakeEngine();
     const parseId = (body: unknown): number => {
-      if (typeof body !== 'number') throw new TypeError('Expected an id');
+      if (typeof body !== 'number') throw new ValidationError('Expected an id');
       return body;
     };
     await using app = new Application(engine).post(
@@ -121,6 +122,48 @@ describe('call.readBody', () => {
     expect(bad.body).toMatchObject({
       errors: [{ message: 'Expected an id', path: [] }],
     });
+  });
+
+  it('lists the issues of a ValidationError', async () => {
+    const engine = new FakeEngine();
+    const issues = [
+      { message: 'Required', path: ['items', 0, 'sku'] },
+      { message: 'Too long', path: ['note'] },
+    ];
+    await using app = new Application(engine).post('/', (call) =>
+      call.readBody(() => {
+        throw new ValidationError(issues);
+      }),
+    );
+    await app.start();
+    expect(new ValidationError(issues).message).toBe('Required\nToo long');
+    const { status, body } = await engine.send('POST', '/', {});
+    expect(status).toBe(400);
+    expect(body).toMatchObject({ errors: issues });
+  });
+
+  it('fails the request for any other error a parse function throws', async () => {
+    const engine = new FakeEngine();
+    const fault = new TypeError('db.host is undefined');
+    await using app = new Application(engine)
+      .post('/left', (call) =>
+        call.readBody(() => {
+          throw fault;
+        }),
+      )
+      .group('/answered', (group) => {
+        group.exception(TypeError, 500);
+        group.post('/', () => 'never', {
+          body: () => {
+            throw fault;
+          },
+        });
+      });
+    await app.start();
+    await expect(engine.send('POST', '/left', {})).rejects.toBe(fault);
+    const { status, body } = await engine.send('POST', '/answered', {});
+    expect(status).toBe(500);
+    expect(body).not.toHaveProperty('errors');
   });
 
   it('keeps an HttpError a parse function throws', async () => {
@@ -200,7 +243,8 @@ describe('call.readBody schemas', () => {
     await using app = new Application(engine).post('/', (call) =>
       call.readBody(async (body) => {
         await Promise.resolve();
-        if (typeof body !== 'number') throw new Error('Expected a number');
+        if (typeof body !== 'number')
+          throw new ValidationError('Expected a number');
         return body;
       }),
     );

@@ -1,7 +1,7 @@
 import { Validator } from '@seriousme/openapi-schema-validator';
 import { describe, expect, it } from 'vitest';
 import { z } from 'zod';
-import { Application, type RouteInfo } from '@kiotajs/core';
+import { Application, toList, type RouteInfo } from '@kiotajs/core';
 import { TestEngine } from '@kiotajs/testing';
 import { buildOpenApi, type OpenApiDocument } from '../src/index.js';
 
@@ -654,5 +654,46 @@ describe('buildOpenApi', () => {
       },
     });
     await assertValid(document);
+  });
+
+  it('documents a string as the text it is sent as, unless a type is given', () => {
+    const { document } = build((app) =>
+      app.get('/a', () => 'x', {
+        responses: {
+          200: z.string(),
+          202: { schema: z.string(), contentType: 'application/json' },
+          409: z.string(),
+        },
+      }),
+    );
+    const content = (type: string) => ({
+      content: { [type]: { schema: { type: 'string' } } },
+    });
+    expect(document.paths['/a']?.get).toMatchObject({
+      responses: {
+        200: content('text/plain'),
+        202: content('application/json'),
+        409: content('text/plain'),
+      },
+    });
+  });
+
+  it('documents a query list read with toList as a list', () => {
+    const { document, warnings } = build((app) =>
+      app.get('/a', () => 'x', {
+        query: z.object({ tag: z.preprocess(toList, z.array(z.string())) }),
+      }),
+    );
+    expect(warnings).toEqual([]);
+    expect(document.paths['/a']?.get).toMatchObject({
+      parameters: [
+        {
+          name: 'tag',
+          in: 'query',
+          required: true,
+          schema: { type: 'array', items: { type: 'string' } },
+        },
+      ],
+    });
   });
 });

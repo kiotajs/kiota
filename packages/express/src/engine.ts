@@ -1,10 +1,12 @@
 import {
   createServer,
   type IncomingMessage,
+  type RequestListener,
   type Server,
   type ServerResponse,
 } from 'node:http';
 import type { AddressInfo, Socket } from 'node:net';
+import { Server as TlsServer } from 'node:tls';
 import type { Readable } from 'node:stream';
 import express, {
   type Express,
@@ -24,12 +26,13 @@ import {
   type Routes,
   type StopOptions,
 } from '@kiotajs/core';
-import type {
-  EngineExchange,
-  EngineFallback,
-  EngineRoute,
-  EngineStartOptions,
-  ListenAddress,
+import {
+  isJsonType,
+  type EngineExchange,
+  type EngineFallback,
+  type EngineRoute,
+  type EngineStartOptions,
+  type ListenAddress,
 } from '@kiotajs/core/engine';
 import { anyError, clientError } from './errors.js';
 import { asStream, discard, sendStream } from './stream.js';
@@ -70,6 +73,20 @@ export interface ExpressEngineOptions {
    * `ExpressEngine`.
    */
   readonly express?: Express;
+  /**
+   * Makes the server the app listens with, called once as the engine
+   * starts: pass `listener` to `createServer` of `node:https` for TLS, or
+   * set the server's timeouts and `upgrade` handler. Return it without
+   * listening. Defaults to `createServer` of `node:http`.
+   */
+  readonly createServer?: (listener: RequestListener) => Server;
+  /**
+   * The largest request body the engine reads, for `call.readBody`, `body`
+   * schemas and `call.rawBody`: a number of bytes, or a string such as
+   * `'1mb'`. A larger one is answered with a `413`. Defaults to `'100kb'`.
+   * A body parser you add to `express` has its own limit.
+   */
+  readonly bodyLimit?: number | string;
 }
 
 /**
@@ -109,13 +126,30 @@ export class ExpressEngine implements HttpEngine<Request, Response> {
   readonly #routes: (() => void)[] = [];
   /** Responses in progress, so `stop` can end their connections when they finish. */
   readonly #responses = new Set<ServerResponse>();
+  /** Every open connection, those upgraded to another protocol included. */
+  readonly #open = new Set<Socket>();
   /** Connections that sent no request yet: Node.js doesn't count them as idle. */
   readonly #silent = new Set<Socket>();
+  readonly #createServer: (listener: RequestListener) => Server;
+  readonly #parsers: Parsers;
   /** The server while it stops: new responses close their connection. */
   #closing: Server | undefined;
 
   constructor(options: ExpressEngineOptions = {}) {
     this.express = options.express ?? defaultApp();
+    this.#createServer =
+      options.createServer ?? ((listener) => createServer(listener));
+    this.#parsers = parsers(options.bodyLimit);
+  }
+
+  /**
+   * The HTTP server, from when it listens (so in `onReady` hooks) until the
+   * engine stops: for its timeouts, or an `upgrade` listener such as a
+   * WebSocket server's. `stop` waits for upgraded connections too, until
+   * its timeout, so close them in an `onStopping` hook.
+   */
+  get server(): Server | undefined {
+    return this.#server;
   }
 
   /** Report `error` to the application's log (set on `start`, before any request). */
@@ -151,16 +185,18 @@ export class ExpressEngine implements HttpEngine<Request, Response> {
     handle: (exchange: EngineExchange<Request, Response>) => Promise<void>,
   ): RequestHandler {
     return (req, res, next) => {
-      handle(new ExpressExchange(req, res)).catch((error: unknown) => {
-        // A complete response is the client's already; Express would cut
-        // the connection. A partial one should be cut, so Express gets it.
-        if (res.writableEnded) {
-          this.#report('An error came after the response was sent:', error);
-        } else {
-          this.#left.add(req);
-          next(error);
-        }
-      });
+      handle(new ExpressExchange(req, res, this.#parsers)).catch(
+        (error: unknown) => {
+          // A complete response is the client's already; Express would cut
+          // the connection. A partial one should be cut, so Express gets it.
+          if (res.writableEnded) {
+            this.#report('An error came after the response was sent:', error);
+          } else {
+            this.#left.add(req);
+            next(error);
+          }
+        },
+      );
     };
   }
 
@@ -188,9 +224,10 @@ export class ExpressEngine implements HttpEngine<Request, Response> {
         server.off('error', listening);
         this.#server = server;
         const { address, port } = server.address() as AddressInfo;
-        resolve({ host: address, port });
+        const secure = server instanceof TlsServer;
+        resolve({ host: address, port, ...(secure ? { secure } : {}) });
       };
-      const server = createServer((req, res) => {
+      const server = this.#createServer((req, res) => {
         this.#silent.delete(req.socket);
         // Read what nobody read of the body, so that the connection can carry
         // the next request. Node.js does it only for a body nobody touched,
@@ -201,8 +238,10 @@ export class ExpressEngine implements HttpEngine<Request, Response> {
         this.#serve(req, res);
       });
       server.on('connection', (socket: Socket) => {
+        this.#open.add(socket);
         this.#silent.add(socket);
         socket.once('close', () => {
+          this.#open.delete(socket);
           this.#silent.delete(socket);
         });
       });
@@ -318,6 +357,8 @@ export class ExpressEngine implements HttpEngine<Request, Response> {
           ? undefined
           : setTimeout(() => {
               server.closeAllConnections();
+              // Node.js leaves out the upgraded ones.
+              for (const socket of this.#open) socket.destroy();
             }, options.timeout);
       server.close((error) => {
         clearTimeout(timer);
@@ -355,6 +396,7 @@ class ExpressExchange implements EngineExchange<Request, Response> {
   constructor(
     readonly request: Request,
     readonly response: Response,
+    private readonly parsers: Parsers,
   ) {}
 
   headersSent(): boolean {
@@ -394,11 +436,18 @@ class ExpressExchange implements EngineExchange<Request, Response> {
   /**
    * `req.body` when middleware of the app's own parsed it; otherwise the
    * body parsed now, if it is JSON. A body that can't be parsed throws the
-   * parser's error as an `HttpError`.
+   * parser's error as an `HttpError`, and one of another type a `415`.
    */
   async readBody(): Promise<unknown> {
-    if (this.request.body === undefined) await (this.#json ??= this.#parse());
-    return this.request.body as unknown;
+    await this.#parse();
+    const body: unknown = this.request.body;
+    if (body === undefined && hasBody(this.request) && !isJson(this.request)) {
+      throw new HttpError(
+        415,
+        'The request body must be JSON, with a JSON content type.',
+      );
+    }
+    return body;
   }
 
   /**
@@ -410,7 +459,7 @@ class ExpressExchange implements EngineExchange<Request, Response> {
   async readRawBody(): Promise<Buffer | undefined> {
     const request = this.request;
     try {
-      await this.readBody();
+      await this.#parse();
     } catch (error) {
       if (!rawBodies.has(request)) throw error;
     }
@@ -421,7 +470,7 @@ class ExpressExchange implements EngineExchange<Request, Response> {
     if (!hasBody(request)) return Buffer.alloc(0);
     // Not JSON, and nobody read it yet.
     if (body !== undefined || request.readableDidRead) return undefined;
-    await run(parseRaw, request, this.response);
+    await run(this.parsers.raw, request, this.response);
     // Only the bytes were asked for: `readBody` still finds nothing parsed.
     request.body = undefined;
     return rawBodies.get(request);
@@ -429,8 +478,10 @@ class ExpressExchange implements EngineExchange<Request, Response> {
 
   #json: Promise<void> | undefined;
 
-  #parse(): Promise<void> {
-    return run(parseJson, this.request, this.response);
+  /** Parse a JSON body into `request.body`, unless something did. */
+  async #parse(): Promise<void> {
+    if (this.request.body !== undefined) return;
+    await (this.#json ??= run(this.parsers.json, this.request, this.response));
   }
 
   /**
@@ -609,8 +660,23 @@ export function keepRawBody(
   rawBodies.set(request, bytes);
 }
 
-const parseJson = express.json({ verify: keepRawBody });
-const parseRaw = express.raw({ type: () => true, verify: keepRawBody });
+/** What an engine reads bodies with. */
+interface Parsers {
+  readonly json: RequestHandler;
+  readonly raw: RequestHandler;
+}
+
+function parsers(limit: number | string = '100kb'): Parsers {
+  const options = { limit, verify: keepRawBody };
+  return {
+    json: express.json({ ...options, type: isJson }),
+    raw: express.raw({ ...options, type: () => true }),
+  };
+}
+
+function isJson(request: IncomingMessage): boolean {
+  return isJsonType(request.headers['content-type']);
+}
 
 /** Run a body parser on `request` now. Its client errors reject as `HttpError`s. */
 function run(

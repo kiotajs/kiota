@@ -281,6 +281,7 @@ class GroupSetup<E extends HttpEngine>
   readonly container: Container;
   readonly engine: E;
   readonly log: Logger;
+  readonly stopping: AbortSignal;
   readonly #app: ApplicationSetup<E>;
 
   constructor(
@@ -292,6 +293,7 @@ class GroupSetup<E extends HttpEngine>
     this.container = app.container;
     this.engine = app.engine;
     this.log = app.log;
+    this.stopping = app.stopping;
     this.#app = app;
   }
 

@@ -7,6 +7,7 @@ import type {
   RequestView,
 } from '@kiotajs/core';
 import {
+  isJsonType,
   matchPath,
   type EngineExchange,
   type EngineFallback,
@@ -14,7 +15,7 @@ import {
   type ListenAddress,
 } from '@kiotajs/core/engine';
 import { HttpError, Token } from '@kiotajs/core';
-import { collected, discard, rawBytes } from './bytes.js';
+import { collected, discard, parsedBody, rawBytes } from './bytes.js';
 
 /** A request as the test engine hands it to the application. */
 export interface TestRequest {
@@ -57,8 +58,10 @@ export interface TestResponse {
 /** What to send with `TestEngine.call`. */
 export interface TestEngineRequestOptions {
   /**
-   * The body, as a parsed value (what `call.readBody` checks). To send a
-   * malformed one, give `rawBody` with a JSON `content-type` instead.
+   * The body, as a parsed value (what `call.readBody` checks). It arrives
+   * as the JSON value a client would send: a `Date` as a string, a field
+   * that is `undefined` not at all. To send a malformed one, or another
+   * type, give `rawBody` with its `content-type` instead.
    */
   readonly body?: unknown;
   /**
@@ -263,7 +266,7 @@ export class TestEngine implements HttpEngine<TestRequest, TestResponse> {
       path,
       query: new URLSearchParams(mark === -1 ? '' : url.slice(mark + 1)),
       headers: new Headers(options.headers),
-      body: options.body,
+      body: parsedBody(options.body),
       rawBody: rawBytes(options.rawBody, options.body),
       ...(options.signal === undefined ? {} : { signal: options.signal }),
     };
@@ -339,13 +342,18 @@ class TestExchange implements EngineExchange<TestRequest, TestResponse> {
     return Promise.resolve();
   }
 
-  /** The value given as `body`, or `rawBody` parsed when only that was given, as JSON: an object or an array. */
+  /** The value given as `body`, or `rawBody` parsed when only that was given, as JSON: an object or an array. Another type is a `415`. */
   readBody(): unknown {
     const { body, rawBody, headers } = this.request;
     if (body !== undefined || rawBody === undefined || rawBody.length === 0) {
       return body;
     }
-    if (!/\bjson\b/i.test(headers.get('content-type') ?? '')) return undefined;
+    if (!isJsonType(headers.get('content-type'))) {
+      throw new HttpError(
+        415,
+        'The request body must be JSON, with a JSON content type.',
+      );
+    }
     try {
       const value = JSON.parse(new TextDecoder().decode(rawBody)) as unknown;
       // As Express's parser, which refuses any other value.

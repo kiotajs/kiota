@@ -22,6 +22,17 @@ export interface RequestView {
 }
 
 /**
+ * `value` as a list: an array as it is, any other value in one of its own.
+ * A query parameter given once arrives as a string, so put this before a
+ * list's schema for one or more to pass:
+ * `z.preprocess(toList, z.array(z.string()))`. `undefined` stays, for the
+ * schema to say whether the parameter is required.
+ */
+export function toList(value: unknown): unknown {
+  return value === undefined || Array.isArray(value) ? value : [value];
+}
+
+/**
  * The query string of `view`, checked against a route's `query` schema.
  * The schema gets an object with a string for each key given once, and an
  * array of strings for a key given more than once, so `?page=2&tag=a&tag=b` is

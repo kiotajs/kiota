@@ -10,6 +10,7 @@ export type {
 } from './config.js';
 export { HttpError, Reply, reply, responded } from './http/reply.js';
 export { Log, RequestLog, consoleLogger, withLogFields } from './log.js';
+export { Stopping } from './stopping.js';
 export type {
   ConsoleLoggerOptions,
   LogFields,
@@ -20,10 +21,12 @@ export { ServiceRef, service } from './request/service.js';
 export { inject } from './request/inject.js';
 export {
   ResponseValidationError,
-  type ResponseValidation,
+  type ResponseMismatch,
 } from './request/responses.js';
+export { ValidationError } from './http/schema.js';
 export type { ValidationIssue, Schema, StandardSchema } from './http/schema.js';
 export type { HttpErrorOptions, ResponseHeaders } from './http/reply.js';
+export { toList } from './http/request.js';
 export type { RequestView } from './http/request.js';
 export type { Params, PathParams } from './http/params.js';
 export type { ApplicationChecks, ApplicationOptions } from './options.js';

@@ -5,10 +5,15 @@ import {
   ConfigKey,
   DisposedError,
   Log,
+  Stopping,
   type Logger,
 } from '../../src/index.js';
 import type { EngineRoute } from '../../src/engine.js';
-import type { TestRequest, TestResponse } from '@kiotajs/testing';
+import {
+  testLogger,
+  type TestRequest,
+  type TestResponse,
+} from '@kiotajs/testing';
 import { FakeEngine } from './fake-engine.js';
 import { key } from '../keys.js';
 
@@ -294,10 +299,34 @@ describe('Stop timeout', () => {
     expect(other.stopOptions).toEqual({ timeout: 10 });
 
     const none = new FakeEngine();
-    const waiting = new Application(none);
-    await waiting.start();
-    await waiting.stop();
-    expect(none.stopOptions).toEqual({});
+    const byDefault = new Application(none);
+    await byDefault.start();
+    await byDefault.stop();
+    expect(none.stopOptions).toEqual({ timeout: 10_000 });
+  });
+
+  it.each([Infinity, 2 ** 31])(
+    'waits without a limit for %s, which no timer takes',
+    async (stopTimeout) => {
+      const engine = new FakeEngine();
+      const app = new Application(engine, { stopTimeout });
+      await app.start();
+      await app.stop();
+      expect(engine.stopOptions).toEqual({});
+    },
+  );
+
+  it.each([-1, NaN, '10'])('refuses %s', async (timeout) => {
+    const stopTimeout = timeout as number;
+    expect(() => new Application(new FakeEngine(), { stopTimeout })).toThrow(
+      ApplicationError,
+    );
+    const app = new Application(new FakeEngine());
+    await app.start();
+    await expect(app.stop({ timeout: stopTimeout })).rejects.toThrow(
+      ApplicationError,
+    );
+    await app.stop();
   });
 
   it('bounds the cleanup after a failed start too', async () => {
@@ -407,5 +436,56 @@ describe('stop called by a hook', () => {
     await app.start();
     await later;
     expect(engine.listening).toBe(false);
+  });
+});
+
+describe('app.stopping', () => {
+  it('aborts after the stopping hooks, before the engine stops', async () => {
+    const seen: [string, boolean][] = [];
+    const engine = new FakeEngine();
+    const app = new Application(engine);
+    const note = (at: string): void => {
+      seen.push([at, app.stopping.aborted]);
+    };
+    const stop = engine.stop.bind(engine);
+    engine.stop = (options) => {
+      note('engine');
+      return stop(options);
+    };
+    app.onStopping(() => {
+      note('hook');
+    });
+    await app.start();
+    expect(app.container.get(Stopping)).toBe(app.stopping);
+    await app.stop();
+    expect(seen).toEqual([
+      ['hook', false],
+      ['engine', true],
+    ]);
+  });
+
+  it('answers 503 for a request whose work it cut short', async () => {
+    const engine = new FakeEngine();
+    const log = testLogger();
+    const app = new Application(engine, { log });
+    app.group('/api', (group) => {
+      group.get('/wait', ({ scope }) => {
+        const signal = scope.get(Stopping);
+        return new Promise((_resolve, reject) => {
+          signal.addEventListener('abort', () => {
+            reject(signal.reason as Error);
+          });
+        });
+      });
+      group.install((inner) => {
+        expect(inner.stopping).toBe(app.stopping);
+      });
+    });
+    await app.start();
+    const waiting = engine.send('GET', '/api/wait');
+    await new Promise((resolve) => setTimeout(resolve, 5));
+    await app.stop();
+    expect((await waiting).status).toBe(503);
+    expect(log.entries.filter(({ level }) => level === 'error')).toEqual([]);
   });
 });

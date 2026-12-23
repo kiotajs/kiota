@@ -32,11 +32,12 @@ the schemas returned, typed, as `call.input`. A schema is either:
 
 - a [Standard Schema](https://standardschema.dev), which Zod, Valibot, ArkType and others implement, so you bring the
   validation library you like and kiota depends on none;
-- or a function, sync or async, that takes the value and returns it typed, throwing when it is invalid.
+- or a function, sync or async, that takes the value and returns it typed, throwing a `ValidationError` when it is
+  invalid.
 
 The `params` schema gets the path parameters as strings, such as `{ id: '7' }`. The `query` schema gets an object with a
-string for each key given once, and an array of strings for a key given more than once, so a list that may have one
-entry should accept both. A value a schema refuses answers `400` with Problem Details whose `errors` name what was
+string for each key given once, and an array of strings for a key given more than once; for a list, see
+[Lists in the query](#lists-in-the-query). A value a schema refuses answers `400` with Problem Details whose `errors` name what was
 wrong, with each message and path, so a handler never sees a bad id, page or body:
 
 ```ts
@@ -93,17 +94,50 @@ strings, whatever the `params` schema returns.
 Declared schemas are also what tools such as an OpenAPI generator read, through
 [`app.routes()`](routing.md#describe-routes), so the documentation and the validation can't drift apart.
 
-A function schema works without any library. Whatever it throws becomes the `400`, except an `HttpError`, which is sent
-as is:
+### Lists in the query
+
+`?tag=a&tag=b` gives a schema `['a', 'b']`, but `?tag=a` gives it `'a'`: nothing in a query string says that `tag` is a
+list. Put `toList` before the list's schema, and one value becomes a list of one. A parameter left out stays
+`undefined`, so the schema still says whether it is required:
 
 ```ts
-import { Application } from '@kiotajs/core';
+import { z } from 'zod';
+import { Application, toList } from '@kiotajs/core';
+import { TestEngine } from '@kiotajs/testing';
+
+const engine = new TestEngine();
+const app = new Application(engine).get(
+  '/posts',
+  ({ input }) => input.query.tag, // string[]
+  {
+    query: z.object({
+      tag: z.preprocess(toList, z.array(z.string()).default([])),
+    }),
+  },
+);
+await app.start();
+console.log((await engine.get('/posts?tag=a')).body); // ['a']
+console.log((await engine.get('/posts?tag=a&tag=b')).body); // ['a', 'b']
+console.log((await engine.get('/posts')).body); // []
+await app.stop();
+```
+
+[OpenAPI](openapi.md) documents it as an array.
+
+### Function schemas
+
+A function schema works without any library. It throws a `ValidationError` to refuse the value, with a message or a list
+of `{ message, path }`, which become the `400`'s `errors`. An `HttpError` is sent as is. Any other error is a fault in
+the function, and fails the request as one a handler throws does, so its message never reaches the client:
+
+```ts
+import { Application, ValidationError } from '@kiotajs/core';
 import { ExpressEngine } from '@kiotajs/express';
 import { testClient } from '@kiotajs/testing';
 
 const parseNote = (body: unknown): { text: string } => {
   const text = (body as { text?: unknown } | undefined)?.text;
-  if (typeof text !== 'string') throw new Error('Expected a text');
+  if (typeof text !== 'string') throw new ValidationError('Expected a text');
   return { text };
 };
 
@@ -177,7 +211,7 @@ parameters aren't typed: then it types the handler first, without them. Give suc
 
 Code that doesn't know its route's schemas, such as a handler class or an interceptor, reads the body itself:
 `call.readBody(schema)` reads it, checks it against `schema` (the kinds a route's schemas take), and returns it typed.
-An invalid body answers `400` as above, and the code doesn't run past `readBody`. The engine reads the body once per
+An invalid body answers `400` as above, one whose `content-type` isn't JSON a `415`, and the code doesn't run past `readBody`. The engine reads the body once per
 request, so `readBody` can be called more than once, and alongside a route's `body` schema. For the query string,
 declare a `query` schema on the route, which [OpenAPI](openapi.md) documents too, or read `call.query` as it is.
 
