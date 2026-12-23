@@ -150,7 +150,7 @@ describe('Route interceptors and groups', () => {
       .get('/', () => 'home');
     await app.start();
 
-    expect(engine.routes.map((r) => r.path)).toEqual([
+    expect(engine.routes.map((r) => r.path.text)).toEqual([
       '/api/users',
       '/api/admin',
       '/',
@@ -172,7 +172,7 @@ describe('Route interceptors and groups', () => {
     });
     await app.start();
 
-    expect(engine.routes.map((r) => r.path)).toEqual(['/v1', '/v1/items']);
+    expect(engine.routes.map((r) => r.path.text)).toEqual(['/v1', '/v1/items']);
   });
 
   it('refuses groups once started', async () => {
@@ -534,17 +534,6 @@ describe('Duplicate routes', () => {
     expect(() => app.get('/users/:id/posts', () => 'posts')).not.toThrow();
   });
 
-  it('tells apart segments that are more than one parameter', () => {
-    const app = new Application(new FakeEngine())
-      .get('/files/:name.json', () => 'json')
-      .get('/spans/:from-:to', () => 'span');
-    expect(() => app.get('/files/:name.xml', () => 'xml')).not.toThrow();
-    expect(() => app.get('/spans/:id', () => 'one')).not.toThrow();
-    expect(() => app.get('/files/:name.json/', () => 'again')).toThrow(
-      ApplicationError,
-    );
-  });
-
   it('accepts the same path for another method', async () => {
     const engine = new FakeEngine();
     await using app = new Application(engine)
@@ -619,12 +608,33 @@ describe('Hidden routes', () => {
     expect((await engine.get('/users/7')).body).toBe('7');
     expect((await engine.get('/files')).body).toBe('files');
   });
+});
 
-  it('leaves paths with other Express syntax unchecked', () => {
-    const app = new Application(new FakeEngine()).get(
-      '/users/:id{.:format}',
-      () => 'user',
+describe('Route paths', () => {
+  const add = (path: string) => () =>
+    new Application(new FakeEngine()).get(path, () => 'never');
+
+  it.each([
+    ['/users{/:id}', /"users\{", which isn't supported/],
+    ['/(a|b)', /isn't supported/],
+    ['/files/:name.json', /":name.json", whose name isn't an identifier/],
+    ['/:from-:to', /isn't an identifier/],
+    ['/users/:', /isn't an identifier/],
+    ['/a/:"b"', /isn't an identifier/],
+    ['/*rest/more', /"\*rest" before its end: a wildcard must come last/],
+    ['/a//b', /has an empty segment/],
+  ])('refuses %s as the route is added, on any engine', (path, message) => {
+    expect(add(path)).toThrow(ApplicationError);
+    expect(add(path)).toThrow(message);
+  });
+
+  it('refuses a parameter named twice, across groups too', () => {
+    expect(() =>
+      new Application(new FakeEngine()).group('/shops/:id', (shop) =>
+        shop.get('/orders/:id', () => 'never'),
+      ),
+    ).toThrow(
+      'The route path "/shops/:id/orders/:id" has two parameters named "id".',
     );
-    expect(() => app.get('/users/me', () => 'me')).not.toThrow();
   });
 });

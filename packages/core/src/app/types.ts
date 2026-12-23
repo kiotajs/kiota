@@ -5,7 +5,6 @@ import type {
   Scope,
 } from '../di/index.js';
 import type { ResponseValidation } from './responses.js';
-import type { JsonSchemaConverter } from './json-schema.js';
 import type { Schema, StandardSchema } from './schema.js';
 import type { ConfigKey, ConfigSources } from './config.js';
 import type {
@@ -257,7 +256,7 @@ export type HandlerLike<
 > =
   | HandlerFunction<E, P, In, R>
   | RequestHandler<E, P, In, R>
-  | ServiceRef<RequestHandler<E, P, In>>;
+  | ServiceRef<RequestHandler<E, P, In, R>>;
 
 /**
  * What a route method (`get`, `post`...) takes as its handler: a
@@ -307,10 +306,10 @@ export interface RouteInput {
 }
 
 /**
- * One response a route can send, for documentation: its body's schema, or
- * an object with a description, a schema, a content type and headers.
- * With `ApplicationOptions.responses`, the body is checked against
- * its schema.
+ * One response a route can send: its body's schema, or an object with a
+ * description, a schema, a content type and headers. What the handler
+ * returns must fit the schema, at compile time, and at run time too with
+ * `ApplicationOptions.responses`.
  */
 export type ResponseDoc =
   | StandardSchema
@@ -327,7 +326,7 @@ export type ResponseDoc =
       >;
     };
 
-/** The responses a route documents, by status, such as `{ 201: Order, 404: { description: 'No such cart' } }`. */
+/** The responses a route sends, by status, such as `{ 201: Order, 404: { description: 'No such cart' } }`. */
 export interface RouteResponses {
   readonly [status: number]: ResponseDoc;
   /** Any other status. */
@@ -338,9 +337,10 @@ export interface RouteResponses {
 export type SecurityRequirement = Readonly<Record<string, readonly string[]>>;
 
 /**
- * What a route says about itself, for documentation such as an OpenAPI
- * document. kiota keeps it, merged with the route's groups, and returns it
- * from `app.routes()`; it changes nothing about how the route runs.
+ * What a route says about itself, its `docs` option, for documentation such
+ * as an OpenAPI document. kiota keeps it, merged with the route's groups,
+ * and returns it from `app.routes()`; it changes nothing about how the
+ * route runs.
  */
 export interface RouteDoc {
   /** A short summary, such as `Complete a cart`. */
@@ -355,8 +355,6 @@ export interface RouteDoc {
   readonly deprecated?: boolean;
   /** Leave the route out of generated documentation. It still runs. */
   readonly hidden?: boolean;
-  /** The responses the route sends, by status. */
-  readonly responses?: RouteResponses;
   /**
    * The security requirements the route documents, as in OpenAPI: each
    * entry names security schemes (with their scopes) that together let a
@@ -373,35 +371,62 @@ export interface RouteDoc {
   readonly extensions?: Readonly<Record<string, unknown>>;
 }
 
-/**
- * What a group passes on to each of its routes: tags (added before the
- * route's own), `deprecated`, `hidden` and `security` (unless the route
- * sets them), and responses and extensions (merged, the route's winning).
- */
-export type GroupOptions = Pick<
+/** What a group's `docs` can say for all of its routes. */
+export type GroupDoc = Pick<
   RouteDoc,
-  'tags' | 'deprecated' | 'hidden' | 'security' | 'responses' | 'extensions'
+  'tags' | 'deprecated' | 'hidden' | 'security' | 'extensions'
 >;
 
-/** Options for one route, the last argument of `route`, `get` and the rest. */
-export interface RouteOptions<E extends HttpEngine = HttpEngine>
-  extends RouteDoc, RouteInput {
+/**
+ * What a group passes on to each of its routes: `responses` (merged, the
+ * route's winning), and in `docs`, tags (added before the route's own),
+ * `deprecated`, `hidden` and `security` (unless the route sets them) and
+ * extensions (merged, the route's winning).
+ */
+export interface GroupOptions {
+  readonly responses?: RouteResponses;
+  /** Documentation only: nothing here changes how a request is handled. */
+  readonly docs?: GroupDoc;
+}
+
+/**
+ * Options for one route, the last argument of `route`, `get` and the rest.
+ * Each changes how a request is handled, except those under `docs`, which
+ * never do. An unknown one is refused.
+ */
+export interface RouteOptions<
+  E extends HttpEngine = HttpEngine,
+> extends RouteInput {
   /**
    * Interceptors for this route only. They run inside the app's and its
    * groups' interceptors, first listed outermost.
    */
   readonly intercept?: readonly InterceptorLike<E>[];
+  /**
+   * The responses the route sends, by status. What the handler returns must
+   * fit them, and is checked at run time with `ApplicationOptions.responses`.
+   */
+  readonly responses?: RouteResponses;
+  /**
+   * Documentation only, such as `{ summary: 'Create a user' }`: nothing here
+   * changes how a request is handled. `security` describes what
+   * `intercept` does; it protects nothing.
+   */
+  readonly docs?: RouteDoc;
 }
 
 /**
  * A route as `app.routes()` lists it: its method, its full path (group
- * prefixes included), its input schemas and its documentation, merged with
- * its groups'. Its handler and interceptors are not listed.
+ * prefixes included), its schemas and its documentation, merged with its
+ * groups'. Its handler and interceptors are not listed.
  */
-export interface RouteInfo extends RouteDoc, RouteInput {
+export interface RouteInfo extends RouteInput {
   readonly method: HttpMethod;
-  /** The full path in the engine's syntax, such as `/admin/shops/:shopId/orders`. */
+  /** The full path, such as `/admin/shops/:shopId/orders`. */
   readonly path: string;
+  readonly responses?: RouteResponses;
+  /** The route's documentation; empty when it has none. */
+  readonly docs: RouteDoc;
 }
 
 /**
@@ -443,11 +468,13 @@ export interface Routes<
    */
   install(module: Module<E>): this;
   /**
-   * Add a route. `path` uses the engine's syntax, such as `/users/:id`.
+   * Add a route. `path` is made of literal segments, `:name` parameters and
+   * a last `*name` wildcard, such as `/users/:id` or `/files/*path`, on
+   * every engine; case and one trailing slash are ignored.
    * `options` can declare input schemas (`body`, `query`, `params`), which
-   * are checked before the handler runs and type what it reads, and
-   * documentation (`summary`, `tags`, `responses`...), which
-   * `app.routes()` lists.
+   * are checked before the handler runs and type what it reads, the
+   * `responses` it sends, and documentation (`docs`), which `app.routes()`
+   * lists.
    */
   route<
     Path extends string,
@@ -523,7 +550,7 @@ export interface Routes<
     define: (group: Routes<JoinPath<Prefix, NoInfer<Path>>, E>) => void,
   ): this;
   /**
-   * Add routes under a path prefix, passing `options` (tags, responses...)
+   * Add routes under a path prefix, passing `options` (`responses`, `docs`)
    * on to each of them.
    */
   group<Path extends string>(
@@ -655,12 +682,6 @@ export interface ApplicationSetup<
   /** Where the app reports; services get it from the container as `Log`. */
   readonly log: Logger;
   /**
-   * The app's converter for schemas without Standard JSON Schema
-   * (`ApplicationOptions.toJsonSchema`), or `undefined`: tools that turn
-   * the routes' schemas into JSON Schema use it too.
-   */
-  readonly toJsonSchema: JsonSchemaConverter | undefined;
-  /**
    * Register the configuration `key` stands for, read from the app's
    * config source (`ApplicationOptions.config`, by default `process.env`)
    * and checked against the key's schema (only its `section` of the source,
@@ -765,28 +786,18 @@ export interface ApplicationOptions {
    */
   readonly log?: Logger;
   /**
-   * What the app does with what each route sends, by the schema its
-   * `responses` give for the status: `'strip'` only drops the fields the
-   * schema's JSON Schema doesn't list, without checking: the cheap leak
-   * guard for production. `'warn'` checks the body, logs a mismatch to
-   * `log` and sends it anyway; `'throw'` fails the request with
-   * `ResponseValidationError`, as if the handler had thrown it (a 500
-   * unless an exception handler maps it). Both check the body as the
-   * client gets it, in its JSON form, so a `Date` is checked as its ISO
-   * string, and a body that passes is sent as the schema returns it, so
-   * fields a `z.object` doesn't list are dropped and can't leak. Defaults
-   * to `'off'`; use `'throw'` in tests and `'strip'` in production, such
-   * as `process.env.NODE_ENV === 'test' ? 'throw' : 'strip'`.
+   * Check what each route sends against the schema its `responses` give for
+   * the status. A body that matches is sent as the schema returns it, in
+   * every environment: defaults and transforms applied, and fields a
+   * `z.object` doesn't list dropped, so they can't leak. The mode says what
+   * a mismatch does: `'warn'` logs it to `log` and sends the body as it is;
+   * `'throw'` fails the request with `ResponseValidationError`, as if the
+   * handler had thrown it, so nothing the schema doesn't allow goes out.
+   * The body is checked as the client gets it, in its JSON form, so a
+   * `Date` is checked as its ISO string. Defaults to `'off'`: nothing is
+   * checked, and bodies are sent as they are.
    */
   readonly responses?: ResponseValidation;
-  /**
-   * Turns schemas that don't implement Standard JSON Schema (function
-   * schemas, or libraries without it) into JSON Schema, for `'strip'` and
-   * for tools that describe the app, such as `@kiotajs/openapi`, which
-   * read it as `app.toJsonSchema`. Zod 4 implements Standard JSON Schema,
-   * so it needs none.
-   */
-  readonly toJsonSchema?: JsonSchemaConverter;
   /**
    * Extra checks, off by default, that catch mistakes the types can't:
    * turn them on in tests.

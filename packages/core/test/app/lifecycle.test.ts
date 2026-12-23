@@ -34,7 +34,7 @@ describe('Lifecycle hooks', () => {
     const events: string[] = [];
     const engine = new (class extends FakeEngine {
       override route(route: EngineRoute<TestRequest, TestResponse>): void {
-        events.push(`route ${route.path}`);
+        events.push(`route ${route.path.text}`);
         super.route(route);
       }
     })();

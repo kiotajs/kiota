@@ -992,28 +992,15 @@ describe('ExpressModule', () => {
     expect(response.headers.get('x-late')).toBe('yes');
   });
 
-  it('refuses a path Express can’t read before the start hooks run', async () => {
-    let started = false;
-    const app = new Application(new ExpressEngine())
-      .get('/users/:', () => 'never')
-      .onStart(() => {
-        started = true;
-      });
-    await expect(app.start()).rejects.toThrow(TypeError);
-    expect(started).toBe(false);
-  });
-
-  it('keeps the routing settings of the app it is given', async () => {
-    const given = express();
-    given.enable('case sensitive routing');
-    const app = new Application(new ExpressEngine({ app: given })).get(
-      '/Users',
-      () => 'ok',
-    );
-    await using client = await testClient(app);
-    expect((await client.get('/Users')).status).toBe(200);
-    expect((await client.get('/users')).status).toBe(404);
-  });
+  it.each(['case sensitive routing', 'strict routing'])(
+    'refuses an app with %s, which would change what paths match',
+    async (setting) => {
+      const app = new Application(
+        new ExpressEngine({ app: express().enable(setting) }),
+      ).get('/', () => 'never');
+      await expect(app.start()).rejects.toThrow(setting);
+    },
+  );
 
   it("can't be installed on an app typed for another engine", () => {
     const module: ExpressModule = () => undefined;

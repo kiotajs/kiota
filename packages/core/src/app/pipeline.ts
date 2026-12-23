@@ -337,10 +337,7 @@ export class RequestPipeline<Req, Res> {
       // It responded itself through `call.response`.
       if (exchange.headersSent()) return undefined;
     }
-    if (
-      error instanceof HttpError ||
-      error instanceof ResponseValidationError
-    ) {
+    if (error instanceof HttpError) {
       trace?.(`${describe(error)} answered with its own response`, error);
       return error.toReply();
     }

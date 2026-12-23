@@ -10,9 +10,11 @@ import { ApplicationError } from './errors.js';
 import { ExceptionHandlers, answerWith } from './exceptions.js';
 import { HttpError } from './http.js';
 import { injectedKeys } from './inject.js';
+import { parsePath, type RoutePath } from './path.js';
 import { ServiceRef } from './service.js';
 import type {
   ExceptionHandler,
+  GroupDoc,
   GroupOptions,
   HandlerLike,
   InterceptorLike,
@@ -30,7 +32,8 @@ type Engine<Req, Res> = HttpEngine<Req, Res>;
 /** A route as the application keeps it until `start`. */
 export interface Route<Req, Res> {
   readonly method: HttpMethod;
-  readonly path: string;
+  /** The full path, group prefixes included. */
+  readonly path: RoutePath;
   readonly handler: HandlerLike<Engine<Req, Res>>;
   /** What `app.routes()` lists for it. */
   readonly info: RouteInfo;
@@ -73,31 +76,41 @@ function assertTarget(value: unknown, method: 'handle' | 'intercept'): void {
 
 const INPUTS = ['body', 'query', 'params'] as const;
 
-/** Every group option. The type makes a missing or extra name an error. */
-const GROUP_OPTIONS = Object.keys({
-  tags: true,
-  deprecated: true,
-  hidden: true,
-  security: true,
-  responses: true,
-  extensions: true,
-} satisfies Record<keyof GroupOptions, true>);
-
-/** Every route option, as `GROUP_OPTIONS`. */
-const ROUTE_OPTIONS = Object.keys({
-  intercept: true,
-  body: true,
-  query: true,
-  params: true,
+/** Every option of a route's `docs`. The type makes a missing or extra name an error. */
+const DOC_OPTIONS = Object.keys({
   summary: true,
   description: true,
   tags: true,
   operationId: true,
   deprecated: true,
   hidden: true,
-  responses: true,
   security: true,
   extensions: true,
+} satisfies Record<keyof RouteDoc, true>);
+
+/** Every option of a group's `docs`. */
+const GROUP_DOC_OPTIONS = Object.keys({
+  tags: true,
+  deprecated: true,
+  hidden: true,
+  security: true,
+  extensions: true,
+} satisfies Record<keyof GroupDoc, true>);
+
+/** Every group option. */
+const GROUP_OPTIONS = Object.keys({
+  responses: true,
+  docs: true,
+} satisfies Record<keyof GroupOptions, true>);
+
+/** Every route option. */
+const ROUTE_OPTIONS = Object.keys({
+  intercept: true,
+  body: true,
+  query: true,
+  params: true,
+  responses: true,
+  docs: true,
 } satisfies Record<keyof RouteOptions, true>);
 
 /**
@@ -112,12 +125,19 @@ function assertKnown(
 ): void {
   for (const name of Object.keys(options)) {
     if (known.includes(name)) continue;
-    const close = known.find((other) => isClose(name, other));
+    const nested = known.includes('docs')
+      ? DOC_OPTIONS.map((option) => `docs.${option}`)
+      : [];
+    const close =
+      known.find((other) => isClose(name, other)) ??
+      nested.find((other) => isClose(`docs.${name}`, other));
     throw new ApplicationError(
       `${of} has no option ${JSON.stringify(name)}. ${
-        close === undefined
-          ? `The options are ${known.join(', ')}.`
-          : `Did you mean ${close}?`
+        known.includes('docs') && DOC_OPTIONS.includes(name)
+          ? `It describes the route: put it under docs, { docs: { ${name}: ... } }.`
+          : close === undefined
+            ? `The options are ${known.join(', ')}.`
+            : `Did you mean ${close}?`
       }`,
     );
   }
@@ -165,12 +185,21 @@ function assertInput(options: RouteInput): void {
   }
 }
 
-/** Throw unless the documentation in `options` has the shapes it should. */
-function assertDoc(options: RouteDoc, of: string): void {
-  // Unknown: plain JavaScript can pass anything.
-  const { tags, security, responses, extensions }: Record<string, unknown> = {
-    ...options,
-  };
+/** Throw unless `responses` is an object, or left out. */
+function assertResponses(responses: unknown, of: string): void {
+  if (responses === undefined) return;
+  if (typeof responses === 'object' && responses !== null) return;
+  throw new ApplicationError(`${of} responses must be an object.`);
+}
+
+/** Throw unless `docs` has the shapes it should, and only options in `known`. */
+function assertDocs(docs: unknown, known: readonly string[], of: string): void {
+  if (docs === undefined) return;
+  if (typeof docs !== 'object' || docs === null) {
+    throw new ApplicationError(`${of} docs must be an object.`);
+  }
+  assertKnown(docs, known, `${of} docs`);
+  const { tags, security, extensions } = docs as Record<string, unknown>;
   if (
     security !== undefined &&
     !(Array.isArray(security) && security.every(isRequirement))
@@ -188,13 +217,11 @@ function assertDoc(options: RouteDoc, of: string): void {
   ) {
     throw new ApplicationError(`${of} tags must be an array of strings.`);
   }
-  for (const [name, value] of [
-    ['responses', responses],
-    ['extensions', extensions],
-  ] as const) {
-    if (value !== undefined && (typeof value !== 'object' || value === null)) {
-      throw new ApplicationError(`${of} ${name} must be an object.`);
-    }
+  if (
+    extensions !== undefined &&
+    (typeof extensions !== 'object' || extensions === null)
+  ) {
+    throw new ApplicationError(`${of} extensions must be an object.`);
   }
 }
 
@@ -212,8 +239,19 @@ function isRequirement(value: unknown): boolean {
   );
 }
 
+/** `group`'s responses passed on to its routes, with `own` on top, as an option to spread. */
+function mergeResponses(
+  group: GroupOptions,
+  own: GroupOptions,
+): Pick<GroupOptions, 'responses'> {
+  if (group.responses === undefined && own.responses === undefined) return {};
+  return {
+    responses: Object.freeze({ ...group.responses, ...own.responses }),
+  };
+}
+
 /** `group`'s documentation passed on to its routes, then `own` on top. */
-function mergeDoc(group: GroupOptions, own: RouteDoc): RouteDoc {
+function mergeDocs(group: GroupDoc = {}, own: RouteDoc = {}): RouteDoc {
   const tags = [...new Set([...(group.tags ?? []), ...(own.tags ?? [])])];
   const doc: Record<string, unknown> = {
     ...pick(own, ['summary', 'description', 'operationId']),
@@ -235,13 +273,10 @@ function mergeDoc(group: GroupOptions, own: RouteDoc): RouteDoc {
       ),
     );
   }
-  if (group.responses !== undefined || own.responses !== undefined) {
-    doc.responses = Object.freeze({ ...group.responses, ...own.responses });
-  }
   if (group.extensions !== undefined || own.extensions !== undefined) {
     doc.extensions = Object.freeze({ ...group.extensions, ...own.extensions });
   }
-  return doc;
+  return Object.freeze(doc);
 }
 
 /** The entries of `value` named in `keys` that are set. */
@@ -283,7 +318,8 @@ export class RouteGroup<Req, Res> implements Routes<string, Engine<Req, Res>> {
   readonly #exceptions = new ExceptionHandlers<Req, Res>();
   /** The enclosing groups' exception handlers, nearest first. */
   readonly #outerExceptions: readonly ExceptionHandlers<Req, Res>[];
-  readonly #doc: GroupOptions;
+  /** What it passes on to its routes, its outer groups' included. */
+  readonly #options: GroupOptions;
   readonly #add: (route: Route<Req, Res>) => void;
   readonly #assertConfiguring: (action: string) => void;
   readonly #install: Installer<Req, Res>;
@@ -292,7 +328,7 @@ export class RouteGroup<Req, Res> implements Routes<string, Engine<Req, Res>> {
     prefix: string,
     outer: readonly (readonly InterceptorLike<Engine<Req, Res>>[])[],
     outerExceptions: readonly ExceptionHandlers<Req, Res>[],
-    doc: GroupOptions,
+    options: GroupOptions,
     add: (route: Route<Req, Res>) => void,
     assertConfiguring: (action: string) => void,
     install: Installer<Req, Res>,
@@ -300,7 +336,7 @@ export class RouteGroup<Req, Res> implements Routes<string, Engine<Req, Res>> {
     this.prefix = prefix;
     this.#outer = outer;
     this.#outerExceptions = outerExceptions;
-    this.#doc = doc;
+    this.#options = options;
     this.#add = add;
     this.#assertConfiguring = assertConfiguring;
     this.#install = install;
@@ -380,13 +416,15 @@ export class RouteGroup<Req, Res> implements Routes<string, Engine<Req, Res>> {
     const own = [...(options.intercept ?? [])];
     for (const interceptor of own) assertTarget(interceptor, 'intercept');
     assertInput(options);
-    assertDoc(options, "A route's");
-    const full = joinPath(this.prefix, path);
+    assertResponses(options.responses, "A route's");
+    assertDocs(options.docs, DOC_OPTIONS, "A route's");
+    const full = parsePath(joinPath(this.prefix, path));
     const info: RouteInfo = Object.freeze({
       method,
-      path: full,
+      path: full.text,
       ...pick(options, INPUTS),
-      ...mergeDoc(this.#doc, options),
+      ...mergeResponses(this.#options, options),
+      docs: mergeDocs(this.#options.docs, options.docs),
     });
     this.#add({
       method,
@@ -486,12 +524,16 @@ export class RouteGroup<Req, Res> implements Routes<string, Engine<Req, Res>> {
       );
     }
     assertKnown(options, GROUP_OPTIONS, 'A group');
-    assertDoc(options, "A group's");
+    assertResponses(options.responses, "A group's");
+    assertDocs(options.docs, GROUP_DOC_OPTIONS, "A group's");
     const group = new RouteGroup(
       joinPath(this.prefix, prefix),
       this.#chain(),
       this.#exceptionChain(),
-      mergeDoc(this.#doc, options),
+      {
+        ...mergeResponses(this.#options, options),
+        docs: mergeDocs(this.#options.docs, options.docs),
+      },
       this.#add,
       this.#assertConfiguring,
       this.#install,

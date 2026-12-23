@@ -18,4 +18,5 @@ export type {
 export type { RequestView } from './app/request.js';
 export { createCall } from './app/call.js';
 export type { CallSource, CreateCallOptions, EngineCall } from './app/call.js';
-export { isPlainPath, matchPath } from './app/path-syntax.js';
+export { matchPath, parsePath } from './app/path.js';
+export type { PathSegment, RoutePath } from './app/path.js';

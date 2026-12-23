@@ -72,10 +72,11 @@ with its `TestExchange`, and `packages/express/src/engine.ts` is a full one on a
 `@kiotajs/core/engine` also has the core's own request plumbing, for an engine or a test tool that does part of the
 app's work itself:
 
-- `matchPath(pattern, path)` matches a request path against a route path in the syntax the app's route checks read
-  (literal segments, `:name` and a last `*name`, as Express matches them: one trailing slash ignored, literals in any
-  case), returning the decoded parameters or `undefined`, and throwing a `URIError` for a malformed escape.
-  `isPlainPath(pattern)` says whether a route path uses only that syntax. `TestEngine` routes with them.
+- `matchPath(route, path)` matches a request path against a route's path, returning the decoded parameters or
+  `undefined`, and throwing a `URIError` for a malformed escape. `TestEngine` routes with it.
+- `parsePath(text)` reads a route path into what an engine's `route` gets as `route.path`: `text`, and `segments`, each
+  a `literal`, a `param` or a last `wildcard`. The app has checked the path by then, so an engine whose router has
+  another syntax writes its own from the segments.
 - `createCall(source, { scope, log, input? })` builds a `Call` the way the app builds one, from the reading half of
   an exchange (`request`, `response`, `readRequest`, `readBody`, and optionally `readRawBody` and `signal`), and
   returns it with `headers()`, what its `setHeader` and `appendHeader` gave. `testCall` is made with it, so a unit test's call behaves as a

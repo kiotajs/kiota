@@ -44,27 +44,27 @@ What the handler returns is the response (see [Responses](responses.md)), and wh
 
 ## Path patterns
 
-Paths use the engine's syntax. On Express 5, and on `TestEngine`, which matches as Express does:
+A path has the same syntax on every engine, and a route with any other is refused when it is added, with
+`ApplicationError`:
 
-- a literal segment matches itself: `/users`;
-- `:name` captures one segment, read with `call.params.name` (typed from the path, see
+- a literal segment matches itself, in any case: `/users`;
+- `:name` captures one whole segment, read with `call.params.name` (typed from the path, see
   [Requests](requests.md#reading-the-request)): `/users/:id`;
-- `*name` captures the rest of the path: `/files/*path`. Express gives it as an array of segments, and the call joins
-  them with `/`;
-- case, and one trailing slash, are ignored.
+- `*name` captures the rest of the path, slashes included, and comes last: `/files/*path`;
+- one trailing slash is ignored.
 
-Express has more syntax, such as optional groups (`/users{/:id}`). [The Express engine](express.md) supports all of it,
-while `TestEngine` refuses it at `start`.
+There are no optional parts, patterns or parameters inside a segment. Add two routes for `/users` and `/users/:id`, and
+take `/files/:file` apart in the handler, or check it with a [`params` schema](requests.md#declare-the-input), where only
+some names are valid. A name is a JavaScript identifier, used once in a path, its group's prefixes included.
 
 ## Route order
 
 - Two routes with the same method and path are refused when the second is added, with `ApplicationError`: the second
-  would never run. Paths compare as Express matches them, ignoring case, one trailing slash and parameter names, so
+  would never run. Paths compare as they match, ignoring case, one trailing slash and parameter names, so
   `/users/:id` and `/Users/:name/` are the same route.
-- Routes match in the order they were added, as on Express, so a route that an earlier one matches entirely is refused
+- Routes match in the order they were added, so a route that an earlier one matches entirely is refused
   too, with `ApplicationError`: after `/users/:id`, `/users/me` would never run, and after `/files/*path`,
-  `/files/readme` wouldn't either. Add the more specific route first. Only literal segments, whole-segment `:name`
-  parameters and a last `*name` are compared; a path with other Express syntax, such as `{.:format}`, isn't checked.
+  `/files/readme` wouldn't either. Add the more specific route first.
 - A `GET` route answers `HEAD` requests too, without a body, and the first route that matches wins, so a `HEAD` route added
   after a `GET` route for the same path is refused the same way. Add the `HEAD` route first.
 
@@ -177,15 +177,19 @@ try {
 
 ## Describe routes
 
-Route options can also carry documentation, which kiota keeps and changes nothing with: `summary`, `description`,
-`tags`, `operationId`, `deprecated`, `hidden` (leave it out of generated documents), `security` (OpenAPI security
-requirements, such as `[{ bearerAuth: [] }]`, or `[]` for a public route), `responses` by status (a schema, or
-`{ description, schema?, contentType?, headers? }`) and `extensions`, free-form entries for other tools. An option
-kiota doesn't know, such as a misspelled `intercept`, is refused when the route or group is added.
+Two route options say what a route does, beside [its input](requests.md#declare-the-input):
 
-`app.group(prefix, options, define)` passes `tags`, `deprecated`, `hidden`, `security`, `responses` and `extensions` on
-to every route in the group: tags are added before the route's own, and the route's own values win (a route's
-`security` replaces the group's).
+- `responses`, what it answers by status: a schema, or `{ description, schema?, contentType?, headers? }`. kiota checks
+  handlers against them [as it compiles, and at run time if asked](responses.md#check-responses-against-their-schemas).
+- `docs`, which only describes, and changes nothing: `summary`, `description`, `tags`, `operationId`, `deprecated`,
+  `hidden` (leave it out of generated documents), `security` (OpenAPI security requirements, such as
+  `[{ bearerAuth: [] }]`, or `[]` for a public route) and `extensions`, free-form entries for other tools.
+
+An option kiota doesn't know, such as a misspelled `intercept`, is refused when the route or group is added.
+
+`app.group(prefix, options, define)` takes `responses` and `docs` for every route in the group, with the `tags`,
+`deprecated`, `hidden`, `security` and `extensions` of `docs`: tags are added before the route's own, and the route's own
+values win (a route's `security` replaces the group's).
 
 `app.routes()` lists the routes added so far, with their full paths, [declared input](requests.md#declare-the-input)
 and merged documentation, never their handlers. Tools that describe the app, such as an OpenAPI generator, read it. A
@@ -199,19 +203,21 @@ import { ExpressEngine } from '@kiotajs/express';
 const Order = z.object({ id: z.string() });
 
 const app = new Application(new ExpressEngine())
-  .get('/health', () => 'ok', { hidden: true })
+  .get('/health', () => 'ok', { docs: { hidden: true } })
   .group(
     '/admin',
-    { tags: ['admin'], responses: { 401: { description: 'Not signed in' } } },
+    {
+      responses: { 401: { description: 'Not signed in' } },
+      docs: { tags: ['admin'] },
+    },
     (admin) => {
       admin.post('/orders', () => ({ id: 'o1' }), {
-        summary: 'Create an order',
-        tags: ['orders'],
         body: z.object({ cartId: z.string() }),
         responses: {
           201: Order,
           409: { description: 'Cart already completed' },
         },
+        docs: { summary: 'Create an order', tags: ['orders'] },
       });
     },
   );
@@ -220,7 +226,7 @@ for (const route of app.routes()) {
   console.log(
     route.method,
     route.path,
-    route.tags,
+    route.docs.tags,
     Object.keys(route.responses ?? {}),
   );
 }

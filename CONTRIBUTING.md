@@ -55,10 +55,10 @@ with `await using`.
     - `pipeline.ts`: running one request (scope, interceptor chain, error recovery)
     - `exceptions.ts`: `exception()` handlers; `errors.ts`: `ApplicationError`
     - `call.ts`: building the `Call` for one request; `headers.ts`: the headers it adds to the response; `inject.ts`: `inject()`
-    - `path-syntax.ts`: the path syntax the core understands and `matchPath`; `paths.ts`: the duplicate and
-      hidden-route checks; `params.ts`: path parameter types
-    - `responses.ts`: checking what is sent against `responses`, with `project.ts` trimming it for `'strip'`;
-      `returns.ts`: the same check at compile time (`CheckReturn`, `JsonOf`); `json-schema.ts`: schemas as JSON Schema
+    - `path.ts`: the route path syntax, matching, and the duplicate and hidden-route checks; `params.ts`: path parameter
+      types
+    - `responses.ts`: checking what is sent against `responses`; `returns.ts`: the same check at compile time
+      (`CheckReturn`, `JsonOf`); `json-value.ts`: a body as its JSON
     - `http.ts` (`Reply`, `HttpError`), `schema.ts` (`Schema` and the checks for bodies, params and config),
       `request.ts` (`RequestView`, reading the query), `config.ts` (`app.config`, `readConfig`), `log.ts` (`Logger`, `Log`), `engine.ts` (the `HttpEngine` interface)
   - `test/di/` has one file per container feature, with shared fixtures; `test/app/` has one file per `Application`
@@ -68,8 +68,8 @@ with `await using`.
   run over real HTTP, with `engineChecks` and `testClient`
 - `packages/testing/` (`@kiotajs/testing`): `testClient`, `testCall`, `testLogger`, the in-memory `TestEngine` and `engineChecks`
   (`conformance.ts`), the behaviours every engine must have
-- `packages/openapi/` (`@kiotajs/openapi`): `buildOpenApi` (`document.ts`), the `openapi` module (`module.ts`), path
-  conversion (`paths.ts`) and JSON Schema conversion and components (`schemas.ts`); its tests check each document with
+- `packages/openapi/` (`@kiotajs/openapi`): `buildOpenApi` (`document.ts`), the `openapi` module (`module.ts`) and
+  JSON Schema conversion and components (`schemas.ts`); its tests check each document with
   an OpenAPI 3.1 validator
 - `docs/`: the documentation, one page per topic, with the container's pages in `docs/di/`; `test/docs.test.ts`
   type-checks and runs every example in it and in the README, and `test/docs-node.mjs` runs them on plain Node.js

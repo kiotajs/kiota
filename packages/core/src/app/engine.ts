@@ -1,6 +1,7 @@
 import type { Key } from '../di/index.js';
 import type { HttpError, Reply } from './http.js';
 import type { Logger } from './log.js';
+import type { RoutePath } from './path.js';
 import type { RequestView } from './request.js';
 
 /** The HTTP methods an application can route. */
@@ -164,7 +165,12 @@ export interface EngineExchange<Req = unknown, Res = unknown> {
  */
 export interface EngineRoute<Req = unknown, Res = unknown> {
   readonly method: HttpMethod;
-  readonly path: string;
+  /**
+   * The path to match, parsed: its `segments`, or its `text` for a server
+   * whose router reads `/users/:id` and `/files/*path` the same way. It
+   * matches ignoring case and one trailing slash (see `matchPath`).
+   */
+  readonly path: RoutePath;
   handle(exchange: EngineExchange<Req, Res>): Promise<void>;
 }
 
@@ -198,7 +204,7 @@ export interface HttpEngine<Req = unknown, Res = unknown> {
   readonly response: Key<Res>;
   /**
    * Add a route. Called for every route as the application starts, before
-   * its start hooks and `start`; throw for a path the engine can't serve.
+   * its start hooks and `start`.
    * Requests go to the first route added that matches. A `GET` route also
    * answers `HEAD` requests, without a body.
    */

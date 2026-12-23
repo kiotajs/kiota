@@ -188,7 +188,7 @@ With a status that may be one of several, as in `reply(found ? 200 : 404, found 
 say which body goes with which status, so each body need only fit one of them.
 
 Left unchecked, since the types can't tell: a handler typed to return `unknown` (write `(): unknown => ...` to opt out)
-or only `object`, properties typed `any` or `unknown`, a `service(...)` handler, a status that is only a `number`
+or only `object`, properties typed `any` or `unknown`, a status that is only a `number`
 (`reply(status, body)` with a variable), statuses the route doesn't document with a schema, its groups' `responses`,
 binary bodies, streams, `undefined`, `responded` and `HttpError`s. The run-time check covers them.
 
@@ -199,35 +199,21 @@ instead, make the response schemas strict (`z.strictObject`).
 ### At run time
 
 Set the app's `responses` option and it checks each response against the schema documented for the status it is sent
-with. A body that passes is sent as the schema returns it: a `z.object`
-drops the fields it doesn't list, so an internal field (a password hash, a cost price) can't leak into a response
-whose schema leaves it out. A `z.looseObject` keeps them. Interceptors around the handler see the body the schema
-returned, too.
+with. In every mode but `'off'`, a body that passes is sent as the schema returns it, defaults and transforms applied,
+so tests and production send the same bytes. A `z.object` drops the fields it doesn't list: an internal field (a
+password hash, a cost price) can't leak into a response whose schema leaves it out. A `z.looseObject` keeps them.
+Interceptors around the handler see the body the schema returned, too. The mode only says what a mismatch does:
 
 - `'throw'` fails the request with `ResponseValidationError`, as if the handler had thrown it: interceptors see it
-  thrown from `next.handle` (so a transaction interceptor rolls back), it is in the log and in `onResponse`'s
-  `info.error`, and it is answered with a `500` whose Problem Details say what didn't match: the message as `detail`,
-  the route, and each issue under `errors` (as a `400` lists them), so a failing test shows why. Like an `HttpError`, it
-  goes only to an [exception handler](errors.md#exception-handlers) for `ResponseValidationError` itself, never to a
-  catch-all such as `exception(Error, 500)`. A body the check can't handle (one `JSON.stringify` throws on, such as a
-  `BigInt`) fails the request too. Use it in tests, since the `500` tells the client about your schemas.
+  thrown from `next.handle` (so a transaction interceptor rolls back), your
+  [exception handlers](errors.md#exception-handlers) can answer it, and otherwise it goes to the engine as any error
+  nobody answers. Express logs it and answers a `500` that says nothing about your schemas; `TestEngine` rejects with
+  it, so a failing test shows what didn't match. A body the check can't handle (one `JSON.stringify` throws on, such as
+  a `BigInt`) fails the request too. Use it in tests.
 - `'warn'` logs the mismatch to [`app.log`](logging.md) and sends the failing body as it is. It never fails a request: a
-  body the check can't handle is logged too. Each checked response costs a walk to its JSON form and a schema parse.
-- `'strip'` only drops the fields the schema doesn't list, without checking anything else: a wrong type goes out as it
-  is. It trims by the schema's JSON Schema (as [`@kiotajs/openapi`](openapi.md) documents it), built once per schema,
-  so it costs one walk over the body. A schema without JSON Schema (Standard JSON Schema, which Zod 4 has, or the app's
-  `toJsonSchema` option, which converts the others) is checked as with `'warn'` instead, and the log says so once. Use it in production, as the leak guard:
-  `responses: process.env.NODE_ENV === 'test' ? 'throw' : 'strip'`.
-- `'off'`, the default, checks nothing.
-
-What `'strip'` keeps follows the JSON Schema: an object keeps the fields its `properties` list, and the others only when
-`additionalProperties` allows them (as for `z.looseObject` and `z.record`); arrays, tuples, `$ref`s and intersections
-are followed, and an object under a union keeps the fields any branch lists. A value the schema says nothing about, such
-as a `Date` under a string schema, goes out as it is. A field its schema doesn't list is dropped even when the JSON
-Schema leaves `additionalProperties` out, which in plain JSON Schema allows it: that matches Zod's `z.object`, and
-dropping is the safe side for a leak guard. With a library whose objects keep unknown keys by default, `'warn'` and
-`'strip'` can then differ; say so in the schema (an open object) to keep them. The projectors are built as the app
-starts, so a schema that can't become a JSON Schema, such as one with `z.date()`, is reported in the log then.
+  body the check can't handle is logged too. Use it in production:
+  `responses: process.env.NODE_ENV === 'test' ? 'throw' : 'warn'`.
+- `'off'`, the default, checks nothing and sends what the handler returned.
 
 ```ts
 import { z } from 'zod';
@@ -252,9 +238,10 @@ const app = new Application(engine, { responses: 'throw' })
 await app.start();
 try {
   console.log((await engine.get('/orders/o1')).status); // 200
-  const { status, body } = await engine.post('/orders');
-  console.log(status, (body as { detail: string }).detail);
-  // 500 POST /orders sent 201, which doesn't match its schema:
+  await engine.post('/orders');
+} catch (error) {
+  console.log((error as Error).message);
+  // POST /orders sent 201, which doesn't match its schema:
   //   - id: Invalid input: expected string, received number
   //   - placedAt: Invalid input: expected string, received undefined
 } finally {
@@ -277,8 +264,8 @@ What is checked:
 - **Only a status the route documents with a schema**, its own or its groups'. Other statuses, the `default` entry,
   empty bodies, binary bodies (a `Buffer` or `Uint8Array`) and streams are left alone. A string is checked as it is.
 
-The check runs the schema on every response, so it costs time on each request: keep `'throw'` and `'warn'` for tests and
-staging unless the cost is fine.
+Each checked response costs a walk to its JSON form and a run of the schema. Where that matters, on a route that sends
+very large lists, say, document the status without a schema (`{ description }`), or turn the check off.
 
 ## Response hooks
 

@@ -26,10 +26,9 @@ import {
   levelEnabled,
   type Logger,
 } from './log.js';
-import { routeKey, shadows } from './paths.js';
+import { hides, samePath } from './path.js';
 import { RequestPipeline } from './pipeline.js';
 import { ResponseChecker, type ResponseValidation } from './responses.js';
-import type { JsonSchemaConverter } from './json-schema.js';
 import {
   RouteGroup,
   assertKeysRegistered,
@@ -85,7 +84,6 @@ export class Application<E extends HttpEngine = HttpEngine>
   /** `engine`, typed by its request and response objects. */
   readonly #engine: Engine<E>;
   readonly log: Logger;
-  readonly toJsonSchema: JsonSchemaConverter | undefined;
   readonly prefix: string = '';
   readonly #routes: Route<RequestOf<E>, ResponseOf<E>>[] = [];
   readonly #root: RouteGroup<RequestOf<E>, ResponseOf<E>>;
@@ -120,7 +118,6 @@ export class Application<E extends HttpEngine = HttpEngine>
     this.#checkResponses = checkResponseValidation(options.responses ?? 'off');
     this.#configSource = options.config ?? process.env;
     this.log = options.log ?? consoleLogger();
-    this.toJsonSchema = checkConverter(options.toJsonSchema);
     this.container.value(Log, this.log);
     this.#root = new RouteGroup<RequestOf<E>, ResponseOf<E>>(
       '',
@@ -168,7 +165,6 @@ export class Application<E extends HttpEngine = HttpEngine>
       container: this.container,
       engine: this.engine,
       log: this.log,
-      toJsonSchema: this.toJsonSchema,
       routes: () => this.routes(),
       install: own('install'),
       intercept: own('intercept'),
@@ -419,12 +415,7 @@ export class Application<E extends HttpEngine = HttpEngine>
       this.container,
       scopeValues,
     );
-    const responses = new ResponseChecker(
-      this.#checkResponses,
-      this.log,
-      this.toJsonSchema,
-    );
-    responses.prepare(this.#routes.map((route) => route.info));
+    const responses = new ResponseChecker(this.#checkResponses, this.log);
     const pipeline = new RequestPipeline(
       this.#engine,
       this.container,
@@ -436,7 +427,7 @@ export class Application<E extends HttpEngine = HttpEngine>
       const interceptors = route.interceptors.flat();
       this.#trace(() => {
         const count = interceptors.length;
-        return `Route ${route.method} ${route.path}${count === 0 ? '' : `, with ${String(count)} interceptor${count === 1 ? '' : 's'}`}`;
+        return `Route ${route.method} ${route.path.text}${count === 0 ? '' : `, with ${String(count)} interceptor${count === 1 ? '' : 's'}`}`;
       });
       const target = pipeline.target({
         handler: route.handler,
@@ -606,37 +597,24 @@ export class Application<E extends HttpEngine = HttpEngine>
   }
 
   /**
-   * Keep `route`, unless a route added before it, with the same method,
-   * matches every path it does: it would never run. Engines match routes in
-   * the order they were added, and paths compare as Express matches them:
-   * ignoring case, one trailing slash and the names of parameters.
+   * Keep `route`, unless a route added before it answers every request it
+   * would: it would never run, since the first route that matches wins and
+   * a `GET` route answers `HEAD` too.
    */
   #addRoute(route: Route<RequestOf<E>, ResponseOf<E>>): void {
-    const key = routeKey(route);
-    if (this.#routes.some((other) => routeKey(other) === key)) {
+    const name = `${route.method} ${route.path.text}`;
+    for (const earlier of this.#routes) {
+      const asGet = route.method === 'HEAD' && earlier.method === 'GET';
+      if (earlier.method !== route.method && !asGet) continue;
+      const same = samePath(earlier.path, route.path);
+      if (!same && !hides(earlier.path, route.path)) continue;
+      const other = `${earlier.method} ${earlier.path.text}`;
       throw new ApplicationError(
-        `The route ${route.method} ${route.path} is already registered; a second one would never run.`,
-      );
-    }
-    const hiding = this.#routes.find((earlier) => shadows(earlier, route));
-    if (hiding !== undefined) {
-      throw new ApplicationError(
-        `The route ${route.method} ${route.path} would never run: ${hiding.method} ${hiding.path}, added before it, matches every path it does. Add the more specific route first.`,
-      );
-    }
-    // A GET route also answers HEAD, and the first route that matches wins,
-    // so a HEAD route after a GET one would never run.
-    const get =
-      route.method === 'HEAD'
-        ? this.#routes.find((earlier) => {
-            if (earlier.method !== 'GET') return false;
-            const asHead = { ...earlier, method: 'HEAD' as const };
-            return routeKey(asHead) === key || shadows(asHead, route);
-          })
-        : undefined;
-    if (get !== undefined) {
-      throw new ApplicationError(
-        `The route HEAD ${route.path} would never run: GET ${get.path}, added before it, also answers HEAD requests for every path it matches. Add the HEAD route first.`,
+        asGet
+          ? `The route ${name} would never run: ${other}, added before it, also answers HEAD requests for every path it matches. Add the HEAD route first.`
+          : same
+            ? `The route ${name} is already registered${other === name ? '' : ` as ${other}`}; a second one would never run.`
+            : `The route ${name} would never run: ${other}, added before it, matches every path it does. Add the more specific route first.`,
       );
     }
     this.#routes.push(route);
@@ -651,27 +629,10 @@ export class Application<E extends HttpEngine = HttpEngine>
   }
 }
 
-/** `convert`, if it is a converter or nothing. */
-function checkConverter(
-  convert: JsonSchemaConverter | undefined,
-): JsonSchemaConverter | undefined {
-  // Unknown: plain JavaScript can pass anything.
-  const given: unknown = convert;
-  if (given === undefined || typeof given === 'function') return convert;
-  throw new ApplicationError('toJsonSchema must be a function.');
-}
-
 /** `mode`, if it is a `ResponseValidation`. */
 function checkResponseValidation(mode: unknown): ResponseValidation {
-  if (
-    mode === 'off' ||
-    mode === 'strip' ||
-    mode === 'warn' ||
-    mode === 'throw'
-  ) {
-    return mode;
-  }
+  if (mode === 'off' || mode === 'warn' || mode === 'throw') return mode;
   throw new ApplicationError(
-    `responses must be 'off', 'strip', 'warn' or 'throw', not ${String(mode)}.`,
+    `responses must be 'off', 'warn' or 'throw', not ${String(mode)}.`,
   );
 }

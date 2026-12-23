@@ -23,7 +23,6 @@ export {
   type ResponseValidation,
 } from './responses.js';
 export type { ValidationIssue, Schema, StandardSchema } from './schema.js';
-export type { JsonSchema, JsonSchemaConverter } from './json-schema.js';
 export type { HttpErrorOptions, ResponseHeaders } from './http.js';
 export type { RequestView } from './request.js';
 export type { Params, PathParams } from './params.js';
@@ -34,6 +33,7 @@ export type {
   Call,
   CallInput,
   ExceptionHandler,
+  GroupDoc,
   GroupOptions,
   HandlerFunction,
   HandlerLike,

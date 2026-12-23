@@ -10,6 +10,4 @@ Corrections that make mistakes fail early.
 
 **`HttpError` takes a `type`.** `new HttpError(409, 'Sold out', { type: 'https://example.com/problems/out-of-stock' })` sends it as the Problem Details' `type`, which is `about:blank` otherwise.
 
-**Fewer false duplicates.** `/files/:name.json` and `/files/:name.xml`, or `/:from-:to` and `/:id`, no longer count as the same route.
-
 Requests are also cheaper: a scope's values no longer record where they were set, so errors about them have no `sites` entry for them.

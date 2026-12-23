@@ -23,7 +23,7 @@ describe('openapi()', () => {
     const engine = new TestEngine();
     await using app = new Application(engine)
       .install(openapi({ info }))
-      .get('/items/:id', () => 'item', { summary: 'An item' });
+      .get('/items/:id', () => 'item', { docs: { summary: 'An item' } });
     await app.start();
 
     const response = await engine.get('/openapi.json');
@@ -67,56 +67,18 @@ describe('openapi()', () => {
     expect(paths).toEqual([['/admin', '/admin/orders'], ['/admin']]);
   });
 
-  it('matches a prefix against expanded paths, in Express syntax', () => {
+  it('matches a prefix by whole segments', () => {
     const app = new Application(new TestEngine())
-      .get('/admin{/:id}', () => 'admin')
+      .get('/admin/:id', () => 'admin')
       .get('/shops/:shopId/orders', () => [])
       .get('/shops', () => []);
     const paths = (prefix: string): string[] =>
       Object.keys(buildDocument(app.routes(), { info }, prefix).paths);
 
-    expect(paths('/admin')).toEqual(['/admin/{id}', '/admin']);
-    expect(paths('admin/')).toEqual(['/admin/{id}', '/admin']);
-    expect(paths('/admin/:id')).toEqual(['/admin/{id}']);
-    expect(paths('/shops/:shopId')).toEqual(['/shops/{shopId}/orders']);
-    expect(paths('/')).toHaveLength(4);
-  });
-
-  it("converts schemas with the app's toJsonSchema unless given one", async () => {
-    const bare = (value: unknown): { id: string } => value as { id: string };
-    const documents: OpenApiDocument[] = [];
-    const engine = new TestEngine();
-    await using app = new Application(engine, {
-      toJsonSchema: (schema) =>
-        schema === bare ? { type: 'object', title: 'app' } : undefined,
-    })
-      .install(
-        openapi({ info, path: false, onBuild: (d) => documents.push(d) }),
-      )
-      .install(
-        openapi({
-          info,
-          path: false,
-          toJsonSchema: () => ({ type: 'object', title: 'own' }),
-          onBuild: (d) => documents.push(d),
-        }),
-      )
-      .post('/items', () => 'ok', { body: bare });
-    await app.start();
-
-    const titles = documents.map(
-      (document) =>
-        (
-          document.paths['/items'] as {
-            post: {
-              requestBody: {
-                content: Record<string, { schema: { title: string } }>;
-              };
-            };
-          }
-        ).post.requestBody.content['application/json']?.schema.title,
-    );
-    expect(titles).toEqual(['app', 'own']);
+    expect(paths('/admin')).toEqual(['/admin/{id}']);
+    expect(paths('/admin/:id/')).toEqual(['/admin/{id}']);
+    expect(paths('/shop')).toEqual([]);
+    expect(paths('/')).toHaveLength(3);
   });
 
   it('serves a document installed in a group behind its interceptors', async () => {

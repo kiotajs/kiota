@@ -123,16 +123,13 @@ export class ExpressEngine implements HttpEngine<Request, Response> {
   /**
    * Keep the route, and add it to `app` as the engine starts: middleware
    * added to `app` before then, such as in an `onStart` hook, runs before
-   * every route. A path Express can't read throws now, not then.
+   * every route. Express reads kiota's path syntax the same way.
    */
   route(route: EngineRoute<Request, Response>): void {
     const verb = method(route.method);
-    // Express reads the path as a route is added: try it on a router of
-    // its own, so a bad path fails here.
-    express.Router()[verb](route.path, noop);
     const handler = this.#middleware((exchange) => route.handle(exchange));
     this.#routes.push(() => {
-      this.app[verb](route.path, handler);
+      this.app[verb](route.path.text, handler);
     });
   }
 
@@ -168,6 +165,15 @@ export class ExpressEngine implements HttpEngine<Request, Response> {
     if (this.#server !== undefined) {
       return Promise.reject(new Error('The Express engine already started.'));
     }
+    for (const setting of ['case sensitive routing', 'strict routing']) {
+      if (this.app.enabled(setting)) {
+        return Promise.reject(
+          new Error(
+            `The Express app has "${setting}" on, but kiota's routes ignore case and a trailing slash on every engine. Turn it off, or put the routes that need it on an express.Router of their own.`,
+          ),
+        );
+      }
+    }
     this.#log = options.log;
     for (const add of this.#routes.splice(0)) add();
     return new Promise((resolve, reject) => {
@@ -182,6 +188,11 @@ export class ExpressEngine implements HttpEngine<Request, Response> {
         resolve({ host: address, port });
       };
       const server = createServer((req, res) => {
+        // Node.js throws away a body nobody read, so that the connection can
+        // carry the next request. Deno leaves it, and that request hangs.
+        res.once('finish', () => {
+          if (!req.readableDidRead) req.resume();
+        });
         this.#serve(req, res);
       });
       server.once('error', listening);
@@ -496,10 +507,6 @@ function clientGone(): DOMException {
     'AbortError',
   );
 }
-
-const noop: RequestHandler = (_request, _response, next) => {
-  next();
-};
 
 function method(name: HttpMethod): Lowercase<HttpMethod> {
   return name.toLowerCase() as Lowercase<HttpMethod>;

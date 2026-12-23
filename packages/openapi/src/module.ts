@@ -42,14 +42,12 @@ export function openapi<E extends HttpEngine = HttpEngine>(
     const { path = '/openapi.json', onBuild, ...build } = options;
     // Installed in a group, only the group's routes.
     const prefix = app.prefix === '' ? undefined : app.prefix;
-    const toJsonSchema = build.toJsonSchema ?? app.toJsonSchema;
     app.onStart(async () => {
       // Its own route is `hidden`, so it is left out.
       document = buildDocument(
         app.routes(),
         {
           ...build,
-          ...(toJsonSchema === undefined ? {} : { toJsonSchema }),
           onWarning:
             build.onWarning ??
             ((message) => {
@@ -62,8 +60,7 @@ export function openapi<E extends HttpEngine = HttpEngine>(
     });
     if (path !== false) {
       app.get(path, () => document, {
-        hidden: true,
-        summary: 'This OpenAPI document',
+        docs: { hidden: true, summary: 'This OpenAPI document' },
       });
     }
   };

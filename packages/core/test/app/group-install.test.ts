@@ -25,7 +25,7 @@ describe('Modules installed in a group', () => {
     const engine = new FakeEngine();
     const prefixes: string[] = [];
     await using app = new Application(engine)
-      .group('/api', { tags: ['api'] }, (api) => {
+      .group('/api', { docs: { tags: ['api'] } }, (api) => {
         api
           .intercept(
             async (call, next) => `api ${String(await next.handle(call))}`,
@@ -44,7 +44,7 @@ describe('Modules installed in a group', () => {
     expect((await engine.send('GET', '/api/more')).body).toBe('api [more]');
     // The module's interceptor stays in the group.
     expect((await engine.send('GET', '/outside')).body).toBe('outside');
-    expect(app.routes().map(({ path, tags }) => [path, tags])).toEqual([
+    expect(app.routes().map(({ path, docs }) => [path, docs.tags])).toEqual([
       ['/api/hi', ['api']],
       ['/api/more', ['api']],
       ['/outside', undefined],

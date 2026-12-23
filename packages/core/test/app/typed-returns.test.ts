@@ -116,6 +116,24 @@ describe('Typed handler returns', () => {
     expect(true).toBe(true);
   });
 
+  it('checks what a handler service returns', () => {
+    class Good implements RequestHandler {
+      handle() {
+        return row;
+      }
+    }
+    class Bad implements RequestHandler {
+      handle() {
+        return { id: 1 };
+      }
+    }
+    app()
+      .get('/good', service(Good), { responses: { 200: Order } })
+      // @ts-expect-error: the service's handle returns the wrong body
+      .get('/bad', service(Bad), { responses: { 200: Order } });
+    expect(true).toBe(true);
+  });
+
   it('checks handler objects and routes added from another file', () => {
     function orders(routes: Routes<'/admin'>): void {
       routes

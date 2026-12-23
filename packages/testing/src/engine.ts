@@ -7,7 +7,6 @@ import type {
   RequestView,
 } from '@kiotajs/core';
 import {
-  isPlainPath,
   matchPath,
   type EngineExchange,
   type EngineFallback,
@@ -122,13 +121,8 @@ export class TestEngine implements HttpEngine<TestRequest, TestResponse> {
     return this.#routes;
   }
 
-  /**
-   * Add a route. Throws for path syntax this engine can't match, such as
-   * Express's optional `{/:id}` groups or a parameter inside a segment
-   * (`/:name.:ext`), so a route never just answers `404` in tests.
-   */
+  /** Add a route. */
   route(route: EngineRoute<TestRequest, TestResponse>): void {
-    assertSupported(route.path);
     this.#routes.push(route);
   }
 
@@ -381,12 +375,4 @@ class TestExchange implements EngineExchange<TestRequest, TestResponse> {
 function nameIn(headers: object, name: string): string | undefined {
   const lower = name.toLowerCase();
   return Object.keys(headers).find((own) => own.toLowerCase() === lower);
-}
-
-function assertSupported(pattern: string): void {
-  if (isPlainPath(pattern)) return;
-  throw new Error(
-    `The test engine can't match the route path "${pattern}": it supports ` +
-      'literal segments, ":name" segments and a last "*name" segment.',
-  );
 }
