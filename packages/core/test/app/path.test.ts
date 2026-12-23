@@ -1,5 +1,10 @@
 import { describe, expect, it } from 'vitest';
-import { hides, matchPath, parsePath, samePath } from '../../src/app/path.js';
+import {
+  hides,
+  matchPath,
+  parsePath,
+  samePath,
+} from '../../src/app/http/path.js';
 
 describe('parsePath', () => {
   it('reads literals, parameters and a last wildcard', () => {

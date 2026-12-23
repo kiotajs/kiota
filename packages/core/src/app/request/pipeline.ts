@@ -1,32 +1,32 @@
-import type { Container } from '../di/index.js';
+import type { Container } from '../../di/index.js';
 import { makeCall } from './call.js';
 import type { CallState } from './call.js';
 import type { CallHeaders } from './headers.js';
-import { validate } from './schema.js';
-import type { EngineExchange, HttpEngine } from './engine.js';
-import { ApplicationError } from './errors.js';
+import { validate } from '../http/schema.js';
+import type { EngineExchange, HttpEngine } from '../engine.js';
+import { ApplicationError } from '../errors.js';
 import type { ExceptionHandlers } from './exceptions.js';
-import { HttpError, Reply, isReply, responded } from './http.js';
-import { RequestLog, RequestLogger, levelEnabled, type Logger } from './log.js';
-import { readQuery } from './request.js';
+import { HttpError, Reply, isReply, responded } from '../http/reply.js';
 import {
-  ResponseValidationError,
-  isReadable,
-  isStream,
-  type ResponseChecker,
-} from './responses.js';
+  RequestLog,
+  RequestLogger,
+  levelEnabled,
+  type Logger,
+} from '../log.js';
+import { isReadable, isStream } from '../http/stream.js';
+import { readQuery } from '../http/request.js';
+import { ResponseValidationError, type ResponseChecker } from './responses.js';
 import { ServiceRef } from './service.js';
+import type { Call } from './call.js';
 import type {
-  Call,
   ExceptionHandler,
   HandlerLike,
   InterceptorLike,
   RequestHandler,
   ResponseHook,
   ResponseInfo,
-  RouteInfo,
-  RouteInput,
-} from './types.js';
+} from './handlers.js';
+import type { RouteContract, RouteInput } from './contract.js';
 
 /** A call on an engine whose request and response are `Req` and `Res`. */
 type AnyCall<Req, Res> = Call<HttpEngine<Req, Res>>;
@@ -35,8 +35,8 @@ type AnyCall<Req, Res> = Call<HttpEngine<Req, Res>>;
 export interface TargetSpec<Req, Res> {
   readonly handler: HandlerLike<HttpEngine<Req, Res>>;
   readonly interceptors: readonly InterceptorLike<HttpEngine<Req, Res>>[];
-  /** The route's input schemas and documentation; none for the 404. */
-  readonly input: RouteInput | RouteInfo;
+  /** The route's contract; empty for the 404. */
+  readonly input: RouteInput | RouteContract;
   /** The exception handlers that apply, nearest (the route's innermost group) first, the app's last. */
   readonly exceptions: readonly ExceptionHandlers<Req, Res>[];
 }
@@ -50,7 +50,7 @@ type Chain<Req, Res> = (
 /** What the pipeline runs for one route (or the 404), its chain built once. */
 export interface Target<Req, Res> {
   readonly chain: Chain<Req, Res>;
-  readonly input: RouteInput | RouteInfo;
+  readonly input: RouteInput | RouteContract;
   readonly exceptions: readonly ExceptionHandlers<Req, Res>[];
 }
 
@@ -278,7 +278,7 @@ export class RequestPipeline<Req, Res> {
   async #checkResponse(
     value: unknown,
     exchange: EngineExchange<Req, Res>,
-    input: RouteInput | RouteInfo,
+    input: RouteInput | RouteContract,
   ): Promise<unknown> {
     if (!this.#responses.enabled || !('method' in input)) return value;
     if (value === undefined || value === responded) return value;

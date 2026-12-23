@@ -1,5 +1,5 @@
 import { AsyncLocalStorage } from 'node:async_hooks';
-import { Container, type AbstractConstructor, type Key } from '../di/index.js';
+import { Container, type Key } from '../di/index.js';
 import { describeKey } from '../di/token.js';
 import {
   ConfigKey,
@@ -12,7 +12,6 @@ import {
   withUrl,
   type EngineAddress,
   type HttpEngine,
-  type HttpMethod,
   type ListenOptions,
   type RequestOf,
   type ResponseOf,
@@ -26,32 +25,27 @@ import {
   levelEnabled,
   type Logger,
 } from './log.js';
-import { hides, samePath } from './path.js';
-import { RequestPipeline } from './pipeline.js';
-import { ResponseChecker, type ResponseValidation } from './responses.js';
+import { HttpError } from './http/reply.js';
+import type { ApplicationOptions } from './options.js';
+import type { ResponseHook } from './request/handlers.js';
+import { RequestPipeline } from './request/pipeline.js';
 import {
-  RouteGroup,
-  assertKeysRegistered,
-  notFound,
-  type Route,
-} from './routing.js';
+  ResponseChecker,
+  type ResponseValidation,
+} from './request/responses.js';
+import type { RouteInfo } from './routing/route.js';
+import { RouteBuilder } from './routing/route-builder.js';
 import type {
-  ApplicationOptions,
   ApplicationSetup,
-  ExceptionHandler,
-  GroupOptions,
-  HandlerLike,
-  InterceptorLike,
-  JoinPath,
   LifecycleHook,
-  Module,
   ReadyHook,
-  ResponseHook,
-  RouteInfo,
-  RouteOptions,
-  Routes,
-  RouteHandler,
-} from './types.js';
+} from './routing/setup.js';
+import {
+  RouteTable,
+  assertKeysRegistered,
+  newLevel,
+  type Level,
+} from './routing/table.js';
 
 /** `E` as the application uses it: typed by its request and response objects. */
 type Engine<E> = HttpEngine<RequestOf<E>, ResponseOf<E>>;
@@ -75,6 +69,7 @@ type State = 'configuring' | 'starting' | 'started' | 'stopped';
  * await app.start({ port: 3000 });
  */
 export class Application<E extends HttpEngine = HttpEngine>
+  extends RouteBuilder<'', E>
   implements ApplicationSetup<E>, AsyncDisposable
 {
   // The setup members are documented on `ApplicationSetup` and `Routes`,
@@ -84,9 +79,8 @@ export class Application<E extends HttpEngine = HttpEngine>
   /** `engine`, typed by its request and response objects. */
   readonly #engine: Engine<E>;
   readonly log: Logger;
-  readonly prefix: string = '';
-  readonly #routes: Route<RequestOf<E>, ResponseOf<E>>[] = [];
-  readonly #root: RouteGroup<RequestOf<E>, ResponseOf<E>>;
+  readonly #level: Level<RequestOf<E>, ResponseOf<E>>;
+  readonly #table = new RouteTable<RequestOf<E>, ResponseOf<E>>();
   readonly #onStart: LifecycleHook[] = [];
   readonly #onStop: LifecycleHook[] = [];
   readonly #onReady: ReadyHook[] = [];
@@ -109,6 +103,17 @@ export class Application<E extends HttpEngine = HttpEngine>
   #stopping: Promise<void> | undefined;
 
   constructor(engine: E, options: ApplicationOptions = {}) {
+    const level = newLevel<RequestOf<E>, ResponseOf<E>>('', {});
+    super(level, {
+      app: () => this,
+      add: (route) => {
+        this.#table.add(route);
+      },
+      assertConfiguring: (action) => {
+        this.#assertConfiguring(action);
+      },
+    });
+    this.#level = level;
     this.engine = engine;
     // What `RequestOf` and `ResponseOf` read off any engine.
     this.#engine = engine as HttpEngine as Engine<E>;
@@ -119,164 +124,10 @@ export class Application<E extends HttpEngine = HttpEngine>
     this.#configSource = options.config ?? process.env;
     this.log = options.log ?? consoleLogger();
     this.container.value(Log, this.log);
-    this.#root = new RouteGroup<RequestOf<E>, ResponseOf<E>>(
-      '',
-      [],
-      [],
-      {},
-      (route) => {
-        this.#addRoute(route);
-      },
-      (action) => {
-        this.#assertConfiguring(action);
-      },
-      (module, group) => {
-        (module as Module<E>)(this.#setupFor(group));
-      },
-    );
-  }
-
-  install(module: Module<E>): this {
-    this.#root.install(module as never);
-    return this;
-  }
-
-  /**
-   * The app as a module installed in `group` sees it: routes and
-   * interceptors go into the group, everything else to the app.
-   */
-  #setupFor(
-    group: RouteGroup<RequestOf<E>, ResponseOf<E>>,
-  ): ApplicationSetup<E> {
-    if (group === this.#root) return this;
-    // Each member forwards its arguments, as `ApplicationSetup` types
-    // them, to the group or the app, and returns the setup for chaining.
-    type Method = (...args: never[]) => unknown;
-    const to =
-      (target: object, name: string) =>
-      (...args: never[]): unknown => {
-        (Reflect.get(target, name) as Method).apply(target, args);
-        return setup;
-      };
-    const own = (name: string) => to(group, name);
-    const app = (name: string) => to(this, name);
-    const setup = {
-      prefix: group.prefix,
-      container: this.container,
-      engine: this.engine,
-      log: this.log,
-      routes: () => this.routes(),
-      install: own('install'),
-      intercept: own('intercept'),
-      route: own('route'),
-      get: own('get'),
-      post: own('post'),
-      put: own('put'),
-      patch: own('patch'),
-      delete: own('delete'),
-      group: own('group'),
-      exception: own('exception'),
-      config: app('config'),
-      scopeValue: app('scopeValue'),
-      onStart: app('onStart'),
-      onReady: app('onReady'),
-      onStopping: app('onStopping'),
-      onStop: app('onStop'),
-      onResponse: app('onResponse'),
-    } satisfies Record<keyof ApplicationSetup<E>, unknown>;
-    return setup as unknown as ApplicationSetup<E>;
-  }
-
-  intercept(interceptor: InterceptorLike<E>): this {
-    this.#root.intercept(interceptor as InterceptorLike<Engine<E>>);
-    return this;
-  }
-
-  route<
-    Path extends string,
-    const O extends RouteOptions<E> = RouteOptions<E>,
-    R = unknown,
-  >(
-    method: HttpMethod,
-    path: Path,
-    handler: RouteHandler<E, '', Path, O, R>,
-    options?: O,
-  ): this {
-    this.#root.route(
-      method,
-      path,
-      handler as HandlerLike<Engine<E>>,
-      options as RouteOptions<Engine<E>> | undefined,
-    );
-    return this;
-  }
-
-  get<
-    Path extends string,
-    const O extends RouteOptions<E> = RouteOptions<E>,
-    R = unknown,
-  >(path: Path, handler: RouteHandler<E, '', Path, O, R>, options?: O): this {
-    return this.route('GET', path, handler, options);
-  }
-
-  post<
-    Path extends string,
-    const O extends RouteOptions<E> = RouteOptions<E>,
-    R = unknown,
-  >(path: Path, handler: RouteHandler<E, '', Path, O, R>, options?: O): this {
-    return this.route('POST', path, handler, options);
-  }
-
-  put<
-    Path extends string,
-    const O extends RouteOptions<E> = RouteOptions<E>,
-    R = unknown,
-  >(path: Path, handler: RouteHandler<E, '', Path, O, R>, options?: O): this {
-    return this.route('PUT', path, handler, options);
-  }
-
-  patch<
-    Path extends string,
-    const O extends RouteOptions<E> = RouteOptions<E>,
-    R = unknown,
-  >(path: Path, handler: RouteHandler<E, '', Path, O, R>, options?: O): this {
-    return this.route('PATCH', path, handler, options);
-  }
-
-  delete<
-    Path extends string,
-    const O extends RouteOptions<E> = RouteOptions<E>,
-    R = unknown,
-  >(path: Path, handler: RouteHandler<E, '', Path, O, R>, options?: O): this {
-    return this.route('DELETE', path, handler, options);
-  }
-
-  group<Path extends string>(
-    prefix: Path,
-    define: (group: Routes<JoinPath<'', NoInfer<Path>>, E>) => void,
-  ): this;
-  group<Path extends string>(
-    prefix: Path,
-    options: GroupOptions,
-    define: (group: Routes<JoinPath<'', NoInfer<Path>>, E>) => void,
-  ): this;
-  group(
-    prefix: string,
-    // `never`: each overload's callback takes its own prefix's routes.
-    optionsOrDefine: GroupOptions | ((group: never) => void),
-    define?: (group: never) => void,
-  ): this {
-    type Define = (group: Routes<string, Engine<E>>) => void;
-    this.#root.group(
-      prefix,
-      optionsOrDefine as GroupOptions | Define,
-      define as Define | undefined,
-    );
-    return this;
   }
 
   routes(): readonly RouteInfo[] {
-    return Object.freeze(this.#routes.map((route) => route.info));
+    return Object.freeze(this.#table.routes.map((route) => route.info));
   }
 
   config(key: ConfigKey<unknown>): this {
@@ -327,22 +178,6 @@ export class Application<E extends HttpEngine = HttpEngine>
   onResponse(hook: ResponseHook<E>): this {
     this.#assertConfiguring('add a response hook');
     this.#onResponse.push(hook as ResponseHook<Engine<E>>);
-    return this;
-  }
-
-  exception<Err>(
-    type: AbstractConstructor<Err>,
-    handler: ExceptionHandler<Err, E>,
-  ): this;
-  exception(type: AbstractConstructor<unknown>, status: number): this;
-  exception<Err>(
-    type: AbstractConstructor<Err>,
-    handler: ExceptionHandler<Err, E> | number,
-  ): this {
-    this.#root.exception(
-      type,
-      handler as ExceptionHandler<Err, Engine<E>> | number,
-    );
     return this;
   }
 
@@ -408,9 +243,9 @@ export class Application<E extends HttpEngine = HttpEngine>
         ? 'Validated the container, scoped services included'
         : 'Validated the container',
     );
-    const appInterceptors = RouteGroup.ownInterceptors(this.#root);
+    const appInterceptors = this.#level.interceptors.flat();
     assertKeysRegistered(
-      this.#routes,
+      this.#table.routes,
       appInterceptors,
       this.container,
       scopeValues,
@@ -423,7 +258,7 @@ export class Application<E extends HttpEngine = HttpEngine>
       this.log,
       responses,
     );
-    for (const route of this.#routes) {
+    for (const route of this.#table.routes) {
       const interceptors = route.interceptors.flat();
       this.#trace(() => {
         const count = interceptors.length;
@@ -449,9 +284,11 @@ export class Application<E extends HttpEngine = HttpEngine>
         handler,
         interceptors: appInterceptors,
         input: {},
-        exceptions: RouteGroup.exceptionChain(this.#root),
+        exceptions: this.#level.exceptions,
       });
-    const missing = unmatched(notFound);
+    const missing = unmatched(() => {
+      throw new HttpError(404);
+    });
     this.#engine.fallback((exchange, error) =>
       pipeline.handle(
         error === undefined
@@ -594,30 +431,6 @@ export class Application<E extends HttpEngine = HttpEngine>
       }
     })();
     return this.#stopping;
-  }
-
-  /**
-   * Keep `route`, unless a route added before it answers every request it
-   * would: it would never run, since the first route that matches wins and
-   * a `GET` route answers `HEAD` too.
-   */
-  #addRoute(route: Route<RequestOf<E>, ResponseOf<E>>): void {
-    const name = `${route.method} ${route.path.text}`;
-    for (const earlier of this.#routes) {
-      const asGet = route.method === 'HEAD' && earlier.method === 'GET';
-      if (earlier.method !== route.method && !asGet) continue;
-      const same = samePath(earlier.path, route.path);
-      if (!same && !hides(earlier.path, route.path)) continue;
-      const other = `${earlier.method} ${earlier.path.text}`;
-      throw new ApplicationError(
-        asGet
-          ? `The route ${name} would never run: ${other}, added before it, also answers HEAD requests for every path it matches. Add the HEAD route first.`
-          : same
-            ? `The route ${name} is already registered${other === name ? '' : ` as ${other}`}; a second one would never run.`
-            : `The route ${name} would never run: ${other}, added before it, matches every path it does. Add the more specific route first.`,
-      );
-    }
-    this.#routes.push(route);
   }
 
   #assertConfiguring(action: string): void {

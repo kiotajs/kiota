@@ -48,19 +48,20 @@ with `await using`.
       what
     - `validation.ts`, `observers.ts`, `options.ts`, `guards.ts`: `validate()`, `observe()`, option checks, helpers;
       `site.ts` finds where a registration was made
-  - `src/app/`: one module per concern, like `src/di`
-    - `application.ts`: `Application`, its configuration methods and the start/stop lifecycle
-    - `types.ts`: the public types (`Call`, handlers, interceptors, modules, options)
-    - `routing.ts`: routes, groups, and the check that service handlers are registered; `service.ts`: `service()`
-    - `pipeline.ts`: running one request (scope, interceptor chain, error recovery)
-    - `exceptions.ts`: `exception()` handlers; `errors.ts`: `ApplicationError`
-    - `call.ts`: building the `Call` for one request; `headers.ts`: the headers it adds to the response; `inject.ts`: `inject()`
-    - `path.ts`: the route path syntax, matching, and the duplicate and hidden-route checks; `params.ts`: path parameter
-      types
-    - `responses.ts`: checking what is sent against `responses`; `returns.ts`: the same check at compile time
-      (`CheckReturn`, `JsonOf`); `json-value.ts`: a body as its JSON
-    - `http.ts` (`Reply`, `HttpError`), `schema.ts` (`Schema` and the checks for bodies, params and config),
-      `request.ts` (`RequestView`, reading the query), `config.ts` (`app.config`, `readConfig`), `log.ts` (`Logger`, `Log`), `engine.ts` (the `HttpEngine` interface)
+  - `src/app/`: the application layer, in folders that each depend only on those before them. ESLint enforces the order
+    (`layers` in `eslint.config.js`).
+    - `errors.ts`, `log.ts`: `ApplicationError`; `Logger`, `Log` and `consoleLogger`
+    - `http/`: HTTP without the app: `path.ts` (the route path syntax, matching, and which paths hide others),
+      `params.ts` (path parameter types), `reply.ts` (`Reply`, `HttpError`), `request.ts` (`RequestView`, reading the
+      query), `schema.ts` (`Schema` and running one), `stream.ts`, `json-value.ts` (a body as its JSON)
+    - `config.ts` (`ConfigKey`, `readConfig`) and `engine.ts` (the `HttpEngine` interface)
+    - `request/`: answering one request: `call.ts` (`Call`) and `headers.ts` (the headers it adds), `contract.ts` (what a
+      route promises), `handlers.ts` (the types of handlers, interceptors and hooks), `service.ts`, `inject.ts`,
+      `exceptions.ts`, `responses.ts` (checking what is sent), and `pipeline.ts`, which runs them all
+    - `routing/`: adding routes: `setup.ts` (`Routes`, `ApplicationSetup`, `Module`), `route.ts` (route and group options),
+      `returns.ts` (response schemas checked at compile time), `options.ts` (checking and merging options),
+      `route-builder.ts` (`RouteBuilder`, which the app extends and a group is), `table.ts` (the routes added)
+    - `application.ts`: `Application`: configuration and the start/stop lifecycle; `options.ts`: its options
   - `test/di/` has one file per container feature, with shared fixtures; `test/app/` has one file per `Application`
     feature, run on `TestEngine` (`fake-engine.ts` records what the app does with it); `declarations.test.ts` keeps
     internal modules out of the published types and `entry-points.test.ts` keeps the core free of dependencies

@@ -25,3 +25,31 @@ type NameOf<Segment extends string> = Segment extends
 export type PathParams<Path extends string> = string extends Path
   ? Params
   : { readonly [Name in Names<Path>]: string };
+
+/**
+ * `Path` under the prefix `Prefix`, joined as routes are: `/shops/:id`
+ * and `orders` give `/shops/:id/orders`.
+ */
+export type JoinPath<Prefix extends string, Path extends string> = Joined<
+  TrimSlashes<Prefix>,
+  Path
+>;
+
+/** `Text` without trailing slashes, as a group's prefix is used. */
+type TrimSlashes<Text extends string> = Text extends `${infer Head}/`
+  ? TrimSlashes<Head>
+  : Text;
+
+type Joined<Head extends string, Path extends string> = Path extends '' | '/'
+  ? Head extends ''
+    ? '/'
+    : Head
+  : Path extends `/${string}`
+    ? `${Head}${Path}`
+    : `${Head}/${Path}`;
+
+/** The parameters of the path `Path` in a group under `Prefix`. */
+export type RouteParams<
+  Prefix extends string,
+  Path extends string,
+> = string extends Prefix | Path ? Params : PathParams<JoinPath<Prefix, Path>>;

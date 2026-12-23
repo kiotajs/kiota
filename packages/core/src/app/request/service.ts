@@ -1,4 +1,4 @@
-import type { Key } from '../di/index.js';
+import type { Key } from '../../di/index.js';
 
 /**
  * A handler or interceptor to resolve from each request's scope, made by

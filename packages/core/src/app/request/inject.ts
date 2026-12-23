@@ -1,7 +1,7 @@
-import type { Key, Token } from '../di/index.js';
-import { isKey } from '../di/token.js';
-import { ApplicationError } from './errors.js';
-import type { Call } from './types.js';
+import type { Key, Token } from '../../di/index.js';
+import { isKey } from '../../di/token.js';
+import { ApplicationError } from '../errors.js';
+import type { Call } from './call.js';
 
 /** The services `keys` name, in order: what `inject` resolves for them. */
 export type Injected<K extends readonly Key[]> = {

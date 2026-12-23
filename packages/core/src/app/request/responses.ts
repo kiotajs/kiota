@@ -1,8 +1,13 @@
-import { isReply, Reply } from './http.js';
-import { toJsonValue } from './json-value.js';
-import type { Logger } from './log.js';
-import { check, type StandardSchema, type ValidationIssue } from './schema.js';
-import type { ResponseDoc, RouteResponses } from './types.js';
+import { isReply, Reply } from '../http/reply.js';
+import { toJsonValue } from '../http/json-value.js';
+import type { Logger } from '../log.js';
+import { isStream } from '../http/stream.js';
+import {
+  check,
+  type StandardSchema,
+  type ValidationIssue,
+} from '../http/schema.js';
+import type { ResponseDoc, RouteResponses } from './contract.js';
 
 /**
  * What the app does with what it sends against the route's `responses`
@@ -122,26 +127,6 @@ function unchecked(body: unknown): boolean {
     ArrayBuffer.isView(body) ||
     body instanceof ArrayBuffer ||
     isStream(body)
-  );
-}
-
-/** Whether `stream` can be read for its bytes, rather than only written to. */
-export function isReadable(stream: object): boolean {
-  return (
-    stream instanceof Blob ||
-    typeof (stream as { getReader?: unknown }).getReader === 'function' ||
-    Symbol.asyncIterator in stream
-  );
-}
-
-/** Whether `body` is a Node.js stream, a web stream or a `Blob`: JSON can't hold one. */
-export function isStream(body: unknown): body is object {
-  return (
-    typeof body === 'object' &&
-    body !== null &&
-    (body instanceof Blob ||
-      typeof (body as { pipe?: unknown }).pipe === 'function' ||
-      typeof (body as { getReader?: unknown }).getReader === 'function')
   );
 }
 

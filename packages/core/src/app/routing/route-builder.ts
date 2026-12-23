@@ -1,0 +1,314 @@
+import type { AbstractConstructor, Container, Key } from '../../di/index.js';
+import type { ConfigKey } from '../config.js';
+import type {
+  HttpEngine,
+  HttpMethod,
+  RequestOf,
+  ResponseOf,
+} from '../engine.js';
+import { ApplicationError } from '../errors.js';
+import type { JoinPath } from '../http/params.js';
+import { joinPath, parsePath } from '../http/path.js';
+import type { Logger } from '../log.js';
+import { answerWith } from '../request/exceptions.js';
+import type {
+  ExceptionHandler,
+  HandlerLike,
+  InterceptorLike,
+  ResponseHook,
+} from '../request/handlers.js';
+import {
+  DOC_OPTIONS,
+  GROUP_DOC_OPTIONS,
+  GROUP_OPTIONS,
+  INPUTS,
+  ROUTE_OPTIONS,
+  assertDocs,
+  assertInput,
+  assertKnown,
+  assertResponses,
+  assertTarget,
+  mergeDocs,
+  mergeResponses,
+  pick,
+} from './options.js';
+import type { GroupOptions, RouteInfo, RouteOptions } from './route.js';
+import type {
+  ApplicationSetup,
+  LifecycleHook,
+  Module,
+  ReadyHook,
+  RouteHandler,
+  Routes,
+} from './setup.js';
+import { newLevel, type Host, type Level } from './table.js';
+
+/** `E` as routes are kept: by its request and response objects. */
+type Engine<E> = HttpEngine<RequestOf<E>, ResponseOf<E>>;
+
+/**
+ * Adds routes, interceptors and exception handlers to one level: a group,
+ * or the app, which extends it. Its members are documented on `Routes`,
+ * which editors show for them too.
+ */
+export class RouteBuilder<
+  Prefix extends string,
+  E extends HttpEngine,
+> implements Routes<Prefix, E> {
+  readonly prefix: Routes<Prefix, E>['prefix'];
+  readonly #level: Level<RequestOf<E>, ResponseOf<E>>;
+  readonly #host: Host<E>;
+
+  /** @internal */
+  constructor(level: Level<RequestOf<E>, ResponseOf<E>>, host: Host<E>) {
+    this.prefix = level.prefix as Routes<Prefix, E>['prefix'];
+    this.#level = level;
+    this.#host = host;
+  }
+
+  install(module: Module<E>): this {
+    this.#host.assertConfiguring('install a module');
+    if (typeof module !== 'function') {
+      throw new ApplicationError('install needs a module: a function.');
+    }
+    const app = this.#host.app();
+    const inApp = this.#level.interceptors.length === 1;
+    module(inApp ? app : new GroupSetup(this.#level, this.#host, app));
+    return this;
+  }
+
+  intercept(interceptor: InterceptorLike<E>): this {
+    this.#host.assertConfiguring('add an interceptor');
+    assertTarget(interceptor, 'intercept');
+    this.#level.interceptors
+      .at(-1)
+      ?.push(interceptor as InterceptorLike<Engine<E>>);
+    return this;
+  }
+
+  exception<Err>(
+    type: AbstractConstructor<Err>,
+    handler: ExceptionHandler<Err, E>,
+  ): this;
+  exception(type: AbstractConstructor<unknown>, status: number): this;
+  exception<Err>(
+    type: AbstractConstructor<Err>,
+    handler: ExceptionHandler<Err, E> | number,
+  ): this {
+    this.#host.assertConfiguring('add an exception handler');
+    this.#level.exceptions[0]?.add(
+      type,
+      typeof handler === 'number'
+        ? answerWith(handler)
+        : (handler as ExceptionHandler<Err, Engine<E>>),
+    );
+    return this;
+  }
+
+  route<
+    Path extends string,
+    const O extends RouteOptions<E> = RouteOptions<E>,
+    R = unknown,
+  >(
+    method: HttpMethod,
+    path: Path,
+    handler: RouteHandler<E, Prefix, Path, O, R>,
+    given?: O,
+  ): this {
+    const options = (given ?? {}) as RouteOptions<Engine<E>>;
+    this.#host.assertConfiguring('add a route');
+    assertTarget(handler, 'handle');
+    assertKnown(options, ROUTE_OPTIONS, 'A route');
+    const own = [...(options.intercept ?? [])];
+    for (const interceptor of own) assertTarget(interceptor, 'intercept');
+    assertInput(options);
+    assertResponses(options.responses, "A route's");
+    assertDocs(options.docs, DOC_OPTIONS, "A route's");
+    const level = this.#level;
+    const full = parsePath(joinPath(level.prefix, path));
+    const info: RouteInfo = Object.freeze({
+      method,
+      path: full.text,
+      ...pick(options, INPUTS),
+      ...mergeResponses(level.options, options),
+      docs: mergeDocs(level.options.docs, options.docs),
+    });
+    this.#host.add({
+      method,
+      path: full,
+      handler: handler as HandlerLike<Engine<E>>,
+      info,
+      interceptors: [...level.interceptors, own],
+      exceptions: level.exceptions,
+    });
+    return this;
+  }
+
+  get<
+    Path extends string,
+    const O extends RouteOptions<E> = RouteOptions<E>,
+    R = unknown,
+  >(
+    path: Path,
+    handler: RouteHandler<E, Prefix, Path, O, R>,
+    options?: O,
+  ): this {
+    return this.route('GET', path, handler, options);
+  }
+
+  post<
+    Path extends string,
+    const O extends RouteOptions<E> = RouteOptions<E>,
+    R = unknown,
+  >(
+    path: Path,
+    handler: RouteHandler<E, Prefix, Path, O, R>,
+    options?: O,
+  ): this {
+    return this.route('POST', path, handler, options);
+  }
+
+  put<
+    Path extends string,
+    const O extends RouteOptions<E> = RouteOptions<E>,
+    R = unknown,
+  >(
+    path: Path,
+    handler: RouteHandler<E, Prefix, Path, O, R>,
+    options?: O,
+  ): this {
+    return this.route('PUT', path, handler, options);
+  }
+
+  patch<
+    Path extends string,
+    const O extends RouteOptions<E> = RouteOptions<E>,
+    R = unknown,
+  >(
+    path: Path,
+    handler: RouteHandler<E, Prefix, Path, O, R>,
+    options?: O,
+  ): this {
+    return this.route('PATCH', path, handler, options);
+  }
+
+  delete<
+    Path extends string,
+    const O extends RouteOptions<E> = RouteOptions<E>,
+    R = unknown,
+  >(
+    path: Path,
+    handler: RouteHandler<E, Prefix, Path, O, R>,
+    options?: O,
+  ): this {
+    return this.route('DELETE', path, handler, options);
+  }
+
+  group<Path extends string>(
+    prefix: Path,
+    define: (group: Routes<JoinPath<Prefix, NoInfer<Path>>, E>) => void,
+  ): this;
+  group<Path extends string>(
+    prefix: Path,
+    options: GroupOptions,
+    define: (group: Routes<JoinPath<Prefix, NoInfer<Path>>, E>) => void,
+  ): this;
+  group(
+    prefix: string,
+    // `never`: each overload's callback takes its own prefix's routes.
+    optionsOrDefine: GroupOptions | ((group: never) => void),
+    maybeDefine?: (group: never) => void,
+  ): this {
+    this.#host.assertConfiguring('add a group');
+    const [options, define] =
+      typeof optionsOrDefine === 'function'
+        ? [{}, optionsOrDefine]
+        : [optionsOrDefine, maybeDefine];
+    if (typeof define !== 'function') {
+      throw new ApplicationError(
+        'A group needs a function to define its routes.',
+      );
+    }
+    assertKnown(options, GROUP_OPTIONS, 'A group');
+    assertResponses(options.responses, "A group's");
+    assertDocs(options.docs, GROUP_DOC_OPTIONS, "A group's");
+    const outer = this.#level;
+    const level = newLevel(
+      joinPath(outer.prefix, prefix),
+      {
+        ...mergeResponses(outer.options, options),
+        docs: mergeDocs(outer.options.docs, options.docs),
+      },
+      outer,
+    );
+    (define as (group: Routes<string, E>) => void)(
+      new RouteBuilder<string, E>(level, this.#host),
+    );
+    return this;
+  }
+}
+
+/**
+ * The app as a module installed in a group sees it: what it adds to
+ * `Routes` goes into the group, and everything else to the app.
+ */
+class GroupSetup<E extends HttpEngine>
+  extends RouteBuilder<'', E>
+  implements ApplicationSetup<E>
+{
+  readonly container: Container;
+  readonly engine: E;
+  readonly log: Logger;
+  readonly #app: ApplicationSetup<E>;
+
+  constructor(
+    level: Level<RequestOf<E>, ResponseOf<E>>,
+    host: Host<E>,
+    app: ApplicationSetup<E>,
+  ) {
+    super(level, host);
+    this.container = app.container;
+    this.engine = app.engine;
+    this.log = app.log;
+    this.#app = app;
+  }
+
+  routes(): readonly RouteInfo[] {
+    return this.#app.routes();
+  }
+
+  config(key: ConfigKey<unknown>): this {
+    this.#app.config(key);
+    return this;
+  }
+
+  scopeValue(key: Key): this {
+    this.#app.scopeValue(key);
+    return this;
+  }
+
+  onStart(hook: LifecycleHook): this {
+    this.#app.onStart(hook);
+    return this;
+  }
+
+  onReady(hook: ReadyHook): this {
+    this.#app.onReady(hook);
+    return this;
+  }
+
+  onStopping(hook: LifecycleHook): this {
+    this.#app.onStopping(hook);
+    return this;
+  }
+
+  onStop(hook: LifecycleHook): this {
+    this.#app.onStop(hook);
+    return this;
+  }
+
+  onResponse(hook: ResponseHook<E>): this {
+    this.#app.onResponse(hook);
+    return this;
+  }
+}

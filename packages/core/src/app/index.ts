@@ -8,7 +8,7 @@ export type {
   ConfigSources,
   ReadConfigOptions,
 } from './config.js';
-export { HttpError, Reply, reply, responded } from './http.js';
+export { HttpError, Reply, reply, responded } from './http/reply.js';
 export { Log, RequestLog, consoleLogger, withLogFields } from './log.js';
 export type {
   ConsoleLoggerOptions,
@@ -16,45 +16,49 @@ export type {
   LogLevel,
   Logger,
 } from './log.js';
-export { ServiceRef, service } from './service.js';
-export { inject } from './inject.js';
+export { ServiceRef, service } from './request/service.js';
+export { inject } from './request/inject.js';
 export {
   ResponseValidationError,
   type ResponseValidation,
-} from './responses.js';
-export type { ValidationIssue, Schema, StandardSchema } from './schema.js';
-export type { HttpErrorOptions, ResponseHeaders } from './http.js';
-export type { RequestView } from './request.js';
-export type { Params, PathParams } from './params.js';
+} from './request/responses.js';
+export type { ValidationIssue, Schema, StandardSchema } from './http/schema.js';
+export type { HttpErrorOptions, ResponseHeaders } from './http/reply.js';
+export type { RequestView } from './http/request.js';
+export type { Params, PathParams } from './http/params.js';
+export type { ApplicationChecks, ApplicationOptions } from './options.js';
 export type {
-  ApplicationChecks,
-  ApplicationOptions,
   ApplicationSetup,
-  Call,
-  CallInput,
+  LifecycleHook,
+  ReadyHook,
+  Module,
+  Routes,
+} from './routing/setup.js';
+export type { Call, CallInput } from './request/call.js';
+export type {
   ExceptionHandler,
-  GroupDoc,
-  GroupOptions,
   HandlerFunction,
   HandlerLike,
   Interceptor,
   InterceptorFunction,
   InterceptorLike,
-  LifecycleHook,
-  ReadyHook,
-  Module,
-  SecurityRequirement,
   RequestHandler,
-  ResponseDoc,
   ResponseHook,
   ResponseInfo,
+} from './request/handlers.js';
+export type {
+  GroupDoc,
+  GroupOptions,
+  SecurityRequirement,
   RouteDoc,
   RouteInfo,
-  RouteInput,
   RouteOptions,
+} from './routing/route.js';
+export type {
+  ResponseDoc,
+  RouteInput,
   RouteResponses,
-  Routes,
-} from './types.js';
+} from './request/contract.js';
 // What engines implement is in @kiotajs/core/engine; apps meet only these.
 export type {
   EngineAddress,

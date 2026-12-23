@@ -4,7 +4,7 @@
  * duplicate and hidden-route checks and tools such as `@kiotajs/openapi`
  * all read the parsed segments. `PathParams` is the same syntax for types.
  */
-import { ApplicationError } from './errors.js';
+import { ApplicationError } from '../errors.js';
 
 /** One segment of a route path, between two slashes. */
 export type PathSegment =
@@ -146,4 +146,11 @@ export function hides(earlier: RoutePath, later: RoutePath): boolean {
 
 function sameText(a: string, b: string): boolean {
   return a.toLowerCase() === b.toLowerCase();
+}
+
+/** `path` under the group prefix `prefix`, as `JoinPath` types it. */
+export function joinPath(prefix: string, path: string): string {
+  const head = prefix.replace(/\/+$/, '');
+  if (path === '/' || path === '') return head === '' ? '/' : head;
+  return `${head}${path.startsWith('/') ? '' : '/'}${path}`;
 }

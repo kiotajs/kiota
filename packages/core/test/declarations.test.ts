@@ -21,9 +21,9 @@ const internal = [
   'di/registry.d.ts',
   'di/resolution.d.ts',
   'di/validation.d.ts',
-  'app/paths.d.ts',
-  'app/pipeline.d.ts',
-  'app/routing.d.ts',
+  'app/request/pipeline.d.ts',
+  'app/routing/options.d.ts',
+  'app/routing/table.d.ts',
 ];
 
 const files = new Map<string, string>();

@@ -1,4 +1,4 @@
-import type { HttpError, Reply, responded } from './http.js';
+import type { HttpError, Reply, responded } from '../http/reply.js';
 
 /*
  * Types that check what a route's handler returns against the schemas its
