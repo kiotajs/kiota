@@ -78,10 +78,10 @@ export class ResponseChecker {
     if (schema === undefined) return value;
     let issues: readonly ValidationIssue[];
     try {
-      const sent = asSent(isReply(value) ? value.body : value);
+      const sent = toJsonBody(isReply(value) ? value.body : value);
       if (sent === skip) return value;
       const result = await check(sent, schema);
-      if (!('issues' in result)) return sending(value, result.value);
+      if (!('issues' in result)) return withBody(value, result.value);
       issues = result.issues;
     } catch (error) {
       // The check itself failed (a body JSON can't hold, a schema that
@@ -135,14 +135,14 @@ export function withDeclaredType(
 const PROBLEM = 'application/problem+json';
 
 /** `value` with `body` in its place, a `Reply`'s status and headers kept. */
-function sending(value: unknown, body: unknown): unknown {
+function withBody(value: unknown, body: unknown): unknown {
   return isReply(value) ? new Reply(value.status, body, value.headers) : body;
 }
 
 const skip = Symbol('skip');
 
 /** The body as the client gets it, or `skip` for one that isn't checked. */
-function asSent(body: unknown): unknown {
+function toJsonBody(body: unknown): unknown {
   if (unchecked(body)) return skip;
   if (typeof body === 'string') return body;
   const json = toJsonValue(body);

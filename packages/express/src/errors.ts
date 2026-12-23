@@ -8,7 +8,7 @@ import { HttpError } from '@kiotajs/core';
  * (`expose`), its string `headers` are kept (such as `Allow` on a `405`),
  * and it is the `cause`. `undefined` for any other error.
  */
-export function clientError(error: unknown): HttpError | undefined {
+export function toClientHttpError(error: unknown): HttpError | undefined {
   if (error instanceof HttpError) return error;
   const status = statusOf(error);
   return status !== undefined && status < 500
@@ -17,8 +17,8 @@ export function clientError(error: unknown): HttpError | undefined {
 }
 
 /** `error` as an `HttpError` whatever it is: with its `4xx` or `5xx` status, or `500`. */
-export function anyError(error: unknown): HttpError {
-  return clientError(error) ?? asHttpError(error, statusOf(error) ?? 500);
+export function toHttpError(error: unknown): HttpError {
+  return toClientHttpError(error) ?? asHttpError(error, statusOf(error) ?? 500);
 }
 
 /** The error status an Express-style error carries, if any. */

@@ -10,7 +10,7 @@ import type {
   InterceptorLike,
   ResponseHook,
 } from '../request/handlers.js';
-import type { CheckReturn } from './returns.js';
+import type { CheckReturn } from './check-return.js';
 import type { GroupOptions, RouteInfo, RouteOptions } from './route.js';
 
 /**

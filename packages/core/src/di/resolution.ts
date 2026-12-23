@@ -7,7 +7,7 @@ import {
   ScopeError,
   ServiceNotCreatedError,
 } from './errors.js';
-import { PathResolver } from './path-resolver.js';
+import { TrackingResolver } from './tracking-resolver.js';
 import { isPromiseLike } from './guards.js';
 import { InstanceStore } from './instance-store.js';
 import { Observers } from './observers.js';
@@ -17,8 +17,8 @@ import {
   keysOf,
   sitesOf,
   waitsFor,
-  type Path,
-  type Step,
+  type DependencyPath,
+  type DependencyStep,
 } from './dependency-path.js';
 import type { FactoryProvider, Provider } from './registration.js';
 import { Registry } from './registry.js';
@@ -54,7 +54,11 @@ export class Resolution {
     return !loops && registration !== undefined;
   }
 
-  resolve(key: Key, scope: InstanceStore | undefined, path: Path): unknown {
+  resolve(
+    key: Key,
+    scope: InstanceStore | undefined,
+    path: DependencyPath,
+  ): unknown {
     this.#assertOpen(scope);
     this.registry.markResolved();
     if (isOnPath(path, key)) throw this.#cycle(path, key);
@@ -88,7 +92,7 @@ export class Resolution {
   resolveOptional(
     key: Key,
     scope: InstanceStore | undefined,
-    path: Path,
+    path: DependencyPath,
   ): unknown {
     this.#assertOpen(scope);
     const { registration } = this.registry.followAliases(key, scope);
@@ -100,7 +104,7 @@ export class Resolution {
   resolveAll(
     key: Key,
     scope: InstanceStore | undefined,
-    path: Path,
+    path: DependencyPath,
   ): unknown[] {
     this.#assertOpen(scope);
     if (isOnPath(path, key)) throw this.#cycle(path, key);
@@ -129,7 +133,7 @@ export class Resolution {
     provider: Provider,
     key: Key,
     scope: InstanceStore | undefined,
-    path: Path,
+    path: DependencyPath,
   ): unknown {
     if (provider.kind === 'value') return provider.value;
     const next = [
@@ -162,7 +166,7 @@ export class Resolution {
     store: InstanceStore,
     provider: FactoryProvider,
     scope: InstanceStore | undefined,
-    path: Path,
+    path: DependencyPath,
   ): unknown {
     const above = path.slice(0, -1);
     if (store.instances.has(provider)) {
@@ -203,7 +207,7 @@ export class Resolution {
    * async one that hasn't settled. Throws when it waits for one of them:
    * each would wait for the other forever, on paths that never meet.
    */
-  #wait(path: Path, target: Step): void {
+  #wait(path: DependencyPath, target: DependencyStep): void {
     if (path.length === 0) return;
     const loop = waitsFor(target, path);
     if (loop !== undefined) {
@@ -217,9 +221,9 @@ export class Resolution {
   #build(
     provider: FactoryProvider,
     scope: InstanceStore | undefined,
-    path: Path,
+    path: DependencyPath,
   ): unknown {
-    const resolver = new PathResolver(this, scope, path);
+    const resolver = new TrackingResolver(this, scope, path);
     let instance: unknown;
     try {
       instance = this.observers.watch('create', provider, () => {
@@ -254,7 +258,7 @@ export class Resolution {
    */
   #creationError(
     provider: FactoryProvider,
-    path: Path,
+    path: DependencyPath,
     error: unknown,
   ): unknown {
     if (error instanceof ContainerError) return error;
@@ -268,7 +272,7 @@ export class Resolution {
   }
 
   /** `key` reached again along `path`: a cycle, naming where each key on it was registered. */
-  #cycle(path: Path, key: Key): CircularDependencyError {
+  #cycle(path: DependencyPath, key: Key): CircularDependencyError {
     return new CircularDependencyError([...keysOf(path), key], sitesOf(path));
   }
 }

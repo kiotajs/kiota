@@ -6,7 +6,7 @@ import {
   type Handler as KiotaHandler,
 } from '@kiotajs/core';
 import type { ExpressEngine } from './engine.js';
-import { clientError } from './errors.js';
+import { toClientHttpError } from './errors.js';
 
 /**
  * Express middleware as an interceptor, to put it on a group or a route
@@ -85,7 +85,7 @@ function run(
         } else if (error !== undefined && error !== null) {
           // Passed on as given, as Express passes it to its error handlers.
           // eslint-disable-next-line @typescript-eslint/prefer-promise-reject-errors
-          reject(clientError(error) ?? error);
+          reject(toClientHttpError(error) ?? error);
         } else {
           run(handlers, index + 1, call, next).then(resolve, reject);
         }

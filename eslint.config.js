@@ -13,7 +13,7 @@ const layers = [
   ['app/config', 'app/engine'],
   ['app/request/**'],
   ['app/routing/**'],
-  ['app/options', 'app/application'],
+  ['app/application-options', 'app/application'],
   ['app/index', 'index', 'engine'],
 ];
 

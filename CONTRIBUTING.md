@@ -41,12 +41,12 @@ with `await using`.
   - `src/di/` is the DI container:
     - `container.ts`, `scope.ts`: the public `Container` and `Scope`, sharing `base-resolver.ts`
     - `types.ts`, `token.ts`, `errors.ts`: the public types, keys and errors
-    - `resolution.ts`: resolution (lookups, lifetimes, caching, building), with `path-resolver.ts` for what factories
+    - `resolution.ts`: resolution (lookups, lifetimes, caching, building), with `tracking-resolver.ts` for what factories
       get
     - `registry.ts`: registrations and the conflict policy; `registration.ts` holds their internal shapes
     - `instance-store.ts`: one container's or scope's instances and its disposal; `disposal.ts` decides who disposes
       what
-    - `build.ts`, `observers.ts`, `options.ts`, `guards.ts`: `build()`, `observe()`, option checks, helpers;
+    - `build.ts`, `observers.ts`, `check-options.ts`, `guards.ts`: `build()`, `observe()`, option checks, helpers;
       `site.ts` finds where a registration was made
   - `src/app/`: the application layer, in folders that each depend only on those before them. ESLint enforces the order
     (`layers` in `eslint.config.js`).
@@ -58,10 +58,10 @@ with `await using`.
     - `request/`: answering one request: `call.ts` (`Call`) and `headers.ts` (the headers it adds), `contract.ts` (what a
       route promises), `handlers.ts` (the types of handlers, interceptors and hooks), `service.ts`, `inject.ts`,
       `exceptions.ts`, `responses.ts` (checking what is sent), and `pipeline.ts`, which runs them all
-    - `routing/`: adding routes: `setup.ts` (`Routes`, `ApplicationSetup`, `Module`), `route.ts` (route and group options),
-      `returns.ts` (response schemas checked at compile time), `options.ts` (checking and merging options),
+    - `routing/`: adding routes: `module.ts` (`Routes`, `ApplicationSetup`, `Module`), `route.ts` (route and group options),
+      `check-return.ts` (response schemas checked at compile time), `check-options.ts` (checking and merging options),
       `route-builder.ts` (`RouteBuilder`, which the app extends and a group is), `table.ts` (the routes added)
-    - `application.ts`: `Application`: configuration and the start/stop lifecycle; `options.ts`: its options
+    - `application.ts`: `Application`: configuration and the start/stop lifecycle; `application-options.ts`: its options
   - `test/di/` has one file per container feature, with shared fixtures; `test/app/` has one file per `Application`
     feature, run on `TestEngine` (`fake-engine.ts` records what the app does with it); `declarations.test.ts` keeps
     internal modules out of the published types and `entry-points.test.ts` keeps the core free of dependencies

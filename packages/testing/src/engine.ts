@@ -15,7 +15,7 @@ import {
   type ListenAddress,
 } from '@kiotajs/core/engine';
 import { HttpError, Token } from '@kiotajs/core';
-import { collected, discard, parsedBody, rawBytes } from './bytes.js';
+import { collected, discard, parsedBody, rawBytes } from './body.js';
 
 /** A request as the test engine hands it to the application. */
 export interface TestRequest {

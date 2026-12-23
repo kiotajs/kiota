@@ -5,7 +5,7 @@ import {
   RegistrationError,
 } from './errors.js';
 import type { InstanceStore } from './instance-store.js';
-import { checkKey } from './options.js';
+import { checkKey } from './check-options.js';
 import type { Registration, SingleRegistration } from './registration.js';
 import { describeKey, type Key } from './token.js';
 

@@ -1,5 +1,5 @@
 import { BaseResolver } from './base-resolver.js';
-import { PathResolver } from './path-resolver.js';
+import { TrackingResolver } from './tracking-resolver.js';
 import type { InstanceStore } from './instance-store.js';
 import type { Resolution } from './resolution.js';
 import type { Key } from './token.js';
@@ -12,7 +12,7 @@ export class Scope extends BaseResolver {
   /** @internal Use `Container.createScope`. */
   constructor(resolution: Resolution) {
     const store = resolution.openScope();
-    super(new PathResolver(resolution, store, []));
+    super(new TrackingResolver(resolution, store, []));
     this.#resolution = resolution;
     this.#store = store;
   }

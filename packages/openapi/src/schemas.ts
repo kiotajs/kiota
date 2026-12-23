@@ -52,7 +52,7 @@ export class SchemaRegistry {
    * `where` names the route and part, for warnings, and for the component
    * of a schema that refers to itself without an id.
    */
-  toJson(
+  toJsonSchema(
     schema: Schema<unknown>,
     io: 'input' | 'output',
     where: string,

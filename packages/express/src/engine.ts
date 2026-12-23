@@ -34,7 +34,7 @@ import {
   type EngineStartOptions,
   type ListenAddress,
 } from '@kiotajs/core/engine';
-import { anyError, clientError } from './errors.js';
+import { toHttpError, toClientHttpError } from './errors.js';
 import { asStream, discard, sendStream } from './stream.js';
 
 /** The current request, in each request's scope. */
@@ -121,15 +121,15 @@ export class ExpressEngine implements HttpEngine<Request, Response> {
   #server: Server | undefined;
   #fallback: EngineFallback<Request, Response> | undefined;
   /** Requests whose error the application left to the engine: it had its turn. */
-  readonly #left = new WeakSet<Request>();
+  readonly #leftToExpress = new WeakSet<Request>();
   /** The application's routes, added to `express` as the engine starts. */
   readonly #routes: (() => void)[] = [];
   /** Responses in progress, so `stop` can end their connections when they finish. */
   readonly #responses = new Set<ServerResponse>();
   /** Every open connection, those upgraded to another protocol included. */
-  readonly #open = new Set<Socket>();
+  readonly #openSockets = new Set<Socket>();
   /** Connections that sent no request yet: Node.js doesn't count them as idle. */
-  readonly #silent = new Set<Socket>();
+  readonly #unusedSockets = new Set<Socket>();
   readonly #createServer: (listener: RequestListener) => Server;
   readonly #parsers: Parsers;
   /** The server while it stops: new responses close their connection. */
@@ -192,7 +192,7 @@ export class ExpressEngine implements HttpEngine<Request, Response> {
           if (res.writableEnded) {
             this.#report('An error came after the response was sent:', error);
           } else {
-            this.#left.add(req);
+            this.#leftToExpress.add(req);
             next(error);
           }
         },
@@ -228,7 +228,7 @@ export class ExpressEngine implements HttpEngine<Request, Response> {
         resolve({ host: address, port, ...(secure ? { secure } : {}) });
       };
       const server = this.#createServer((req, res) => {
-        this.#silent.delete(req.socket);
+        this.#unusedSockets.delete(req.socket);
         // Read what nobody read of the body, so that the connection can carry
         // the next request. Node.js does it only for a body nobody touched,
         // Deno never. It takes nothing from a reader still at work.
@@ -238,11 +238,11 @@ export class ExpressEngine implements HttpEngine<Request, Response> {
         this.#serve(req, res);
       });
       server.on('connection', (socket: Socket) => {
-        this.#open.add(socket);
-        this.#silent.add(socket);
+        this.#openSockets.add(socket);
+        this.#unusedSockets.add(socket);
         socket.once('close', () => {
-          this.#open.delete(socket);
-          this.#silent.delete(socket);
+          this.#openSockets.delete(socket);
+          this.#unusedSockets.delete(socket);
         });
       });
       server.once('error', listening);
@@ -271,11 +271,12 @@ export class ExpressEngine implements HttpEngine<Request, Response> {
     };
     this.express(request, response, (error?: unknown) => {
       const fallback = this.#fallback;
-      const refused = error === undefined ? undefined : clientError(error);
+      const refused =
+        error === undefined ? undefined : toClientHttpError(error);
       if (
         fallback === undefined ||
         response.headersSent ||
-        this.#left.has(request) ||
+        this.#leftToExpress.has(request) ||
         (error !== undefined && refused === undefined)
       ) {
         done(error);
@@ -309,7 +310,7 @@ export class ExpressEngine implements HttpEngine<Request, Response> {
       request.socket.destroy();
       return;
     }
-    const answer = anyError(error);
+    const answer = toHttpError(error);
     if (answer.status >= 500) this.#report('A request failed:', error);
     void send(response, answer.toReply());
   }
@@ -358,7 +359,7 @@ export class ExpressEngine implements HttpEngine<Request, Response> {
           : setTimeout(() => {
               server.closeAllConnections();
               // Node.js leaves out the upgraded ones.
-              for (const socket of this.#open) socket.destroy();
+              for (const socket of this.#openSockets) socket.destroy();
             }, options.timeout);
       server.close((error) => {
         clearTimeout(timer);
@@ -368,7 +369,7 @@ export class ExpressEngine implements HttpEngine<Request, Response> {
       });
       this.#closeIdle(server);
       // Such as one a browser opens ahead of need: it may never send any.
-      for (const socket of this.#silent) {
+      for (const socket of this.#unusedSockets) {
         if (socket.bytesRead === 0) socket.destroy();
       }
     });
@@ -703,7 +704,7 @@ function run(
         return;
       }
       // eslint-disable-next-line @typescript-eslint/prefer-promise-reject-errors -- as the parser gave it
-      reject(clientError(error) ?? error);
+      reject(toClientHttpError(error) ?? error);
     });
     // Only beside a parser that reads: a listener starts the body flowing.
     if (read && request.readableFlowing === true) request.on('data', keep);

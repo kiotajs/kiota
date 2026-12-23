@@ -40,8 +40,8 @@ import type { RouteContract, RouteInputSchemas } from './contract.js';
 /** A call on an engine whose request and response are `Req` and `Res`. */
 type AnyCall<Req, Res> = Call<HttpEngine<Req, Res>>;
 
-/** What a route (or the 404) is made of, as the app hands it to `RequestPipeline.target`. */
-export interface TargetSpec<Req, Res> {
+/** What a route (or the 404) is made of, as the app hands it to `RequestPipeline.prepare`. */
+export interface RouteSetup<Req, Res> {
   readonly handler: HandlerLike<HttpEngine<Req, Res>>;
   readonly interceptors: readonly InterceptorLike<HttpEngine<Req, Res>>[];
   /** The route's contract; empty for the 404. */
@@ -51,7 +51,7 @@ export interface TargetSpec<Req, Res> {
 }
 
 /** What one request leaves on its way through the chain. */
-interface Progress {
+interface RequestState {
   /** The streams that were returned, to close those never sent. */
   readonly streams: Set<object>;
   /** The handler's body as its schema returned it, and the status it was checked for. */
@@ -62,11 +62,11 @@ interface Progress {
 type Chain<Req, Res> = (
   call: AnyCall<Req, Res>,
   exchange: EngineExchange<Req, Res>,
-  progress: Progress,
+  requestState: RequestState,
 ) => Promise<unknown>;
 
 /** What the pipeline runs for one route (or the 404), its chain built once. */
-export interface Target<Req, Res> {
+export interface PreparedRoute<Req, Res> {
   readonly chain: Chain<Req, Res>;
   readonly input: RouteInputSchemas | RouteContract;
   readonly exceptions: readonly ExceptionHandlers<Req, Res>[];
@@ -102,30 +102,30 @@ export class RequestPipeline<Req, Res> {
   }
 
   /**
-   * The target for one route (or the 404), its interceptors and handler
-   * turned into one chain now, so a request only runs it: each target
-   * shape (a function, an object, `service(key)`) is told apart once.
+   * What runs one route (or the 404), its interceptors and handler
+   * turned into one chain now, so a request only runs it: the shape
+   * of each (a function, an object, `service(key)`) is told apart once.
    */
-  target(spec: TargetSpec<Req, Res>): Target<Req, Res> {
-    const handle = asHandler(spec.handler);
-    const { input } = spec;
-    const last: Chain<Req, Res> = async (call, exchange, progress) => {
+  prepare(setup: RouteSetup<Req, Res>): PreparedRoute<Req, Res> {
+    const handle = asHandler(setup.handler);
+    const { input } = setup;
+    const last: Chain<Req, Res> = async (call, exchange, requestState) => {
       const checked = await checkInput(call, input);
       const value = thrownIfError(await handle(checked));
-      keepStream(value, progress.streams);
+      keepStream(value, requestState.streams);
       // Inside the chain, so interceptors see a mismatch as the handler's
       // error (a transaction interceptor rolls back).
       const sent = await this.#checkResponse(value, exchange, input);
-      progress.checked = {
+      requestState.checked = {
         status: statusOf(sent, exchange),
         body: bodyOf(sent),
       };
       return sent;
     };
-    const chain = spec.interceptors.reduceRight<Chain<Req, Res>>(
+    const chain = setup.interceptors.reduceRight<Chain<Req, Res>>(
       (inner, interceptor) => {
         const intercept = asInterceptor(interceptor);
-        return async (call, exchange, progress) => {
+        return async (call, exchange, requestState) => {
           let called = false;
           const next: Handler<HttpEngine<Req, Res>> = {
             handle: (passed: AnyCall<Req, Res> | undefined) => {
@@ -138,24 +138,24 @@ export class RequestPipeline<Req, Res> {
               }
               called = true;
               // A plain JavaScript caller may leave the call out, as with next().
-              return inner(passed ?? call, exchange, progress);
+              return inner(passed ?? call, exchange, requestState);
             },
           };
           const value = thrownIfError(await intercept(call, next));
-          keepStream(value, progress.streams);
+          keepStream(value, requestState.streams);
           return value;
         };
       },
       last,
     );
-    return { chain, input, exceptions: spec.exceptions };
+    return { chain, input, exceptions: setup.exceptions };
   }
 
   async handle(
-    target: Target<Req, Res>,
+    route: PreparedRoute<Req, Res>,
     exchange: EngineExchange<Req, Res>,
   ): Promise<void> {
-    const { input } = target;
+    const { input } = route;
     const log = new RequestLogger(this.#log);
     await using scope = this.#container
       .createScope()
@@ -172,21 +172,21 @@ export class RequestPipeline<Req, Res> {
         : 'matched no route',
     );
     const thrown: { error?: unknown } = {};
-    const progress: Progress = { streams: new Set() };
+    const requestState: RequestState = { streams: new Set() };
     try {
       try {
         await this.#answer(
-          target,
+          route,
           exchange,
           call,
           headers,
           thrown,
           trace,
-          progress,
+          requestState,
         );
       } finally {
         // While the scope is open: a stream may read through its services.
-        progress.streams.forEach(closeUnread);
+        requestState.streams.forEach(closeUnread);
       }
     } catch (error) {
       if (cancelled(error, state)) {
@@ -242,32 +242,32 @@ export class RequestPipeline<Req, Res> {
    * in `thrown`), and send the result.
    */
   async #answer(
-    target: Target<Req, Res>,
+    route: PreparedRoute<Req, Res>,
     exchange: EngineExchange<Req, Res>,
     call: AnyCall<Req, Res>,
     headers: CallHeaders,
     thrown: { error?: unknown },
     trace: Trace,
-    progress: Progress,
+    requestState: RequestState,
   ): Promise<void> {
     let value: unknown;
     try {
-      value = await target.chain(call, exchange, progress);
+      value = await route.chain(call, exchange, requestState);
       // An interceptor may have answered with another body, or status.
-      const { checked } = progress;
+      const { checked } = requestState;
       if (
         checked === undefined ||
         checked.body !== bodyOf(value) ||
         checked.status !== statusOf(value, exchange)
       ) {
-        value = await this.#checkResponse(value, exchange, target.input);
+        value = await this.#checkResponse(value, exchange, route.input);
       }
       assertSendable(value, exchange);
     } catch (error) {
       thrown.error = error;
       // Too late to answer: the engine cuts the response.
       if (exchange.headersSent()) throw error;
-      value = await this.#recover(error, call, target, exchange, thrown, trace);
+      value = await this.#recover(error, call, route, exchange, thrown, trace);
       assertSendable(value, exchange);
     }
     // The handler responds itself, later.
@@ -286,7 +286,7 @@ export class RequestPipeline<Req, Res> {
       isReply(value) ? value : new Reply(undefined, value),
       exchange,
     );
-    const { input } = target;
+    const { input } = route;
     await exchange.respond(
       'method' in input
         ? withDeclaredType(
@@ -363,13 +363,13 @@ export class RequestPipeline<Req, Res> {
   async #recover(
     error: unknown,
     call: AnyCall<Req, Res>,
-    target: Target<Req, Res>,
+    route: PreparedRoute<Req, Res>,
     exchange: EngineExchange<Req, Res>,
     thrown: { error?: unknown },
     trace: Trace,
     used = new Set<ExceptionHandler<never, HttpEngine<Req, Res>>>(),
   ): Promise<unknown> {
-    const handler = findHandler(target.exceptions, error, used);
+    const handler = findHandler(route.exceptions, error, used);
     if (handler !== undefined) {
       used.add(handler);
       trace?.(`${describe(error)} passed to its exception handler`, error);
@@ -384,11 +384,11 @@ export class RequestPipeline<Req, Res> {
         ) {
           value = new Reply(error.status, value);
         }
-        value = await this.#checkResponse(value, exchange, target.input);
+        value = await this.#checkResponse(value, exchange, route.input);
       } catch (next) {
         if (next instanceof ResponseValidationError) thrown.error = next;
         trace?.(`the exception handler threw ${describe(next)}`, next);
-        return this.#recover(next, call, target, exchange, thrown, trace, used);
+        return this.#recover(next, call, route, exchange, thrown, trace, used);
       }
       if (value !== undefined) return value;
       // It responded itself through `call.response`.
