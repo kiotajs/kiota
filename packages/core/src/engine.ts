@@ -23,5 +23,6 @@ export type {
   EngineCall,
 } from './app/request/call.js';
 export { matchPath, parsePath } from './app/http/path.js';
+export { isJsonType } from './app/http/media-type.js';
 export type { PathSegment, RoutePath } from './app/http/path.js';
 export { logLevels } from './app/log.js';

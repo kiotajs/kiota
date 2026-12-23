@@ -2,7 +2,9 @@ import { describe, expect, expectTypeOf, it } from 'vitest';
 import { z } from 'zod';
 import {
   Application,
+  ValidationError,
   service,
+  toList,
   type Call,
   type PathParams,
   type RequestHandler,
@@ -95,7 +97,8 @@ describe('A params schema', () => {
       ({ input }) => input.params,
       {
         params: (value: unknown) => {
-          if ((value as { id?: unknown }).id !== '7') throw new Error('Only 7');
+          if ((value as { id?: unknown }).id !== '7')
+            throw new ValidationError('Only 7');
           return 7;
         },
       },
@@ -216,7 +219,7 @@ describe('A query schema', () => {
       {
         query: (query: unknown) => {
           const { n } = query as { n?: string };
-          if (n === undefined) throw new Error('n is required');
+          if (n === undefined) throw new ValidationError('n is required');
           return Number(n);
         },
       },
@@ -224,6 +227,32 @@ describe('A query schema', () => {
     await app.start();
 
     expect((await engine.send('GET', '/n?n=3')).body).toBe(3);
+    expect((await engine.send('GET', '/n')).status).toBe(400);
+  });
+
+  it('takes one value or several for a list, with toList', async () => {
+    const engine = new FakeEngine();
+    const tags = z.preprocess(toList, z.array(z.string()));
+    await using app = new Application(engine).get(
+      '/n',
+      ({ input }) => input.query,
+      {
+        query: z.object({
+          tag: tags,
+          other: z.preprocess(toList, z.array(z.string()).default([])),
+        }),
+      },
+    );
+    await app.start();
+
+    expect((await engine.send('GET', '/n?tag=a')).body).toEqual({
+      tag: ['a'],
+      other: [],
+    });
+    expect((await engine.send('GET', '/n?tag=a&tag=b&other=c')).body).toEqual({
+      tag: ['a', 'b'],
+      other: ['c'],
+    });
     expect((await engine.send('GET', '/n')).status).toBe(400);
   });
 

@@ -58,6 +58,8 @@ export interface ListenAddress {
   readonly host: string;
   /** The port: the one the system picked when `0` was asked for. */
   readonly port: number;
+  /** Whether it serves HTTPS, so that the address's URL says so. Defaults to `false`. */
+  readonly secure?: boolean;
 }
 
 /** Where an application listens, as `app.start` resolves and `onReady` hooks get it. */
@@ -71,9 +73,11 @@ export interface EngineAddress extends ListenAddress {
 }
 
 /** `address` with its URL. */
-export function withUrl({ host, port }: ListenAddress): EngineAddress {
+export function withUrl(address: ListenAddress): EngineAddress {
+  const { host, port, secure } = address;
   const shown = host.includes(':') ? `[${host}]` : host;
-  return { host, port, url: `http://${shown}:${String(port)}` };
+  const scheme = secure === true ? 'https' : 'http';
+  return { ...address, url: `${scheme}://${shown}:${String(port)}` };
 }
 
 /**
@@ -99,8 +103,9 @@ export interface EngineExchange<Req = unknown, Res = unknown> {
    * the route's `body` schema asks, so read nothing before: a request that
    * an interceptor refuses, or that no route matches, never has its body
    * parsed. Throw an `HttpError` for a body that can't be read, such as a
-   * `400` for malformed JSON or a `413` for one too large; the application
-   * answers it like any other.
+   * `400` for malformed JSON, a `413` for one too large, or a `415` for one
+   * whose type the engine doesn't parse (`isJsonType` tells JSON); the
+   * application answers it like any other.
    */
   readBody(): unknown;
   /**

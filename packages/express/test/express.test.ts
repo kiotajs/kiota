@@ -4,6 +4,7 @@ import { describe, expect, expectTypeOf, it, vi } from 'vitest';
 import {
   Application,
   HttpError,
+  ValidationError,
   reply,
   responded,
   service,
@@ -355,7 +356,7 @@ describe('ExpressEngine', () => {
         body === null ||
         typeof (body as { name?: unknown }).name !== 'string'
       ) {
-        throw new Error('name must be a string');
+        throw new ValidationError('name must be a string');
       }
       return body as { name: string };
     };

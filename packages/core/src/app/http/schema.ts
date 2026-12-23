@@ -34,8 +34,9 @@ export interface StandardSchema<T = unknown> {
  * How a value is checked, by a route's input schemas, `call.readBody`
  * and configuration keys: a Standard Schema, or a function
  * (sync or async) that takes the value, `In`, and returns the typed value,
- * throwing when the value is invalid. A configuration schema's function
- * takes the source, `Schema<T, ConfigSource>`.
+ * throwing a `ValidationError` when the value is invalid. A configuration
+ * schema's function takes the source, `Schema<T, ConfigSource>`, and may
+ * throw any error to refuse it.
  */
 export type Schema<T, In = unknown> =
   StandardSchema<T> | ((value: In) => T | Promise<T>);
@@ -54,9 +55,32 @@ export interface ValidationIssue {
 }
 
 /**
+ * What a function schema throws to refuse a value:
+ * `throw new ValidationError('Expected a text')`, or with a list of issues,
+ * each with where in the value it is. A request's client gets them in the
+ * `400`; any other error a function schema throws is a fault of the schema,
+ * and fails the request as one a handler throws does.
+ */
+export class ValidationError extends Error {
+  override readonly name = 'ValidationError';
+  readonly issues: readonly ValidationIssue[];
+
+  constructor(
+    issues: string | readonly ValidationIssue[],
+    options?: ErrorOptions,
+  ) {
+    const list =
+      typeof issues === 'string' ? [{ message: issues, path: [] }] : issues;
+    super(list.map(({ message }) => message).join('\n'), options);
+    this.issues = list;
+  }
+}
+
+/**
  * Check `value` against `schema` and return the typed value, or throw an
  * `HttpError` 400 with `detail` whose Problem Details list each issue under
- * `errors`, each path starting with `prefix`.
+ * `errors`, each path starting with `prefix`. What a function schema throws
+ * that isn't a `ValidationError` is rethrown.
  */
 export async function validate<T>(
   value: unknown,
@@ -66,7 +90,9 @@ export async function validate<T>(
 ): Promise<T> {
   const result = await check(value, schema);
   if (!('issues' in result)) return result.value;
-  if (result.cause instanceof HttpError) throw result.cause;
+  if ('cause' in result && !(result.cause instanceof ValidationError)) {
+    throw result.cause;
+  }
   throw new HttpError(400, detail, {
     extensions: {
       errors: result.issues.map((issue) => ({
@@ -74,13 +100,14 @@ export async function validate<T>(
         path: [...prefix, ...issue.path],
       })),
     },
-    cause: result.cause,
+    ...('cause' in result ? { cause: result.cause } : {}),
   });
 }
 
 /**
  * Check `value` against `schema`: the typed value, or each issue found. A
- * function schema that throws gives one issue, with the error as `cause`.
+ * function schema that throws gives the issues of its `ValidationError`, or
+ * one for any other error, with the error as `cause`.
  */
 export async function check<T>(
   value: unknown,
@@ -94,15 +121,11 @@ export async function check<T>(
     try {
       return { value: await (schema as (value: unknown) => T)(value) };
     } catch (error) {
-      return {
-        issues: [
-          {
-            message: error instanceof Error ? error.message : String(error),
-            path: [],
-          },
-        ],
-        cause: error,
-      };
+      if (error instanceof ValidationError) {
+        return { issues: error.issues, cause: error };
+      }
+      const message = error instanceof Error ? error.message : String(error);
+      return { issues: [{ message, path: [] }], cause: error };
     }
   }
   const result = await schema['~standard'].validate(value);

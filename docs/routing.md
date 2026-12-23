@@ -181,7 +181,7 @@ try {
 Two route options say what a route does, beside [its input](requests.md#declare-the-input):
 
 - `responses`, what it answers by status: a schema, or `{ description, schema?, contentType?, headers? }`. kiota checks
-  handlers against them [as it compiles, and at run time if asked](responses.md#check-responses-against-their-schemas).
+  handlers against them [as it compiles and at run time](responses.md#check-responses-against-their-schemas).
 - `docs`, which only describes, and changes nothing: `summary`, `description`, `tags`, `operationId`, `deprecated`,
   `hidden` (leave it out of generated documents), `security` (OpenAPI security requirements, such as
   `[{ bearerAuth: [] }]`, or `[]` for a public route) and `extensions`, free-form entries for other tools.

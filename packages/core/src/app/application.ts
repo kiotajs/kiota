@@ -1,4 +1,5 @@
 import { AsyncLocalStorage } from 'node:async_hooks';
+import { setMaxListeners } from 'node:events';
 import { Container, type Key } from '../di/index.js';
 import { describeKey } from '../di/token.js';
 import {
@@ -30,10 +31,8 @@ import type { ApplicationOptions } from './options.js';
 import type { Call } from './request/call.js';
 import type { ResponseHook } from './request/handlers.js';
 import { RequestPipeline } from './request/pipeline.js';
-import {
-  ResponseChecker,
-  type ResponseValidation,
-} from './request/responses.js';
+import { ResponseChecker, type ResponseMismatch } from './request/responses.js';
+import { Stopping } from './stopping.js';
 import type { RouteInfo } from './routing/route.js';
 import { RouteBuilder } from './routing/route-builder.js';
 import type {
@@ -87,12 +86,13 @@ export class Application<E extends HttpEngine = HttpEngine>
   readonly #onReady: ReadyHook[] = [];
   readonly #onStopping: LifecycleHook[] = [];
   readonly #onResponse: ResponseHook<Engine<E>>[] = [];
-  readonly #stopTimeout: number | undefined;
+  readonly #stopTimeout: number;
+  readonly #abortStopping = new AbortController();
   readonly #configSource: ConfigSources;
   readonly #config: ConfigEntry[] = [];
   readonly #scopeValues = new Set<Key>();
   readonly #checkScoped: boolean;
-  readonly #checkResponses: ResponseValidation;
+  readonly #onMismatch: ResponseMismatch;
   #state: State = 'configuring';
   /** Whether `start` ran the start hooks, so `stop` runs the stop hooks. */
   #hooksStarted = false;
@@ -122,12 +122,20 @@ export class Application<E extends HttpEngine = HttpEngine>
     // What `RequestOf` and `ResponseOf` read off any engine.
     this.#engine = engine as HttpEngine as Engine<E>;
     this.container = options.container ?? new Container();
-    this.#stopTimeout = options.stopTimeout;
+    this.#stopTimeout = options.stopTimeout ?? STOP_TIMEOUT;
+    const invalid = timeoutError(this.#stopTimeout);
+    if (invalid !== undefined) throw invalid;
     this.#checkScoped = options.checks?.scoped === true;
-    this.#checkResponses = checkResponseValidation(options.responses ?? 'off');
+    this.#onMismatch = checkMismatch(options.responses ?? 'throw');
     this.#configSource = options.config ?? process.env;
     this.log = options.log ?? consoleLogger();
-    this.container.value(Log, this.log);
+    // Each request in flight may listen to it.
+    setMaxListeners(0, this.stopping);
+    this.container.value(Log, this.log).value(Stopping, this.stopping);
+  }
+
+  get stopping(): AbortSignal {
+    return this.#abortStopping.signal;
   }
 
   routes(): readonly RouteInfo[] {
@@ -258,7 +266,7 @@ export class Application<E extends HttpEngine = HttpEngine>
       this.container,
       scopeValues,
     );
-    const responses = new ResponseChecker(this.#checkResponses, this.log);
+    const responses = new ResponseChecker(this.#onMismatch, this.log);
     const pipeline = new RequestPipeline(
       this.#engine,
       this.container,
@@ -345,8 +353,8 @@ export class Application<E extends HttpEngine = HttpEngine>
   }
 
   /**
-   * Run the stopping hooks (while requests are still served), stop the
-   * engine, letting in-flight requests finish, run the stop hooks, then
+   * Run the stopping hooks (while requests are still served), abort
+   * `stopping`, stop the engine, letting in-flight requests finish, run the stop hooks, then
    * dispose the container. Waits for a `start` in progress first. Safe
    * to call more than once (the first call's options apply), and before
    * `start`, which then can't be called. If the engine fails to stop, the
@@ -356,9 +364,9 @@ export class Application<E extends HttpEngine = HttpEngine>
    * stop the app; in a stopping or stop hook, it is stopping already. A
    * request's handler must not wait for it either: it waits for the request.
    *
-   * `options.timeout` (or the app's `stopTimeout`) bounds the wait for
-   * requests in flight: after that many milliseconds the engine closes
-   * their connections. Their handlers may still be running when the
+   * `options.timeout` (or the app's `stopTimeout`, 10 seconds by default)
+   * bounds the wait for requests in flight: after that many milliseconds
+   * the engine closes their connections; `Infinity` waits for them all. Their handlers may still be running when the
    * container is then disposed, so services they use can fail with
    * `DisposedError`; the client has lost the response either way.
    */
@@ -381,14 +389,17 @@ export class Application<E extends HttpEngine = HttpEngine>
         ),
       );
     }
-    return this.#shutdown(true, options.timeout ?? this.#stopTimeout);
+    const timeout = options.timeout ?? this.#stopTimeout;
+    const invalid = timeoutError(timeout);
+    if (invalid !== undefined) return Promise.reject(invalid);
+    return this.#shutdown(true, timeout);
   }
 
   [Symbol.asyncDispose](): Promise<void> {
     return this.stop();
   }
 
-  #shutdown(waitForStart: boolean, timeout?: number): Promise<void> {
+  #shutdown(waitForStart: boolean, timeout: number): Promise<void> {
     this.#stopping ??= (async () => {
       if (waitForStart && this.#starting !== undefined) {
         // A failed start stops the app itself; nothing is left to wait on.
@@ -407,15 +418,17 @@ export class Application<E extends HttpEngine = HttpEngine>
             }
           }
         }
+        this.#abortStopping.abort(stoppingError());
+        const limited = timeout <= LONGEST_TIMER;
         this.#trace(() =>
-          timeout === undefined
+          !limited
             ? 'Stopping the engine'
             : `Stopping the engine, waiting at most ${String(timeout)}ms for requests in flight`,
         );
         try {
           // Async, so a synchronous throw also arrives after `#stopping` is set.
           await (async () => {
-            await this.#engine.stop(timeout === undefined ? {} : { timeout });
+            await this.#engine.stop(limited ? { timeout } : {});
           })();
         } catch (error) {
           // Requests may still be running: keep the container, and let a
@@ -431,6 +444,8 @@ export class Application<E extends HttpEngine = HttpEngine>
           throw error;
         }
       }
+      // For an app that never served a request too.
+      this.#abortStopping.abort(stoppingError());
       if (this.#hooksStarted) {
         this.#traceHooks('stop', this.#onStop);
         for (const hook of this.#onStop.toReversed()) {
@@ -476,10 +491,31 @@ function notFound(method: string, allowed: readonly string[]): HttpError {
   });
 }
 
-/** `mode`, if it is a `ResponseValidation`. */
-function checkResponseValidation(mode: unknown): ResponseValidation {
-  if (mode === 'off' || mode === 'warn' || mode === 'throw') return mode;
+/** How long `stop` waits for requests in flight, unless told otherwise. */
+const STOP_TIMEOUT = 10_000;
+/** The most a timer takes: Node.js runs one with a longer delay at once. */
+const LONGEST_TIMER = 2 ** 31 - 1;
+
+/** What is wrong with `timeout`, unless it is a number of milliseconds (`Infinity` included). */
+function timeoutError(timeout: unknown): ApplicationError | undefined {
+  if (typeof timeout === 'number' && timeout >= 0) return undefined;
+  return new ApplicationError(
+    `A stop timeout must be a number of milliseconds, or Infinity, not ${String(timeout)}.`,
+  );
+}
+
+/**
+ * `app.stopping`'s reason. Work it cuts short rejects with it, as `fetch`
+ * does, and the request is then answered with a `503`.
+ */
+function stoppingError(): HttpError {
+  return new HttpError(503, 'The server is stopping.');
+}
+
+/** `mode`, if it is a `ResponseMismatch`. */
+function checkMismatch(mode: unknown): ResponseMismatch {
+  if (mode === 'warn' || mode === 'throw') return mode;
   throw new ApplicationError(
-    `responses must be 'off', 'warn' or 'throw', not ${String(mode)}.`,
+    `responses must be 'throw' or 'warn', not ${String(mode)}.`,
   );
 }

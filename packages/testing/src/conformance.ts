@@ -251,6 +251,56 @@ export function engineChecks<Req, Res>(
       ),
     ),
 
+    check('gives the handler the JSON values that were sent', () =>
+      withApp(
+        (app) =>
+          app.post('/echo', ({ readBody }) =>
+            readBody((body) => {
+              const { at, ...rest } = body as Record<string, unknown>;
+              return { at: typeof at, rest: Object.keys(rest) };
+            }),
+          ),
+        async (request) => {
+          const response = await request({
+            method: 'POST',
+            path: '/echo',
+            json: { at: new Date(0), unset: undefined },
+          });
+          deepEqual(response.body, { at: 'string', rest: [] }, 'body');
+        },
+      ),
+    ),
+
+    check('parses any JSON type, and answers 415 for another', () =>
+      withApp(
+        (app) =>
+          app.post('/echo', ({ readBody }) =>
+            readBody((body) => ({ body: body ?? null })),
+          ),
+        async (request) => {
+          for (const [type, status] of [
+            ['application/json; charset=utf-8', 200],
+            ['application/vnd.api+json', 200],
+            ['text/plain', 415],
+            ['application/jsonp', 415],
+          ] as const) {
+            const response = await request({
+              method: 'POST',
+              path: '/echo',
+              headers: { 'content-type': type },
+              text: '{"name":"Ada"}',
+            });
+            equal(response.status, status, `${type} status`);
+            if (status === 200) {
+              deepEqual(response.body, { body: { name: 'Ada' } }, type);
+            }
+          }
+          const empty = await request({ method: 'POST', path: '/echo' });
+          deepEqual(empty.body, { body: null }, 'no body');
+        },
+      ),
+    ),
+
     check('has the app answer a malformed JSON body', () => {
       const seen: ResponseInfo[] = [];
       return withApp(

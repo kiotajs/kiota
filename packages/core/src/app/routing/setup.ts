@@ -223,6 +223,15 @@ export interface ApplicationSetup<
   /** Where the app reports; services get it from the container as `Log`. */
   readonly log: Logger;
   /**
+   * Aborts as the app stops: after the `onStopping` hooks, as the engine
+   * begins to wait for the requests in flight. End long responses then,
+   * such as event streams and long polls, since `stop` waits for them until
+   * its timeout. Its `reason` is an `HttpError` 503, which answers a request
+   * whose work rejects with it. Services get it from the container as
+   * `Stopping`.
+   */
+  readonly stopping: AbortSignal;
+  /**
    * Register the configuration `key` stands for, read from the app's
    * config source (`ApplicationOptions.config`, by default `process.env`)
    * and checked against the key's schema (only its `section` of the source,

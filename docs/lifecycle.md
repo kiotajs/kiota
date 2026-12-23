@@ -17,16 +17,16 @@ down gracefully, and the hooks a module can run along the way.
    the address (`Listening on http://...`) and runs the ready hooks. It resolves to the address the engine listens on.
    If any step fails, the app stops and `start` rethrows, so a bad config, a bad path or a taken port fails at boot, not
    on the first request.
-3. **`stop(options?)`** runs the stopping hooks, stops the engine, which stops accepting connections, lets requests in
-   flight finish and closes keep-alive connections as their requests end, runs the stop hooks, then disposes the
-   container. It is safe to call more than once, and during `start`, which it waits for. `app[Symbol.asyncDispose]()`
+3. **`stop(options?)`** runs the stopping hooks, aborts `app.stopping`, stops the engine, which stops
+   accepting connections, lets requests in flight finish and closes keep-alive connections as their requests end, runs
+   the stop hooks, then disposes the container. It is safe to call more than once, and during `start`, which it waits for. `app[Symbol.asyncDispose]()`
    calls it too, so `await using app = ...` stops the app where the runtime has `await using` (Node.js 24 and later).
 
 ## Graceful shutdown
 
-By default `stop` waits for requests in flight as long as they take, so one slow request or long-lived connection (a
-stream, a long poll) can hold shutdown forever. Give it a limit with `stop({ timeout })` or the app's `stopTimeout`
-option, in milliseconds: when it runs out, the engine closes the connections still open, and `stop` goes on. Handlers of
+`stop` waits up to 10 seconds for requests in flight. Set another limit with the app's `stopTimeout` option or
+`stop({ timeout })`, in milliseconds, or `Infinity` to wait as long as they take. When it runs out, the engine
+closes the connections still open, and `stop` goes on. Handlers of
 those requests may still be running when the container is disposed, so their services can fail with `DisposedError`;
 their clients have lost the response either way. A process manager usually kills the process some seconds after
 `SIGTERM`, so pick a timeout below that. `stopTimeout` also limits the cleanup after a failed `start`.
@@ -35,15 +35,59 @@ their clients have lost the response either way. A process manager usually kills
 import { Application } from '@kiotajs/core';
 import { ExpressEngine } from '@kiotajs/express';
 
-const app = new Application(new ExpressEngine(), { stopTimeout: 10_000 });
+const app = new Application(new ExpressEngine(), { stopTimeout: 20_000 });
 // ...install modules...
 await app.start({ port: 3000 });
 
 process.once('SIGTERM', () => {
-  // Waits up to 10 seconds for requests in flight, then closes their connections.
+  // Waits up to 20 seconds for requests in flight, then closes their connections.
   void app.stop();
 });
 ```
+
+### Long responses
+
+A stream of events or a long poll doesn't end by itself, so it holds `stop` until the timeout. `app.stopping` is an
+`AbortSignal` that aborts as the engine begins to wait, after the `onStopping` hooks: end such a response then. Services
+and handler classes get the same signal from the container, under `Stopping`.
+
+```ts
+import { Application } from '@kiotajs/core';
+import { TestEngine } from '@kiotajs/testing';
+
+const engine = new TestEngine();
+const app = new Application(engine);
+
+async function* ticks(signal: AbortSignal): AsyncGenerator<string> {
+  for (let n = 1; !signal.aborted; n += 1) {
+    yield `data: ${String(n)}\n\n`;
+    // Until the next event is due, or the signal aborts.
+    await new Promise<void>((resolve) => {
+      const timer = setTimeout(resolve, 60_000);
+      signal.addEventListener('abort', () => {
+        clearTimeout(timer);
+        resolve();
+      });
+    });
+  }
+}
+
+app.get(
+  '/events',
+  ({ signal }) =>
+    // Ends when the client goes away or the app stops.
+    ReadableStream.from(ticks(AbortSignal.any([signal, app.stopping]))),
+  { responses: { 200: { contentType: 'text/event-stream' } } },
+);
+
+await app.start();
+const events = engine.get('/events');
+setTimeout(() => void app.stop(), 20);
+console.log((await events).body); // data: 1
+```
+
+Work that takes the signal, such as `fetch(url, { signal: app.stopping })`, rejects with its `reason`, an `HttpError`
+`503`, which answers the request.
 
 ## Check scoped services at start
 

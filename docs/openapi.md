@@ -73,9 +73,10 @@ For each route, unless it is `hidden`:
   and one query parameter for each property of the `query` schema, required when the schema requires it.
 - **The request body**, from the `body` schema, as `application/json`, required unless the schema accepts no body
   (such as Zod's `.optional()`).
-- **Responses**, from `responses`: a schema, or `{ description, schema, contentType, headers }`. To check that routes
-  send what these say, see [Check responses against their schemas](responses.md#check-responses-against-their-schemas).
-  The description defaults to the status text, such as `Not Found`. An error status (`4xx`, `5xx`) without a schema is
+- **Responses**, from `responses`: a schema, or `{ description, schema, contentType, headers }`. For how routes
+  are held to these, see [Check responses against their schemas](responses.md#check-responses-against-their-schemas).
+  A string is
+  documented as `text/plain`, as it is sent, unless `contentType` says otherwise. The description defaults to the status text, such as `Not Found`. An error status (`4xx`, `5xx`) without a schema is
   documented as Problem Details (`application/problem+json`), as `HttpError` sends it. A route that declares input also
   gets the `400` its schemas answer with, which lists each problem under `errors`, unless it documents a `400` itself.
 - **Security**, from `docs.security`, a route's or its group's: `[{ bearerAuth: [] }]`, each entry a set of schemes that

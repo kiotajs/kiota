@@ -29,7 +29,7 @@ function recordingLog(): Logger & { readonly warnings: string[] } {
 }
 
 describe('Response validation', () => {
-  it('is off by default', async () => {
+  it('refuses a mismatch by default', async () => {
     const engine = new FakeEngine();
     await using app = new Application(engine).get(
       '/',
@@ -39,16 +39,119 @@ describe('Response validation', () => {
       },
     );
     await app.start();
-    expect((await engine.send('GET', '/')).body).toEqual({ id: 1 });
+    await expect(engine.send('GET', '/')).rejects.toThrow(
+      ResponseValidationError,
+    );
   });
 
-  it('refuses an unknown mode', () => {
+  it.each(['test', 'off'])('refuses an unknown mode: %s', (mode) => {
     expect(
       () =>
         new Application(new FakeEngine(), {
-          responses: 'test' as 'off',
+          responses: mode as 'warn',
         }),
     ).toThrow(ApplicationError);
+  });
+
+  it('checks what an interceptor sends in place of the handler’s value', async () => {
+    const engine = new FakeEngine();
+    const User = z.object({ id: z.string() });
+    const responses = { 200: User, 203: z.object({ tag: z.string() }) };
+    await using app = new Application(engine)
+      .get('/cached', () => ({ id: 'u1' }), {
+        responses,
+        intercept: [() => ({ id: 'u2', passwordHash: 'x' })],
+      })
+      .get('/changed', () => ({ id: 'u1' }), {
+        responses,
+        intercept: [
+          async (call, next) => {
+            const user = (await next.handle(call)) as object;
+            return { ...user, id: 7 };
+          },
+        ],
+      })
+      .get('/status', () => ({ id: 'u1' }), {
+        responses,
+        intercept: [async (call, next) => reply(203, await next.handle(call))],
+      });
+    await app.start();
+    expect((await engine.send('GET', '/cached')).body).toEqual({ id: 'u2' });
+    await expect(engine.send('GET', '/changed')).rejects.toThrow(/sent 200/);
+    await expect(engine.send('GET', '/status')).rejects.toThrow(/sent 203/);
+  });
+
+  it('runs the schema once for a body the interceptors leave alone', async () => {
+    const engine = new FakeEngine();
+    const Price = z.object({ amount: z.number().transform((n) => n / 100) });
+    await using app = new Application(engine)
+      .intercept(async (call, next) => {
+        const value = await next.handle(call);
+        return reply(200, value, { 'x-seen': 'yes' });
+      })
+      .get('/', () => ({ amount: 1250 }), { responses: { 200: Price } });
+    await app.start();
+    expect(await engine.send('GET', '/')).toMatchObject({
+      headers: { 'x-seen': 'yes' },
+      body: { amount: 12.5 },
+    });
+  });
+
+  it('sends the declared content type, unless the response has one', async () => {
+    const engine = new FakeEngine();
+    const csv = { 200: { contentType: 'text/csv' } };
+    const Problem = z.object({ reason: z.string() });
+    const responses = {
+      404: Problem,
+      409: { schema: Problem, contentType: 'application/json' },
+    };
+    await using app = new Application(engine)
+      .get('/csv', () => 'a,b', { responses: csv })
+      .get('/own', () => reply(200, 'a;b', { 'Content-Type': 'text/x' }), {
+        responses: csv,
+      })
+      .get(
+        '/call',
+        (call) => {
+          call.setHeader('content-type', 'text/y');
+          return 'a';
+        },
+        { responses: csv },
+      )
+      .get('/blob', () => new Blob(['x'], { type: 'text/z' }), {
+        responses: csv,
+      })
+      .get('/gone', () => reply(404, { reason: 'x' }), { responses })
+      .get('/taken', () => reply(409, { reason: 'x' }), { responses })
+      .get('/text', () => reply(400, 'no'), {
+        responses: { 400: z.string() },
+      })
+      .get('/string', () => 'on', {
+        responses: {
+          200: { schema: z.string(), contentType: 'application/json' },
+        },
+      })
+      .get('/empty', () => undefined, { responses: { 204: csv[200] } });
+    await app.start();
+    const type = async (path: string): Promise<unknown> => {
+      const { headers } = await engine.send('GET', path);
+      return Object.entries(headers).find(
+        ([name]) => name.toLowerCase() === 'content-type',
+      )?.[1];
+    };
+    expect(await type('/csv')).toBe('text/csv');
+    expect(await type('/own')).toBe('text/x');
+    expect(await type('/call')).toBe('text/y');
+    expect(await type('/blob')).toBeUndefined();
+    expect(await type('/gone')).toBe('application/problem+json');
+    expect(await type('/taken')).toBe('application/json');
+    expect(await type('/text')).toBeUndefined();
+    expect(await type('/empty')).toBeUndefined();
+    // A JSON value, so it goes out as JSON text.
+    expect(await engine.send('GET', '/string')).toMatchObject({
+      headers: { 'content-type': 'application/json' },
+      body: '"on"',
+    });
   });
 
   it('fails the request when the body does not match, with throw', async () => {

@@ -20,15 +20,19 @@ export interface RouteInput {
 /**
  * One response a route can send: its body's schema, or an object with a
  * description, a schema, a content type and headers. What the handler
- * returns must fit the schema, at compile time, and at run time too with
- * `ApplicationOptions.responses`.
+ * returns must fit the schema, at compile time and at run time, and is sent
+ * as the schema returns it (see `ApplicationOptions.responses`).
  */
 export type ResponseDoc =
   | StandardSchema
   | {
       readonly description?: string;
       readonly schema?: StandardSchema;
-      /** Defaults to `application/json`, or `application/problem+json` for an error status. */
+      /**
+       * The type the body is sent with, unless the handler sets one.
+       * Defaults to `text/plain` for a string and `application/json` for
+       * other values, or `application/problem+json` for an error status.
+       */
       readonly contentType?: string;
       readonly headers?: Readonly<
         Record<

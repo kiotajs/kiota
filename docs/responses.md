@@ -139,7 +139,7 @@ rules.
 
 A route's `responses` ([Describe routes](routing.md#describe-routes)) document what it sends, for tools such as
 [OpenAPI](openapi.md). kiota checks handlers against them in two ways, so they don't drift from the code: at compile
-time, from the handler's return type, and, with the app's `responses` option, at run time, from the body it sends.
+time, from the handler's return type, and at run time, from the body it sends.
 
 ### At compile time
 
@@ -191,30 +191,29 @@ say which body goes with which status, so each body need only fit one of them.
 Left unchecked, since the types can't tell: a handler typed to return `unknown` (write `(): unknown => ...` to opt out)
 or only `object`, properties typed `any` or `unknown`, a status that is only a `number`
 (`reply(status, body)` with a variable), statuses the route doesn't document with a schema, its groups' `responses`,
-binary bodies, streams, `undefined`, `responded` and `HttpError`s. The run-time check covers them.
+binary bodies, streams, `undefined`, `responded` and `HttpError`s. The run-time check covers the first three.
 
 The check lets a body carry fields its schema doesn't list, as TypeScript lets an object have more properties than its
-type names. With the run-time check on, they are dropped before the body is sent (below); to make them fail a test
-instead, make the response schemas strict (`z.strictObject`).
+type names. The run-time check drops them before the body is sent (below); to make them fail instead, make the
+response schemas strict (`z.strictObject`).
 
 ### At run time
 
-Set the app's `responses` option and it checks each response against the schema documented for the status it is sent
-with. In every mode but `'off'`, a body that passes is sent as the schema returns it, defaults and transforms applied,
-so tests and production send the same bytes. A `z.object` drops the fields it doesn't list: an internal field (a
-password hash, a cost price) can't leak into a response whose schema leaves it out. A `z.looseObject` keeps them.
-Interceptors around the handler see the body the schema returned, too. The mode only says what a mismatch does:
+The app checks each response against the schema documented for the status it is sent with. A body that passes is sent
+as the schema returns it, defaults and transforms applied. A `z.object` drops the fields it doesn't list: an internal
+field (a password hash, a cost price) can't leak into a response whose schema leaves it out. A `z.looseObject` keeps
+them. Interceptors around the handler see the body the schema returned, too. The app's `responses` option says what a
+mismatch does:
 
-- `'throw'` fails the request with `ResponseValidationError`, as if the handler had thrown it: interceptors see it
-  thrown from `next.handle` (so a transaction interceptor rolls back), your
+- `'throw'`, the default, fails the request with `ResponseValidationError`, as if the handler had thrown it:
+  interceptors see it thrown from `next.handle` (so a transaction interceptor rolls back), your
   [exception handlers](errors.md#exception-handlers) can answer it, and otherwise it goes to the engine as any error
   nobody answers. Express logs it and answers a `500` that says nothing about your schemas; `TestEngine` rejects with
   it, so a failing test shows what didn't match. A body the check can't handle (one `JSON.stringify` throws on, such as
-  a `BigInt`) fails the request too. Use it in tests.
-- `'warn'` logs the mismatch to [`app.log`](logging.md) and sends the failing body as it is. It never fails a request: a
-  body the check can't handle is logged too. Use it in production:
-  `responses: process.env.NODE_ENV === 'test' ? 'throw' : 'warn'`.
-- `'off'`, the default, checks nothing and sends what the handler returned.
+  a `BigInt`) fails the request too.
+- `'warn'` logs the mismatch to [`app.log`](logging.md) and sends the failing body as it is, fields the schema doesn't
+  list included. It never fails a request: a body the check can't handle is logged too. Use it while you add schemas to
+  an app that already has clients.
 
 ```ts
 import { z } from 'zod';
@@ -228,7 +227,7 @@ const Order = z.object({ id: z.string(), placedAt: z.iso.datetime() });
 const fromCache = (): unknown => ({ id: 42 });
 
 const engine = new TestEngine();
-const app = new Application(engine, { responses: 'throw' })
+const app = new Application(engine)
   // A Date is checked as the string JSON makes of it, so this passes.
   .get('/orders/o1', () => ({ id: 'o1', placedAt: new Date() }), {
     responses: { 200: Order },
@@ -259,14 +258,30 @@ What is checked:
   checked.
 - **What handlers and exception handlers return**, whether a plain value (with the status set on the response, `200`
   by default) or a `reply(status, body)`. A handler's value is checked as it returns, before the interceptors around it
-  see it; a value an interceptor returns instead isn't checked. Nor is a value returned after the handler answered
-  through `call.response` itself, since it is never sent, nor the Problem Details kiota makes from an `HttpError`, nor
-  the `404` or `405` for unmatched requests.
+  see it.
+- **What an interceptor sends instead**: its own answer, or the handler's with another body or status. A body the
+  interceptors pass on isn't checked twice, but a copy of it (`{ ...body, extra }`) is, so a schema that transforms
+  must accept what it returns if an interceptor copies its bodies. An interceptor that changes the object it was given,
+  rather than a copy, isn't noticed.
 - **Only a status the route documents with a schema**, its own or its groups'. Other statuses, the `default` entry,
   empty bodies, binary bodies (a `Buffer` or `Uint8Array`) and streams are left alone. A string is checked as it is.
+  Nor is anything checked that is never sent (a value returned after the handler answered through `call.response`
+  itself), nor the Problem Details kiota makes from an `HttpError`, nor the `404` or `405` for unmatched requests.
 
 Each checked response costs a walk to its JSON form and a run of the schema. Where that matters, on a route that sends
-very large lists, say, document the status without a schema (`{ description }`), or turn the check off.
+very large lists, say, document the status without a schema (`{ description }`).
+
+### The content type
+
+A route's `responses` say which type a body is sent with, so the document and the response agree:
+
+- the `contentType` a status gives, such as `200: { contentType: 'text/csv' }` for a handler that returns the text;
+- without one, `application/problem+json` for a JSON body with an error status (`4xx` or `5xx`), and otherwise what the
+  engine sends: `text/plain` for a string, `application/json` for any other value.
+
+A type the response sets itself wins: in a `reply`'s headers, through `call.setHeader` or `call.response`, or a `Blob`'s
+own. A string whose status gives both a schema and a JSON `contentType` is sent as a JSON string, in quotes. Without a
+schema it is sent as it is, for a handler that returns JSON text.
 
 ## Response hooks
 

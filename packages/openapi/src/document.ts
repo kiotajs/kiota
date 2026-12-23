@@ -447,11 +447,11 @@ class OperationBuilder {
         'The response.',
     };
     if (options.schema !== undefined) {
-      response.content = {
-        [options.contentType ?? (error ? PROBLEM : JSON_TYPE)]: {
-          schema: this.#registry.toJson(options.schema, 'output', where),
-        },
-      };
+      const schema = this.#registry.toJson(options.schema, 'output', where);
+      // As the core sends it: a string as text, unless the route says a type.
+      const type =
+        schema.type === 'string' ? 'text/plain' : error ? PROBLEM : JSON_TYPE;
+      response.content = { [options.contentType ?? type]: { schema } };
     } else if (error) {
       response.content = {
         [options.contentType ?? PROBLEM]: {

@@ -13,7 +13,7 @@ import {
   type RequestOf,
   type ResponseOf,
 } from '@kiotajs/core/engine';
-import { rawBytes } from './bytes.js';
+import { parsedBody, rawBytes } from './bytes.js';
 
 export interface TestCallOptions<
   E extends HttpEngine = HttpEngine,
@@ -38,7 +38,7 @@ export interface TestCallOptions<
   readonly query?: ConstructorParameters<typeof URLSearchParams>[0];
   /** `call.headers`: `{ 'x-user': 'ada' }` or a `Headers`. Defaults to none. */
   readonly headers?: ConstructorParameters<typeof Headers>[0];
-  /** The body `call.readBody` checks, as the engine would have parsed it. */
+  /** The body `call.readBody` checks, as the JSON value it is sent as: a `Date` in it arrives as a string. */
   readonly body?: unknown;
   /**
    * The bytes `call.rawBody` returns: bytes, or a string as UTF-8. Defaults
@@ -122,7 +122,7 @@ export function testCall<
       request: options.request ?? ({} as RequestOf<E>),
       response: options.response ?? ({} as ResponseOf<E>),
       readRequest: () => view,
-      readBody: () => options.body,
+      readBody: () => parsedBody(options.body),
       readRawBody: () => rawBytes(options.rawBody, options.body),
       signal: () => options.signal ?? new AbortController().signal,
     },

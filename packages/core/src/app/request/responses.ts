@@ -1,5 +1,6 @@
 import { isReply, Reply } from '../http/reply.js';
 import { toJsonValue } from '../http/json-value.js';
+import { isJsonType } from '../http/media-type.js';
 import type { Logger } from '../log.js';
 import { isStream } from '../http/stream.js';
 import {
@@ -10,17 +11,16 @@ import {
 import type { ResponseDoc, RouteResponses } from './contract.js';
 
 /**
- * What the app does with what it sends against the route's `responses`
- * schemas. `'off'` (the default) sends it unchecked. Otherwise a body that
- * matches is sent as the schema returns it, and the mode says what a
- * mismatch does: `'warn'` logs it and sends the body as it is; `'throw'`
- * fails the request with `ResponseValidationError`.
+ * What the app does with a body that doesn't match the schema its route's
+ * `responses` give: `'throw'` (the default) fails the request with
+ * `ResponseValidationError`; `'warn'` logs it and sends the body as it is.
+ * A body that matches is sent as the schema returns it either way.
  */
-export type ResponseValidation = 'off' | 'warn' | 'throw';
+export type ResponseMismatch = 'throw' | 'warn';
 
 /**
- * A response didn't match the schema its route gives for its status, with
- * `responses: 'throw'`. It fails the request like any error the handler
+ * A response didn't match the schema its route gives for its status, and
+ * the app's `responses` isn't `'warn'`. It fails the request like any error the handler
  * throws: a `500` that is logged and tells the client nothing about the
  * schema, unless an exception handler answers it.
  */
@@ -57,13 +57,9 @@ export class ResponseValidationError extends Error {
  */
 export class ResponseChecker {
   constructor(
-    private readonly mode: ResponseValidation,
+    private readonly mode: ResponseMismatch,
     private readonly log: Logger,
   ) {}
-
-  get enabled(): boolean {
-    return this.mode !== 'off';
-  }
 
   /**
    * Check `value`, about to be sent with `status`, and return what to send:
@@ -78,8 +74,7 @@ export class ResponseChecker {
     responses: RouteResponses | undefined,
     route: string,
   ): Promise<unknown> {
-    if (this.mode === 'off' || responses === undefined) return value;
-    const schema = schemaOf(responses[status]);
+    const schema = schemaOf(responses?.[status]);
     if (schema === undefined) return value;
     let issues: readonly ValidationIssue[];
     try {
@@ -104,6 +99,40 @@ export class ResponseChecker {
     return value;
   }
 }
+
+/**
+ * `reply`, about to be sent with `status`, with what the route's
+ * `responses` say of its type: the `contentType` they give, or
+ * `application/problem+json` for the JSON of an error status. `typed` is
+ * whether the response has a type already, which wins.
+ */
+export function withDeclaredType(
+  reply: Reply,
+  status: number,
+  responses: RouteResponses | undefined,
+  typed: boolean,
+): Reply {
+  const { body } = reply;
+  const doc = responses?.[status];
+  if (doc === undefined || body === undefined || typed) return reply;
+  // A Blob says its own type.
+  if (body instanceof Blob && body.type !== '') return reply;
+  const json = !unchecked(body) && typeof body !== 'string';
+  const declared = '~standard' in doc ? undefined : doc.contentType;
+  const type = declared ?? (json && status >= 400 ? PROBLEM : undefined);
+  if (type === undefined) return reply;
+  // A string whose schema and type are given is a JSON value, not JSON text.
+  const encode =
+    typeof body === 'string' &&
+    schemaOf(doc) !== undefined &&
+    isJsonType(declared);
+  return new Reply(reply.status, encode ? JSON.stringify(body) : body, {
+    ...reply.headers,
+    'content-type': type,
+  });
+}
+
+const PROBLEM = 'application/problem+json';
 
 /** `value` with `body` in its place, a `Reply`'s status and headers kept. */
 function sending(value: unknown, body: unknown): unknown {
