@@ -1,26 +1,32 @@
-import type { Container } from '../di/index.js';
+import type { Container } from '../../di/index.js';
 import { makeCall } from './call.js';
-import type { CallHeaders, CallState } from './call.js';
-import { validate } from './schema.js';
-import type { EngineExchange, HttpEngine } from './engine.js';
-import { ApplicationError } from './errors.js';
+import type { CallState } from './call.js';
+import type { CallHeaders } from './headers.js';
+import { validate } from '../http/schema.js';
+import type { EngineExchange, HttpEngine } from '../engine.js';
+import { ApplicationError } from '../errors.js';
 import type { ExceptionHandlers } from './exceptions.js';
-import { HttpError, Reply, isReply, responded } from './http.js';
-import { RequestLog, RequestLogger, levelEnabled, type Logger } from './log.js';
-import { readQuery } from './request.js';
+import { HttpError, Reply, isReply, responded } from '../http/reply.js';
+import {
+  RequestLog,
+  RequestLogger,
+  levelEnabled,
+  type Logger,
+} from '../log.js';
+import { isReadable, isStream } from '../http/stream.js';
+import { readQuery } from '../http/request.js';
 import { ResponseValidationError, type ResponseChecker } from './responses.js';
 import { ServiceRef } from './service.js';
+import type { Call } from './call.js';
 import type {
-  Call,
   ExceptionHandler,
   HandlerLike,
   InterceptorLike,
   RequestHandler,
   ResponseHook,
   ResponseInfo,
-  RouteInfo,
-  RouteInput,
-} from './types.js';
+} from './handlers.js';
+import type { RouteContract, RouteInput } from './contract.js';
 
 /** A call on an engine whose request and response are `Req` and `Res`. */
 type AnyCall<Req, Res> = Call<HttpEngine<Req, Res>>;
@@ -29,8 +35,8 @@ type AnyCall<Req, Res> = Call<HttpEngine<Req, Res>>;
 export interface TargetSpec<Req, Res> {
   readonly handler: HandlerLike<HttpEngine<Req, Res>>;
   readonly interceptors: readonly InterceptorLike<HttpEngine<Req, Res>>[];
-  /** The route's input schemas and documentation; none for the 404. */
-  readonly input: RouteInput | RouteInfo;
+  /** The route's contract; empty for the 404. */
+  readonly input: RouteInput | RouteContract;
   /** The exception handlers that apply, nearest (the route's innermost group) first, the app's last. */
   readonly exceptions: readonly ExceptionHandlers<Req, Res>[];
 }
@@ -44,7 +50,7 @@ type Chain<Req, Res> = (
 /** What the pipeline runs for one route (or the 404), its chain built once. */
 export interface Target<Req, Res> {
   readonly chain: Chain<Req, Res>;
-  readonly input: RouteInput | RouteInfo;
+  readonly input: RouteInput | RouteContract;
   readonly exceptions: readonly ExceptionHandlers<Req, Res>[];
 }
 
@@ -206,11 +212,13 @@ export class RequestPipeline<Req, Res> {
     let value: unknown;
     try {
       value = await target.chain(call, exchange);
+      assertSendable(value, exchange);
     } catch (error) {
       thrown.error = error;
       // Too late to answer: the engine cuts the response.
       if (exchange.headersSent()) throw error;
       value = await this.#recover(error, call, target, exchange, thrown, trace);
+      assertSendable(value, exchange);
     }
     // The handler responds itself, later.
     if (value === responded) return;
@@ -220,14 +228,13 @@ export class RequestPipeline<Req, Res> {
       if (exchange.headersSent()) return;
       const status = exchange.statusCode() === 200 ? 204 : undefined;
       await exchange.respond(
-        withHeaders(new Reply(status, undefined), headers, exchange),
+        headers.applyTo(new Reply(status, undefined), exchange),
       );
       return;
     }
     await exchange.respond(
-      withHeaders(
+      headers.applyTo(
         isReply(value) ? value : new Reply(undefined, value),
-        headers,
         exchange,
       ),
     );
@@ -271,7 +278,7 @@ export class RequestPipeline<Req, Res> {
   async #checkResponse(
     value: unknown,
     exchange: EngineExchange<Req, Res>,
-    input: RouteInput | RouteInfo,
+    input: RouteInput | RouteContract,
   ): Promise<unknown> {
     if (!this.#responses.enabled || !('method' in input)) return value;
     if (value === undefined || value === responded) return value;
@@ -330,10 +337,7 @@ export class RequestPipeline<Req, Res> {
       // It responded itself through `call.response`.
       if (exchange.headersSent()) return undefined;
     }
-    if (
-      error instanceof HttpError ||
-      error instanceof ResponseValidationError
-    ) {
+    if (error instanceof HttpError) {
       trace?.(`${describe(error)} answered with its own response`, error);
       return error.toReply();
     }
@@ -351,36 +355,10 @@ function findHandler<Req, Res>(
   used: ReadonlySet<ExceptionHandler<never, HttpEngine<Req, Res>>>,
 ): ExceptionHandler<never, HttpEngine<Req, Res>> | undefined {
   for (const level of levels) {
-    const handler = level.find(error);
-    if (handler !== undefined && !used.has(handler)) return handler;
+    const handler = level.find(error, used);
+    if (handler !== undefined) return handler;
   }
   return undefined;
-}
-
-/**
- * `reply` with the headers `call.setHeader` set, under the ones it has of
- * the same name (whatever their case) and the ones the engine's response
- * already has: `reply` itself when none were set.
- */
-function withHeaders<Req, Res>(
-  reply: Reply,
-  headers: CallHeaders,
-  exchange: EngineExchange<Req, Res>,
-): Reply {
-  if (headers.size === 0) return reply;
-  const own = new Set(
-    Object.keys(reply.headers).map((name) => name.toLowerCase()),
-  );
-  const merged: Record<string, string> = {};
-  for (const [lower, [name, value]] of headers) {
-    if (own.has(lower)) continue;
-    if (exchange.hasHeader?.(name) === true) continue;
-    merged[name] = value;
-  }
-  return new Reply(reply.status, reply.body, {
-    ...merged,
-    ...reply.headers,
-  });
 }
 
 /**
@@ -458,6 +436,23 @@ function asInterceptor<Req, Res>(
 function thrownIfError(value: unknown): unknown {
   if (value instanceof HttpError) throw value;
   return value;
+}
+
+/**
+ * Throw if `value`, about to be sent, is a stream to write to, such as what
+ * `file.pipe(response)` returns: it can't be read, and JSON of it would be
+ * its internal state. A handler that responded already may return anything,
+ * such as Express's `response`.
+ */
+function assertSendable<Req, Res>(
+  value: unknown,
+  exchange: EngineExchange<Req, Res>,
+): void {
+  const body = isReply(value) ? value.body : value;
+  if (!isStream(body) || isReadable(body) || exchange.headersSent()) return;
+  throw new ApplicationError(
+    "A stream that can't be read was returned as a response. Return the readable stream itself, or return `responded` after piping it to call.response.",
+  );
 }
 
 /**

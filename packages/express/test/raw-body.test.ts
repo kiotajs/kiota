@@ -40,7 +40,9 @@ describe('call.rawBody on Express', () => {
   it('gives the body express.raw() parsed', async () => {
     const app = express();
     app.use('/hooks', express.raw({ type: () => true }));
-    await using client = await testClient(echo(new ExpressEngine({ app })));
+    await using client = await testClient(
+      echo(new ExpressEngine({ express: app })),
+    );
     const response = await client.post('/hooks', {
       body: 'a=1&b=2',
       headers: { 'content-type': 'application/x-www-form-urlencoded' },
@@ -50,7 +52,9 @@ describe('call.rawBody on Express', () => {
 
   it('keeps bytes for the parsers of a passed app with keepRawBody', async () => {
     const app = express().use(express.urlencoded({ verify: keepRawBody }));
-    await using client = await testClient(echo(new ExpressEngine({ app })));
+    await using client = await testClient(
+      echo(new ExpressEngine({ express: app })),
+    );
     const response = await client.post('/hooks', {
       body: 'a=1&b=2',
       headers: { 'content-type': 'application/x-www-form-urlencoded' },
@@ -64,8 +68,32 @@ describe('call.rawBody on Express', () => {
 
   it('fails the request when a passed app kept no bytes', async () => {
     const app = express().use(express.json());
-    await using client = await testClient(echo(new ExpressEngine({ app })));
+    await using client = await testClient(
+      echo(new ExpressEngine({ express: app })),
+    );
     const response = await client.post('/hooks', { json: { id: 1 } });
     expect(response.status).toBe(500);
+  });
+
+  it('reads a body of any type, which readBody then finds unparsed', async () => {
+    await using client = await testClient(echo(new ExpressEngine()));
+    const response = await client.post('/hooks', {
+      body: 'a=1&b=2',
+      headers: { 'content-type': 'application/x-www-form-urlencoded' },
+    });
+    expect(await response.json()).toEqual({ raw: 'a=1&b=2', buffer: true });
+  });
+
+  it('gives the bytes of a malformed JSON body', async () => {
+    const app = new Application(new ExpressEngine()).post(
+      '/hooks',
+      async ({ rawBody }) => new TextDecoder().decode(await rawBody()),
+    );
+    await using client = await testClient(app);
+    const response = await client.post('/hooks', {
+      body: '{"id":',
+      headers: { 'content-type': 'application/json' },
+    });
+    expect(await response.text()).toBe('{"id":');
   });
 });

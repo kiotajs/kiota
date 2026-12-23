@@ -46,18 +46,22 @@ with `await using`.
     - `registry.ts`: registrations and the conflict policy; `registration.ts` holds their internal shapes
     - `instance-store.ts`: one container's or scope's instances and its disposal; `disposal.ts` decides who disposes
       what
-    - `validation.ts`, `observers.ts`, `options.ts`, `guards.ts`: `validate()`, `observe()`, option checks, helpers;
+    - `build.ts`, `observers.ts`, `options.ts`, `guards.ts`: `build()`, `observe()`, option checks, helpers;
       `site.ts` finds where a registration was made
-  - `src/app/`: one module per concern, like `src/di`
-    - `application.ts`: `Application`, its configuration methods and the start/stop lifecycle
-    - `types.ts`: the public types (`Call`, handlers, interceptors, modules, options)
-    - `routing.ts`: routes, groups, and the check that service handlers are registered; `service.ts`: `service()`
-    - `pipeline.ts`: running one request (scope, interceptor chain, error recovery)
-    - `exceptions.ts`: `exception()` handlers; `errors.ts`: `ApplicationError`
-    - `paths.ts`: route paths as Express matches them, for the duplicate and hidden-route checks and `TestEngine`
-    - `http.ts` (`Reply`, `HttpError`), `schema.ts` (`Schema` and the checks for bodies, params and config),
-      `request.ts` (`RequestView`, `call.param`, `call.parseQuery`), `returns.ts` (`CheckReturn`, `JsonOf`: handler returns checked against `responses` at compile time), `params.ts` (path parameter types), `config.ts`
-      (`app.config`, `readConfig`), `log.ts` (`Logger`, `Log`), `engine.ts` (the `HttpEngine` interface)
+  - `src/app/`: the application layer, in folders that each depend only on those before them. ESLint enforces the order
+    (`layers` in `eslint.config.js`).
+    - `errors.ts`, `log.ts`: `ApplicationError`; `Logger`, `Log` and `consoleLogger`
+    - `http/`: HTTP without the app: `path.ts` (the route path syntax, matching, and which paths hide others),
+      `params.ts` (path parameter types), `reply.ts` (`Reply`, `HttpError`), `request.ts` (`RequestView`, reading the
+      query), `schema.ts` (`Schema` and running one), `stream.ts`, `json-value.ts` (a body as its JSON)
+    - `config.ts` (`ConfigKey`, `readConfig`) and `engine.ts` (the `HttpEngine` interface)
+    - `request/`: answering one request: `call.ts` (`Call`) and `headers.ts` (the headers it adds), `contract.ts` (what a
+      route promises), `handlers.ts` (the types of handlers, interceptors and hooks), `service.ts`, `inject.ts`,
+      `exceptions.ts`, `responses.ts` (checking what is sent), and `pipeline.ts`, which runs them all
+    - `routing/`: adding routes: `setup.ts` (`Routes`, `ApplicationSetup`, `Module`), `route.ts` (route and group options),
+      `returns.ts` (response schemas checked at compile time), `options.ts` (checking and merging options),
+      `route-builder.ts` (`RouteBuilder`, which the app extends and a group is), `table.ts` (the routes added)
+    - `application.ts`: `Application`: configuration and the start/stop lifecycle; `options.ts`: its options
   - `test/di/` has one file per container feature, with shared fixtures; `test/app/` has one file per `Application`
     feature, run on `TestEngine` (`fake-engine.ts` records what the app does with it); `declarations.test.ts` keeps
     internal modules out of the published types and `entry-points.test.ts` keeps the core free of dependencies
@@ -65,12 +69,14 @@ with `await using`.
   run over real HTTP, with `engineChecks` and `testClient`
 - `packages/testing/` (`@kiotajs/testing`): `testClient`, `testCall`, `testLogger`, the in-memory `TestEngine` and `engineChecks`
   (`conformance.ts`), the behaviours every engine must have
-- `packages/openapi/` (`@kiotajs/openapi`): `buildOpenApi` (`document.ts`), the `openapi` module (`module.ts`), path
-  conversion (`paths.ts`) and JSON Schema conversion and components (`schemas.ts`); its tests check each document with
+- `packages/openapi/` (`@kiotajs/openapi`): `buildOpenApi` (`document.ts`), the `openapi` module (`module.ts`) and
+  JSON Schema conversion and components (`schemas.ts`); its tests check each document with
   an OpenAPI 3.1 validator
 - `docs/`: the documentation, one page per topic, with the container's pages in `docs/di/`; `test/docs.test.ts`
   type-checks and runs every example in it and in the README, and `test/docs-node.mjs` runs them on plain Node.js
   (both find them with `test/docs-examples.mjs`)
+- `benchmarks/`: `pnpm run bench` times requests through `TestEngine` and lookups in the container; run it before and
+  after a change to the request path. It isn't part of CI, whose machines are too noisy
 - `.changeset/`: pending changelog entries, for [Changesets](https://github.com/changesets/changesets)
 - `.github/workflows/ci.yml` runs on every pull request and push to `main`: typecheck, lint, format and package checks
   once, the tests and the docs examples on plain Node (`test:node`) on Node 22.13, 24 and 26, on Bun (`bun --bun run test` locally) and on Deno

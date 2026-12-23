@@ -21,8 +21,9 @@ import {
   RegistrationError,
   ScopeError,
   ServiceNotCreatedError,
-  ContainerValidationError,
+  ContainerBuildError,
 } from '../../src/index.js';
+import { key } from '../keys.js';
 
 const run = promisify(execFile);
 
@@ -50,13 +51,13 @@ describe('Registration sites in errors', () => {
   it('names where the first registration of a duplicate key was made', () => {
     const container = new Container();
     const first = nextLine();
-    container.value('k', 1);
-    const error = caught(() => container.value('k', 2));
+    container.value(key('k'), 1);
+    const error = caught(() => container.value(key('k'), 2));
     expect(error).toBeInstanceOf(RegistrationError);
-    expect(error.sites.get('k')).toMatch(first);
+    expect(error.sites.get(key('k'))).toMatch(first);
     expect(error.message).toMatch(
       new RegExp(
-        `^"k" is already registered\\. To replace it, such as with a test double, pass \\{ override: true \\}\\.\\n  "k": registered at ${first}\\d+$`,
+        `^Token\\(k\\) is already registered\\. To replace it, such as with a test double, pass \\{ override: true \\}\\.\\n  Token\\(k\\): registered at ${first}\\d+$`,
       ),
     );
   });
@@ -73,92 +74,98 @@ describe('Registration sites in errors', () => {
     );
   });
 
-  it('names a scope value, a multi list and an alias where they were registered', () => {
+  it('names a multi list and an alias where they were registered, but not a scope value', () => {
     const container = new Container();
     const list = nextLine();
-    container.value('list', 1, { multi: true });
+    container.value(key('list'), 1, { multi: true });
     const alias = nextLine();
-    container.alias('a', 'list');
+    container.alias(key('a'), key('list'));
     const scope = container.createScope();
-    const value = nextLine();
-    scope.value('v', 1);
-    expect(caught(() => scope.value('v', 2)).sites.get('v')).toMatch(value);
-    expect(caught(() => scope.value('list', 2)).sites.get('list')).toMatch(
-      list,
-    );
-    expect(caught(() => container.value('list', 2)).sites.get('list')).toMatch(
-      list,
-    );
-    expect(caught(() => container.value('a', 2)).sites.get('a')).toMatch(alias);
+    // A scope value is set on every request: capturing a stack each time is too slow.
+    scope.value(key('v'), 1);
+    expect(caught(() => scope.value(key('v'), 2)).sites.size).toBe(0);
+    expect(
+      caught(() => scope.value(key('list'), 2)).sites.get(key('list')),
+    ).toMatch(list);
+    expect(
+      caught(() => container.value(key('list'), 2)).sites.get(key('list')),
+    ).toMatch(list);
+    expect(
+      caught(() => container.value(key('a'), 2)).sites.get(key('a')),
+    ).toMatch(alias);
   });
 
   it('names every service on the path to a missing one, but not the missing key', () => {
     const container = new Container();
     const service = nextLine();
-    container.factory('service', (r) => r.get('repo'));
+    container.factory(key('service'), (r) => r.get(key('repo')));
     const repo = nextLine();
-    container.factory('repo', (r) => r.get('db'));
-    const error = caught(() => container.get('service'));
+    container.factory(key('repo'), (r) => r.get(key('db')));
+    const error = caught(() => container.get(key('service')));
     expect(error).toBeInstanceOf(NotRegisteredError);
-    expect([...error.sites.keys()]).toEqual(['service', 'repo']);
-    expect(error.sites.get('service')).toMatch(service);
-    expect(error.sites.get('repo')).toMatch(repo);
+    expect([...error.sites.keys()]).toEqual([key('service'), key('repo')]);
+    expect(error.sites.get(key('service'))).toMatch(service);
+    expect(error.sites.get(key('repo'))).toMatch(repo);
   });
 
   it('names the failing multi entry rather than the first one', () => {
     const container = new Container();
-    container.factory('plugin', () => 1, { multi: true });
+    container.factory(key('plugin'), () => 1, { multi: true });
     const failing = nextLine();
-    container.factory('plugin', () => { throw new Error('boom'); }, { multi: true }); // prettier-ignore
-    const error = caught(() => container.getAll('plugin'));
+    container.factory(key('plugin'), () => { throw new Error('boom'); }, { multi: true }); // prettier-ignore
+    const error = caught(() => container.getAll(key('plugin')));
     expect(error).toBeInstanceOf(ServiceNotCreatedError);
-    expect(error.sites.get('plugin')).toMatch(failing);
+    expect(error.sites.get(key('plugin'))).toMatch(failing);
   });
 
   it('names the scoped service and the singleton that needs it', () => {
     const container = new Container();
     const scoped = nextLine();
-    container.factory('user', () => 'ada', { lifetime: 'scoped' });
+    container.factory(key('user'), () => 'ada', { lifetime: 'scoped' });
     const singleton = nextLine();
-    container.factory('audit', (r) => r.get('user'), { lifetime: 'singleton' });
-    const error = caught(() => container.createScope().get('audit'));
+    container.factory(key('audit'), (r) => r.get(key('user')), {
+      lifetime: 'singleton',
+    });
+    const error = caught(() => container.createScope().get(key('audit')));
     expect(error).toBeInstanceOf(ScopeError);
-    expect(error.sites.get('audit')).toMatch(singleton);
-    expect(error.sites.get('user')).toMatch(scoped);
+    expect(error.sites.get(key('audit'))).toMatch(singleton);
+    expect(error.sites.get(key('user'))).toMatch(scoped);
   });
 
   it('names each service on a cycle', () => {
     const container = new Container();
     const a = nextLine();
-    container.factory('a', (r) => r.get('b'));
+    container.factory(key('a'), (r) => r.get(key('b')));
     const b = nextLine();
-    container.factory('b', (r) => r.get('a'));
-    const error = caught(() => container.get('a'));
+    container.factory(key('b'), (r) => r.get(key('a')));
+    const error = caught(() => container.get(key('a')));
     expect(error).toBeInstanceOf(CircularDependencyError);
-    expect(error.sites.get('a')).toMatch(a);
-    expect(error.sites.get('b')).toMatch(b);
+    expect(error.sites.get(key('a'))).toMatch(a);
+    expect(error.sites.get(key('b'))).toMatch(b);
   });
 
-  it('indents the sites under each failure of a ContainerValidationError', async () => {
+  it('indents the sites under each failure of a ContainerBuildError', async () => {
     const container = new Container();
     const site = nextLine();
-    container.factory('db', () => { throw new Error('offline'); }, { lifetime: 'singleton' }); // prettier-ignore
-    const error = await container.validate().catch((e: unknown) => e);
-    expect(error).toBeInstanceOf(ContainerValidationError);
-    expect((error as ContainerValidationError).message).toMatch(
+    container.factory(key('db'), () => { throw new Error('offline'); }, { lifetime: 'singleton' }); // prettier-ignore
+    const error = await container.build().catch((e: unknown) => e);
+    expect(error).toBeInstanceOf(ContainerBuildError);
+    expect((error as ContainerBuildError).message).toMatch(
       new RegExp(
-        `- "db": Could not create "db": offline\\n      "db": registered at ${site}`,
+        `- Token\\(db\\): Could not create Token\\(db\\): offline\\n      Token\\(db\\): registered at ${site}`,
       ),
     );
   });
 
   it('names the exact multi entry on the path to a failure', () => {
     const container = new Container();
-    container.factory('plugin', () => 1, { multi: true });
+    container.factory(key('plugin'), () => 1, { multi: true });
     const second = nextLine();
-    container.factory('plugin', (r) => r.get('missing'), { multi: true });
-    const error = caught(() => container.getAll('plugin'));
-    expect(error.sites.get('plugin')).toMatch(second);
+    container.factory(key('plugin'), (r) => r.get(key('missing')), {
+      multi: true,
+    });
+    const error = caught(() => container.getAll(key('plugin')));
+    expect(error.sites.get(key('plugin'))).toMatch(second);
   });
 
   it('formats a registration stack only when an error needs it', () => {
@@ -182,15 +189,15 @@ describe('Registration sites in errors', () => {
       const container = new Container();
       const scope = container.createScope();
       for (let i = 0; i < 10; i += 1) {
-        container.value(`k${String(i)}`, i);
-        scope.value(`s${String(i)}`, i);
+        container.value(key(`k${String(i)}`), i);
+        scope.value(key(`s${String(i)}`), i);
       }
       expect(formatted).toBe(0);
       const site = nextLine();
-      container.value('dup', 1);
-      expect(caught(() => container.value('dup', 2)).sites.get('dup')).toMatch(
-        site,
-      );
+      container.value(key('dup'), 1);
+      expect(
+        caught(() => container.value(key('dup'), 2)).sites.get(key('dup')),
+      ).toMatch(site);
     } finally {
       (Error as { prepareStackTrace?: unknown }).prepareStackTrace = original;
     }

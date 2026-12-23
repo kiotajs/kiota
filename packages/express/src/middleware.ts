@@ -1,12 +1,12 @@
 import type { NextFunction, RequestHandler } from 'express';
 import {
-  HttpError,
   responded,
   type Call,
   type InterceptorFunction,
   type RequestHandler as KiotaHandler,
 } from '@kiotajs/core';
 import type { ExpressEngine } from './engine.js';
+import { clientError } from './errors.js';
 
 /**
  * Express middleware as an interceptor, to put it on a group or a route
@@ -106,47 +106,5 @@ function isPromise(value: unknown): value is PromiseLike<unknown> {
     typeof value === 'object' &&
     value !== null &&
     typeof (value as { then?: unknown }).then === 'function'
-  );
-}
-
-/**
- * `error` as an `HttpError` when it is an Express-style client error (a
- * `4xx` `status` or `statusCode`), as `ExpressEngine` answers those;
- * otherwise `undefined`.
- */
-function clientError(error: unknown): HttpError | undefined {
-  if (
-    error instanceof HttpError ||
-    typeof error !== 'object' ||
-    error === null
-  ) {
-    return undefined;
-  }
-  const { status, statusCode, expose, message, headers } = error as {
-    status?: unknown;
-    statusCode?: unknown;
-    expose?: unknown;
-    message?: unknown;
-    headers?: unknown;
-  };
-  const given = typeof status === 'number' ? status : statusCode;
-  if (
-    typeof given !== 'number' ||
-    !Number.isInteger(given) ||
-    given < 400 ||
-    given > 499
-  ) {
-    return undefined;
-  }
-  const strings: Record<string, string> = {};
-  if (typeof headers === 'object' && headers !== null) {
-    for (const [name, value] of Object.entries(headers)) {
-      if (typeof value === 'string') strings[name] = value;
-    }
-  }
-  return new HttpError(
-    given,
-    expose === true && typeof message === 'string' ? message : undefined,
-    { cause: error, headers: strings },
   );
 }

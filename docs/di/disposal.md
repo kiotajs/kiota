@@ -167,7 +167,7 @@ console.log(fine.closed); // true: disposal went on after the failure
 ## Disposing twice, and using after disposal
 
 `dispose()` is idempotent: a second call waits for the first and returns. A disposed container or scope throws
-`DisposedError` from `get`, `getOptional`, `getAll`, `has`, any registration, `createScope`, `validate` and `observe`.
+`DisposedError` from `get`, `getOptional`, `getAll`, `has`, any registration, `createScope`, `build` and `observe`.
 
 `Container` and `Scope` implement `AsyncDisposable`, so `await using scope = container.createScope()` disposes them at
 the end of a block. Node.js has `await using` from version 24; Node.js 22 can't parse it, so on 22 dispose in a

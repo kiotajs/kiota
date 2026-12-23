@@ -13,13 +13,9 @@ function imports(file: string): string[] {
 }
 
 function coreFiles(): string[] {
-  const files = [join(src, 'index.ts'), join(src, 'engine.ts')];
-  for (const dir of ['di', 'app']) {
-    for (const name of readdirSync(join(src, dir))) {
-      files.push(join(src, dir, name));
-    }
-  }
-  return files;
+  return readdirSync(src, { recursive: true, encoding: 'utf8' })
+    .filter((name) => name.endsWith('.ts'))
+    .map((name) => join(src, name));
 }
 
 describe('The core package', () => {
@@ -47,8 +43,9 @@ describe('The engine entry point', () => {
     const engine = await import('../src/engine.js');
     expect(Object.keys(engine).sort()).toEqual([
       'createCall',
-      'isPlainPath',
+      'logLevels',
       'matchPath',
+      'parsePath',
     ]);
   });
 });

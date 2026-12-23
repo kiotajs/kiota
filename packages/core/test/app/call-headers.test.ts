@@ -1,4 +1,4 @@
-import { testCall, testLogger } from '@kiotajs/testing';
+import { testCall, testLogger, type TestResponse } from '@kiotajs/testing';
 import { describe, expect, it } from 'vitest';
 import {
   Application,
@@ -6,6 +6,7 @@ import {
   RequestLog,
   reply,
   withLogFields,
+  type InterceptorFunction,
   type Logger,
 } from '../../src/index.js';
 import { FakeEngine } from './fake-engine.js';
@@ -242,5 +243,64 @@ describe('call.log', () => {
     fromScope.info('hello');
     expect(log.entries[0]?.data).toEqual([{ requestId: 't' }]);
     expect(call.responseHeaders).toEqual({ 'x-request-id': 't' });
+  });
+});
+
+describe('call.appendHeader', () => {
+  const answers = async (
+    handler: (response: TestResponse) => unknown,
+    intercept: InterceptorFunction,
+  ): Promise<TestResponse['headers']> => {
+    const engine = new FakeEngine();
+    await using app = new Application(engine)
+      .intercept(intercept)
+      .get('/', ({ response }) => handler(response));
+    await app.start();
+    return (await engine.send('GET', '/')).headers;
+  };
+
+  it("adds to what setHeader gave, or to the reply's own values", async () => {
+    const vary: InterceptorFunction = (call, next) => {
+      call.setHeader('Vary', 'Origin');
+      call.appendHeader('vary', 'Accept');
+      return next.handle(call);
+    };
+    expect(await answers(() => 'x', vary)).toEqual({
+      vary: ['Origin', 'Accept'],
+    });
+    expect(
+      await answers(() => reply(200, 'x', { VARY: 'Cookie' }), vary),
+    ).toEqual({ VARY: ['Cookie', 'Accept'] });
+  });
+
+  it("keeps what the engine's response already has", async () => {
+    const headers = await answers(
+      (response) => {
+        response.headers['Set-Cookie'] = 'native=1';
+        response.headers.link = '</a>';
+        return reply(200, 'x', { 'set-cookie': 'reply=1' });
+      },
+      (call, next) => {
+        call.appendHeader('set-cookie', 'call=1');
+        call.appendHeader('link', '</b>');
+        return next.handle(call);
+      },
+    );
+    expect(headers).toEqual({
+      'set-cookie': ['native=1', 'reply=1', 'call=1'],
+      link: ['</a>', '</b>'],
+    });
+  });
+
+  it('starts over when the header is set again', async () => {
+    await using call = testCall();
+    call.appendHeader('x-a', '1');
+    call.appendHeader('x-a', '2');
+    expect(call.responseHeaders).toEqual({ 'x-a': ['1', '2'] });
+    call.setHeader('x-a', '3');
+    expect(call.responseHeaders).toEqual({ 'x-a': '3' });
+    expect(() => {
+      call.appendHeader('content-length', '3');
+    }).toThrow("call.appendHeader can't set content-length");
   });
 });

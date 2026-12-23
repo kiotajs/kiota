@@ -1,13 +1,17 @@
 import { STATUS_CODES } from 'node:http';
-import type {
-  JsonSchema,
-  JsonSchemaConverter,
-  ResponseDoc,
-  RouteInfo,
-  Schema,
+import {
+  ApplicationError,
+  type ResponseDoc,
+  type RouteInfo,
+  type Schema,
 } from '@kiotajs/core';
-import { PathError, toOpenApiPaths, type OpenApiPath } from './paths.js';
-import { isObject, SchemaRegistry } from './schemas.js';
+import { parsePath, type RoutePath } from '@kiotajs/core/engine';
+import {
+  isObject,
+  SchemaRegistry,
+  type JsonSchema,
+  type JsonSchemaConverter,
+} from './schemas.js';
 
 /** An OpenAPI 3.1 document, as plain data ready to send as JSON. */
 export type OpenApiDocument = Record<string, unknown> & {
@@ -42,7 +46,6 @@ export interface OpenApiOptions {
   /**
    * Converts schemas that don't implement Standard JSON Schema (function
    * schemas, or libraries without it) to JSON Schema. Zod 4 implements it.
-   * The `openapi` module defaults to the app's (`app.toJsonSchema`).
    */
   readonly toJsonSchema?: JsonSchemaConverter;
   /**
@@ -110,28 +113,25 @@ const VALIDATION_PROBLEM: JsonSchema = {
 const PROBLEM = 'application/problem+json';
 const JSON_TYPE = 'application/json';
 
-/**
- * Whether an OpenAPI path (after optional parts are expanded) is `prefix`
- * or under it, by whole segments. The prefix is in Express syntax, like
- * the routes, so `/shops/:shopId` matches `/shops/{shopId}/orders`.
- */
+/** `path` as an OpenAPI path template: `/users/{id}` for `/users/:id`. */
+function templateOf(path: RoutePath): string {
+  return `/${path.segments
+    .map((segment) =>
+      segment.kind === 'literal' ? segment.text : `{${segment.name}}`,
+    )
+    .join('/')}`;
+}
+
+/** Whether an OpenAPI path is the route path `prefix` or under it, by whole segments. */
 function underPrefix(prefix: string | undefined): (path: string) => boolean {
-  const trimmed = (prefix ?? '').replace(/^\/*/u, '/').replace(/\/+$/u, '');
-  if (trimmed === '') return () => true;
-  let template = trimmed;
-  try {
-    const [first] = toOpenApiPaths(trimmed);
-    if (first !== undefined) template = first.template;
-  } catch (error) {
-    if (!(error instanceof PathError)) throw error;
-  }
+  const template = prefix === undefined ? '/' : templateOf(parsePath(prefix));
+  if (template === '/') return () => true;
   return (path) => path === template || path.startsWith(`${template}/`);
 }
 
 /**
  * An OpenAPI 3.1 document for `routes`, such as `app.routes()`: a path for
- * each route (Express syntax converted, optional parts expanded), its
- * parameters, body and responses from the schemas and documentation in
+ * each route, its parameters, body and responses from the schemas and documentation in
  * its options, and Problem Details for errors. Schemas are converted with
  * Standard JSON Schema (`schema['~standard'].jsonSchema`), which Zod 4
  * implements; shared ones (Zod's `.meta({ id })`) become components. A
@@ -147,8 +147,7 @@ export function buildOpenApi(
 
 /**
  * `buildOpenApi`, describing only the routes under `prefix` (by whole
- * segments, optional parts expanded), as the `openapi` module does in a
- * group.
+ * segments), as the `openapi` module does in a group.
  */
 export function buildDocument(
   routes: readonly RouteInfo[],
@@ -163,53 +162,47 @@ export function buildDocument(
   const under = underPrefix(prefix);
 
   for (const route of routes) {
-    if (route.hidden === true) continue;
+    if (route.docs.hidden === true) continue;
     if (options.include !== undefined && !options.include(route)) continue;
     const where = `${route.method} ${route.path}`;
     if (!METHODS.has(route.method)) {
       warn(`${where}: OpenAPI has no ${route.method} operations; left out.`);
       continue;
     }
-    let variants: OpenApiPath[];
+    let path: RoutePath;
     try {
-      // By expanded path, so `/admin{/:id}` is under `/admin` as both
-      // `/admin` and `/admin/{id}`.
-      variants = toOpenApiPaths(route.path).filter((variant) =>
-        under(variant.template),
-      );
+      path = parsePath(route.path);
     } catch (error) {
-      if (!(error instanceof PathError)) throw error;
+      // Only for routes that aren't from `app.routes()`.
+      if (!(error instanceof ApplicationError)) throw error;
+      warn(`${error.message} Left out.`);
+      continue;
+    }
+    const template = templateOf(path);
+    if (!under(template)) continue;
+    const method = route.method.toLowerCase();
+    const item = (paths[template] ??= {});
+    if (method in item) {
       warn(
-        `${where}: the path can't be written in OpenAPI (${error.message}); left out.`,
+        `${where}: ${route.method} ${template} is already described by another route; left out.`,
       );
       continue;
     }
-    if (variants.length === 0) continue;
-    const builder = new OperationBuilder(route, registry, used, where, warn);
-    for (const [index, variant] of variants.entries()) {
-      const method = route.method.toLowerCase();
-      const item = (paths[variant.template] ??= {});
-      if (method in item) {
-        warn(
-          `${where}: ${route.method} ${variant.template} is already described by another route; left out.`,
-        );
-        continue;
-      }
-      const operation = builder.build(variant);
-      const operationId = builder.operationId;
-      if (operationId !== undefined) {
-        // Each expanded path is an operation of its own, with its own id.
-        const id =
-          index === 0 ? operationId : `${operationId}${String(index + 1)}`;
-        if (operationIds.has(id)) {
-          warn(`${where}: the operationId ${id} is used twice; left out here.`);
-        } else {
-          operationIds.add(id);
-          operation.operationId = id;
-        }
-      }
-      item[method] = operation;
+    const operation = new OperationBuilder(
+      route,
+      registry,
+      used,
+      where,
+      warn,
+    ).build(path);
+    const id = operation.operationId;
+    if (typeof id === 'string') {
+      if (operationIds.has(id)) {
+        warn(`${where}: the operationId ${id} is used twice; left out here.`);
+        delete operation.operationId;
+      } else operationIds.add(id);
     }
+    item[method] = operation;
   }
 
   const schemas: Record<string, JsonSchema> = { ...registry.components };
@@ -234,16 +227,13 @@ export function buildDocument(
   };
 }
 
-/** Builds the operations of one route, one per OpenAPI path it expands to. */
+/** Builds the operation of one route. */
 class OperationBuilder {
   readonly #route: RouteInfo;
   readonly #registry: SchemaRegistry;
   readonly #used: { problem: boolean; validation: boolean };
   readonly #where: string;
   readonly #warn: (message: string) => void;
-  #params: Record<string, JsonSchema> | undefined;
-  #operationId: string | undefined;
-  #common: Record<string, unknown> | undefined;
 
   constructor(
     route: RouteInfo,
@@ -259,33 +249,29 @@ class OperationBuilder {
     this.#warn = warn;
   }
 
-  /**
-   * The route's `operationId`, from its options or from
-   * `extensions.openapi`, for the caller to number for each path.
-   */
-  get operationId(): string | undefined {
-    this.#common ??= this.#commonParts();
-    return this.#operationId ?? this.#route.operationId;
-  }
-
-  /** The operation for `path`. */
-  build(path: OpenApiPath): Record<string, unknown> {
-    const common = (this.#common ??= this.#commonParts());
-    const pathParams = path.params.map((param) => {
-      const schema = this.#paramSchemas()[param.name] ?? { type: 'string' };
-      return {
-        name: param.name,
-        in: 'path',
-        required: true,
-        ...descriptionOf(schema, param.wildcard),
-        schema,
-      };
+  /** The operation, `path` being the route's, parsed. */
+  build(path: RoutePath): Record<string, unknown> {
+    const schemas = this.#paramSchemas();
+    const pathParams = path.segments.flatMap((segment) => {
+      if (segment.kind === 'literal') return [];
+      const schema = schemas[segment.name] ?? { type: 'string' };
+      return [
+        {
+          name: segment.name,
+          in: 'path',
+          required: true,
+          ...descriptionOf(schema, segment.kind === 'wildcard'),
+          schema,
+        },
+      ];
     });
-    const query = (common.query ?? []) as unknown[];
-    const parameters = [...pathParams, ...query];
+    const { query } = this.#route;
+    const parameters = [
+      ...pathParams,
+      ...(query === undefined ? [] : this.#queryParams(query)),
+    ];
     // In the usual order: what it is, then what it takes, then what it sends.
-    const { tags, summary, description, ...rest } = common;
-    delete rest.query;
+    const { tags, summary, description, ...rest } = this.#parts();
     return {
       ...(tags === undefined ? {} : { tags }),
       ...(summary === undefined ? {} : { summary }),
@@ -295,16 +281,15 @@ class OperationBuilder {
     };
   }
 
-  /** What every operation of the route shares: all but its path parameters. */
-  #commonParts(): Record<string, unknown> {
+  /** All of the operation but its parameters. */
+  #parts(): Record<string, unknown> {
     const route = this.#route;
+    const { docs } = route;
     const operation: Record<string, unknown> = {};
-    if (route.tags !== undefined) operation.tags = [...route.tags];
-    if (route.summary !== undefined) operation.summary = route.summary;
-    if (route.description !== undefined)
-      operation.description = route.description;
-    if (route.query !== undefined)
-      operation.query = this.#queryParams(route.query);
+    if (docs.tags !== undefined) operation.tags = [...docs.tags];
+    if (docs.summary !== undefined) operation.summary = docs.summary;
+    if (docs.description !== undefined)
+      operation.description = docs.description;
     if (route.body !== undefined) {
       operation.requestBody = {
         ...(acceptsNothing(route.body) ? {} : { required: true }),
@@ -320,9 +305,11 @@ class OperationBuilder {
       };
     }
     operation.responses = this.#responses();
-    if (route.deprecated === true) operation.deprecated = true;
-    if (route.security !== undefined) {
-      operation.security = route.security.map((requirement) =>
+    if (docs.operationId !== undefined)
+      operation.operationId = docs.operationId;
+    if (docs.deprecated === true) operation.deprecated = true;
+    if (docs.security !== undefined) {
+      operation.security = docs.security.map((requirement) =>
         Object.fromEntries(
           Object.entries(requirement).map(([name, scopes]) => [
             name,
@@ -331,37 +318,26 @@ class OperationBuilder {
         ),
       );
     }
-    for (const [key, value] of Object.entries(route.extensions ?? {})) {
+    for (const [key, value] of Object.entries(docs.extensions ?? {})) {
       if (key.startsWith('x-')) operation[key] = value;
     }
-    const merged = route.extensions?.openapi;
+    const merged = docs.extensions?.openapi;
     if (isObject(merged)) Object.assign(operation, merged);
-    // Numbered and checked for each expanded path, like the route's own.
-    if (typeof operation.operationId === 'string') {
-      this.#operationId = operation.operationId;
-    }
-    delete operation.operationId;
     return operation;
   }
 
   /** The JSON Schema of each path parameter the `params` schema describes. */
   #paramSchemas(): Record<string, JsonSchema> {
-    if (this.#params !== undefined) return this.#params;
-    this.#params = {};
-    if (this.#route.params !== undefined) {
-      const schema = this.#registry.toJson(
-        this.#route.params,
-        'input',
-        `${this.#where} params`,
-      );
-      const object = this.#registry.objectOf(schema);
-      if (object === undefined) {
-        this.#notObject('params');
-      } else {
-        this.#params = object.properties as Record<string, JsonSchema>;
-      }
+    const { params } = this.#route;
+    if (params === undefined) return {};
+    const object = this.#registry.objectOf(
+      this.#registry.toJson(params, 'input', `${this.#where} params`),
+    );
+    if (object !== undefined) {
+      return object.properties as Record<string, JsonSchema>;
     }
-    return this.#params;
+    this.#notObject('params');
+    return {};
   }
 
   /** One query parameter for each property of the `query` schema. */

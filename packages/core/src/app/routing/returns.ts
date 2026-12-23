@@ -1,4 +1,4 @@
-import type { HttpError, Reply, responded } from './http.js';
+import type { HttpError, Reply, responded } from '../http/reply.js';
 
 /*
  * Types that check what a route's handler returns against the schemas its
@@ -118,6 +118,7 @@ type Fits<Json, Input> = [Json] extends [Input] ? true : false;
 type Unchecked =
   | ArrayBufferLike
   | ArrayBufferView
+  | Blob
   | { readonly pipe: Fn }
   | { readonly getReader: Fn };
 

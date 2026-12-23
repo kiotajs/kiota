@@ -6,3 +6,4 @@ export type {
 } from './document.js';
 export { openapi } from './module.js';
 export type { OpenApiModuleOptions } from './module.js';
+export type { JsonSchema, JsonSchemaConverter } from './schemas.js';

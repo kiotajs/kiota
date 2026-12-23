@@ -1,6 +1,6 @@
 import type { Resolution } from './resolution.js';
 import type { InstanceStore } from './instance-store.js';
-import type { Path } from './path.js';
+import type { Path } from './dependency-path.js';
 import type { Key } from './token.js';
 import type { Resolver } from './types.js';
 

@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { z } from 'zod';
+import { testLogger } from '@kiotajs/testing';
 import {
   Application,
   ApplicationError,
@@ -64,8 +65,11 @@ describe('Response validation', () => {
       });
     await app.start();
 
-    const { status, headers, body } = await engine.send('GET', '/orders/7');
-    const error = outcomes[0]?.error;
+    // Left to the engine, as any error nobody answers: this one rejects.
+    const error = await engine
+      .send('GET', '/orders/7')
+      .catch((thrown: unknown) => thrown);
+    expect(outcomes[0]).toMatchObject({ status: undefined, error });
     expect(error).toBeInstanceOf(ResponseValidationError);
     const failure = error as ResponseValidationError;
     expect(failure.route).toBe('GET /orders/:id');
@@ -77,57 +81,28 @@ describe('Response validation', () => {
     expect(failure.message).toMatch(
       /^GET \/orders\/:id sent 200, which doesn't match its schema:\n {2}- id: /,
     );
-    // Answered with what didn't match, so a failing test shows why.
-    expect(status).toBe(500);
-    expect(headers['content-type']).toBe('application/problem+json');
-    expect(body).toEqual({
-      type: 'about:blank',
-      title: 'Response does not match its schema',
-      status: 500,
-      detail: failure.message,
-      route: 'GET /orders/:id',
-      errors: [
-        { message: expect.any(String) as unknown, path: ['id'] },
-        { message: expect.any(String) as unknown, path: ['placedAt'] },
-      ],
-    });
-    expect(outcomes[0]?.status).toBe(500);
   });
 
-  it('logs a mismatch it answers, with throw', async () => {
+  it('goes to a catch-all, which tells the client nothing, and is logged', async () => {
     const engine = new FakeEngine();
-    const errors: unknown[] = [];
-    const ignore = (): void => undefined;
-    await using app = new Application(engine, {
-      responses: 'throw',
-      log: {
-        trace: ignore,
-        debug: ignore,
-        info: ignore,
-        warn: ignore,
-        error: (...args: unknown[]) => errors.push(args),
-      },
-    }).get('/', (): unknown => ({ id: 1 }), { responses: { 200: Order } });
-    await app.start();
-    expect((await engine.send('GET', '/')).status).toBe(500);
-    expect(errors).toEqual([
-      ['A request failed:', expect.any(ResponseValidationError)],
-    ]);
-  });
-
-  it('leaves a mismatch to its own handler, not a catch-all', async () => {
-    const engine = new FakeEngine();
-    await using app = new Application(engine, {
-      responses: 'throw',
-    })
+    const log = testLogger();
+    await using app = new Application(engine, { responses: 'throw', log })
       .exception(Error, 500)
       .get('/', (): unknown => ({ id: 1 }), { responses: { 200: Order } });
     await app.start();
     const { status, body } = await engine.send('GET', '/');
     expect(status).toBe(500);
-    expect(body).toMatchObject({
-      detail: expect.stringMatching(/^GET \/ sent 200/) as unknown,
+    expect(body).toEqual({
+      type: 'about:blank',
+      title: 'Internal Server Error',
+      status: 500,
     });
+    expect(log.entries.filter(({ level }) => level === 'error')).toMatchObject([
+      {
+        message: 'A request failed:',
+        data: [expect.any(ResponseValidationError)],
+      },
+    ]);
   });
 
   it('checks the body as JSON, so a Date passes as an ISO string', async () => {
@@ -168,16 +143,11 @@ describe('Response validation', () => {
       );
     await app.start();
     expect((await engine.send('POST', '/created')).status).toBe(201);
-    expect(await engine.send('POST', '/wrong')).toMatchObject({
-      status: 500,
-      body: {
-        detail: expect.stringMatching(/^POST \/wrong sent 201/) as unknown,
-      },
-    });
+    await expect(engine.send('POST', '/wrong')).rejects.toThrow(
+      /^POST \/wrong sent 201/,
+    );
     expect((await engine.send('POST', '/undocumented')).status).toBe(202);
-    expect((await engine.send('POST', '/status')).body).toMatchObject({
-      detail: expect.stringMatching(/sent 201/) as unknown,
-    });
+    await expect(engine.send('POST', '/status')).rejects.toThrow(/sent 201/);
   });
 
   it('uses the schema of a described response and the group’s responses', async () => {
@@ -192,9 +162,9 @@ describe('Response validation', () => {
       (admin) => admin.get('/tags', () => [1, 2]),
     );
     await app.start();
-    expect((await engine.send('GET', '/admin/tags')).body).toMatchObject({
-      detail: expect.stringMatching(/\/admin\/tags sent 200/) as unknown,
-    });
+    await expect(engine.send('GET', '/admin/tags')).rejects.toThrow(
+      /\/admin\/tags sent 200/,
+    );
   });
 
   it('skips empty, binary and undocumented bodies, and the 404', async () => {
@@ -236,28 +206,14 @@ describe('Response validation', () => {
         { responses: { 404: z.object({ reason: z.string() }) } },
       );
     await app.start();
-    expect(await engine.send('GET', '/gone')).toMatchObject({
-      status: 500,
-      body: { detail: expect.stringMatching(/sent 404/) as unknown },
-    });
+    await expect(engine.send('GET', '/gone')).rejects.toThrow(/sent 404/);
     expect((await engine.send('GET', '/problem')).status).toBe(404);
   });
 
-  it('logs and reports a mismatch in what an exception handler returns', async () => {
+  it('reports a mismatch in what an exception handler returns, not the first error', async () => {
     const engine = new FakeEngine();
-    const errors: unknown[] = [];
     const outcomes: ResponseInfo[] = [];
-    const ignore = (): void => undefined;
-    await using app = new Application(engine, {
-      responses: 'throw',
-      log: {
-        trace: ignore,
-        debug: ignore,
-        info: ignore,
-        warn: ignore,
-        error: (...args: unknown[]) => errors.push(args[1]),
-      },
-    })
+    await using app = new Application(engine, { responses: 'throw' })
       .exception(HttpError, (error) => reply(error.status, { reason: 42 }))
       .onResponse((_call, info) => {
         outcomes.push(info);
@@ -270,8 +226,9 @@ describe('Response validation', () => {
         { responses: { 404: z.object({ reason: z.string() }) } },
       );
     await app.start();
-    expect((await engine.send('GET', '/gone')).status).toBe(500);
-    expect(errors).toEqual([expect.any(ResponseValidationError)]);
+    await expect(engine.send('GET', '/gone')).rejects.toThrow(
+      ResponseValidationError,
+    );
     expect(outcomes[0]?.error).toBeInstanceOf(ResponseValidationError);
   });
 
@@ -340,118 +297,26 @@ describe('Response validation', () => {
     });
   });
 
-  it('drops unlisted fields without checking, with strip', async () => {
-    const engine = new FakeEngine();
-    const log = recordingLog();
-    const User = z.object({ id: z.string(), name: z.string() });
-    await using app = new Application(engine, {
-      responses: 'strip',
-      log,
-    })
-      .get('/me', () => ({ id: 'u1', name: 'Ada', passwordHash: 'x' }), {
-        responses: { 200: User },
-      })
-      .get(
-        '/new',
-        () =>
-          reply(
-            201,
-            { id: 'u2', name: 'Lin', token: 't' },
-            { location: '/u2' },
-          ),
-        { responses: { 201: User } },
-      )
-      // Wrong types aren't checked: only trimmed.
-      .get('/wrong', (): unknown => ({ id: 7, extra: true }), {
-        responses: { 200: User },
+  it.each(['warn', 'throw'] as const)(
+    'sends the same body whatever a mismatch does: %s',
+    async (responses) => {
+      const engine = new FakeEngine();
+      const Price = z.object({
+        amount: z.number().transform((cents) => cents / 100),
+        currency: z.string().default('NGN'),
       });
-    await app.start();
-
-    expect((await engine.send('GET', '/me')).body).toEqual({
-      id: 'u1',
-      name: 'Ada',
-    });
-    expect(await engine.send('GET', '/new')).toMatchObject({
-      status: 201,
-      headers: { location: '/u2' },
-      body: { id: 'u2', name: 'Lin' },
-    });
-    expect(await engine.send('GET', '/wrong')).toMatchObject({
-      status: 200,
-      body: { id: 7 },
-    });
-    expect(log.warnings).toEqual([]);
-  });
-
-  it("strips by the app's toJsonSchema for a schema without JSON Schema", async () => {
-    const engine = new FakeEngine();
-    const log = recordingLog();
-    const bare: StandardSchema<{ id: string }> = {
-      '~standard': {
-        version: 1,
-        vendor: 'test',
-        validate: (value) => ({ value: value as { id: string } }),
-      },
-    };
-    const seen: string[] = [];
-    await using app = new Application(engine, {
-      responses: 'strip',
-      log,
-      toJsonSchema: (schema, io) => {
-        seen.push(io);
-        return schema === bare
-          ? { type: 'object', properties: { id: { type: 'string' } } }
-          : undefined;
-      },
-    }).get('/', (): unknown => ({ id: 'a', secret: 1 }), {
-      responses: { 200: bare },
-    });
-    await app.start();
-
-    expect((await engine.send('GET', '/')).body).toEqual({ id: 'a' });
-    expect(seen).toEqual(['input']);
-    expect(log.warnings).toEqual([]);
-    expect(app.toJsonSchema).toBeTypeOf('function');
-  });
-
-  it('refuses a toJsonSchema that is not a function', () => {
-    expect(
-      () =>
-        new Application(new FakeEngine(), {
-          toJsonSchema: 'zod' as never,
-        }),
-    ).toThrow(ApplicationError);
-  });
-
-  it('checks as warn does a schema without JSON Schema, with strip', async () => {
-    const engine = new FakeEngine();
-    const log = recordingLog();
-    const bare: StandardSchema<{ id: string }> = {
-      '~standard': {
-        version: 1,
-        vendor: 'test',
-        validate: (value) =>
-          typeof (value as { id?: unknown }).id === 'string'
-            ? { value: { id: (value as { id: string }).id } }
-            : { issues: [{ message: 'no id' }] },
-      },
-    };
-    await using app = new Application(engine, {
-      responses: 'strip',
-      log,
-    }).get('/', (): unknown => ({ id: 'a', more: 1 }), {
-      responses: { 200: bare },
-    });
-    await app.start();
-    // Reported as the app starts, before any request.
-    expect(log.warnings).toHaveLength(1);
-
-    expect((await engine.send('GET', '/')).body).toEqual({ id: 'a' });
-    await engine.send('GET', '/');
-    expect(log.warnings).toEqual([
-      expect.stringMatching(/^GET \/ 200: its schema has no JSON Schema/),
-    ]);
-  });
+      await using app = new Application(engine, { responses }).get(
+        '/',
+        () => ({ amount: 1250, cost: 900 }),
+        { responses: { 200: Price } },
+      );
+      await app.start();
+      expect((await engine.send('GET', '/')).body).toEqual({
+        amount: 12.5,
+        currency: 'NGN',
+      });
+    },
+  );
 
   it('keeps unknown fields a loose schema lets through', async () => {
     const engine = new FakeEngine();

@@ -7,6 +7,7 @@ import {
   type Logger,
 } from '../../src/index.js';
 import { FakeEngine } from './fake-engine.js';
+import { key } from '../keys.js';
 
 /** A logger keeping `level: message` lines, with trace on or off. */
 function recordingLog(lines: string[], trace = true): Logger {
@@ -153,12 +154,12 @@ describe('Tracing', () => {
     const order: string[] = [];
     const app = new Application(engine, { log }).get('/', () => 'home');
     app.container.factory(
-      'db',
+      key('db'),
       () => ({ [Symbol.dispose]: () => order.push('db disposed') }),
       { lifetime: 'singleton' },
     );
     await app.start();
-    app.container.get('db');
+    app.container.get(key('db'));
     expect((await engine.send('GET', '/')).status).toBe(200);
     await app.stop();
     expect(order).toEqual(['db disposed']);

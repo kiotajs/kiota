@@ -1,3 +1,4 @@
+import { Readable, Writable } from 'node:stream';
 import { describe, expect, it } from 'vitest';
 import {
   Application,
@@ -13,6 +14,13 @@ import {
 } from '../../src/index.js';
 import type { TestRequest } from '@kiotajs/testing';
 import { FakeEngine } from './fake-engine.js';
+import { key } from '../keys.js';
+
+class PassThroughOnly extends Writable {
+  override _write(_chunk: unknown, _encoding: string, done: () => void): void {
+    done();
+  }
+}
 
 class Repository {
   find(id: string): string {
@@ -105,13 +113,13 @@ describe('Handlers and interceptors as services', () => {
     }
     const app = new Application(engine)
       .get('/', service(Missing))
-      .get('/token', service<RequestHandler>('missing-handler'), {
+      .get('/token', service(key<RequestHandler>('missing-handler')), {
         intercept: [service(AlsoMissing)],
       });
 
     await expect(app.start()).rejects.toThrow(
       new ApplicationError(
-        'Routes use services that are not registered: Missing, "missing-handler", AlsoMissing.',
+        'Routes use services that are not registered: Missing, Token(missing-handler), AlsoMissing.',
       ),
     );
     expect(engine.events).toEqual([]);
@@ -143,7 +151,7 @@ describe('Route interceptors and groups', () => {
       .get('/', () => 'home');
     await app.start();
 
-    expect(engine.routes.map((r) => r.path)).toEqual([
+    expect(engine.routes.map((r) => r.path.text)).toEqual([
       '/api/users',
       '/api/admin',
       '/',
@@ -165,7 +173,7 @@ describe('Route interceptors and groups', () => {
     });
     await app.start();
 
-    expect(engine.routes.map((r) => r.path)).toEqual(['/v1', '/v1/items']);
+    expect(engine.routes.map((r) => r.path.text)).toEqual(['/v1', '/v1/items']);
   });
 
   it('refuses groups once started', async () => {
@@ -246,6 +254,48 @@ describe('Replies and HTTP errors', () => {
       title: 'Teapot',
       status: 418,
     });
+  });
+
+  it("sends an HttpError's type, which extensions can't replace", () => {
+    const type = 'https://example.com/problems/out-of-stock';
+    const error = new HttpError(409, 'Sold out', {
+      type,
+      extensions: { type: 'other', sku: 'tea' },
+    });
+    expect(error.type).toBe(type);
+    expect(error.toReply().body).toEqual({
+      type,
+      title: 'Conflict',
+      status: 409,
+      detail: 'Sold out',
+      sku: 'tea',
+    });
+  });
+
+  it.each<[string, () => unknown, unknown]>([
+    ['a Node.js stream', () => Readable.from(['a', 'b']), 'ab'],
+    [
+      'a web stream',
+      () => new Blob(['ab']).stream(),
+      new TextEncoder().encode('ab'),
+    ],
+    ['a reply holding one', () => reply(200, Readable.from(['ab'])), 'ab'],
+  ])('sends %s as what it holds', async (_name, make, body) => {
+    const engine = new FakeEngine();
+    await using app = new Application(engine).get('/', make);
+    await app.start();
+    expect((await engine.send('GET', '/')).body).toEqual(body);
+  });
+
+  it("refuses a stream that can't be read, such as what pipe() returns", async () => {
+    const engine = new FakeEngine();
+    await using app = new Application(engine)
+      .get('/', () => Readable.from(['a']).pipe(new PassThroughOnly()))
+      .exception(ApplicationError, (error) => reply(500, error.message));
+    await app.start();
+    expect((await engine.send('GET', '/')).body).toMatch(
+      /return `responded` after piping/,
+    );
   });
 
   it('lets interceptors see and replace an HttpError', async () => {
@@ -381,20 +431,20 @@ describe('Handler and interceptor targets', () => {
 
   it('refuses a key that is not wrapped in service()', () => {
     const app = new Application(new FakeEngine());
-    const key = new Token<RequestHandler>('UserHandler');
+    const handler = key('UserHandler');
     const route = app as unknown as {
       get(path: string, handler: unknown): unknown;
       intercept(interceptor: unknown): unknown;
     };
 
-    expect(() => route.get('/', key)).toThrow(
+    expect(() => route.get('/', handler)).toThrow(
       new ApplicationError(
         'A handler must be a function, an object with a handle() method, or service(key). To route to the service Token(UserHandler), pass service(key).',
       ),
     );
-    expect(() => route.intercept('auth')).toThrow(
+    expect(() => route.intercept(key('auth'))).toThrow(
       new ApplicationError(
-        'An interceptor must be a function, an object with an intercept() method, or service(key). To route to the service "auth", pass service(key).',
+        'An interceptor must be a function, an object with an intercept() method, or service(key). To route to the service Token(auth), pass service(key).',
       ),
     );
     expect(() => route.get('/', { intercept: () => 'x' })).toThrow(
@@ -559,12 +609,57 @@ describe('Hidden routes', () => {
     expect((await engine.get('/users/7')).body).toBe('7');
     expect((await engine.get('/files')).body).toBe('files');
   });
+});
 
-  it('leaves paths with other Express syntax unchecked', () => {
-    const app = new Application(new FakeEngine()).get(
-      '/users/:id{.:format}',
-      () => 'user',
+describe('Route paths', () => {
+  const add = (path: string) => () =>
+    new Application(new FakeEngine()).get(path, () => 'never');
+
+  it.each([
+    ['/users{/:id}', /"users\{", which isn't supported/],
+    ['/(a|b)', /isn't supported/],
+    ['/files/:name.json', /":name.json", whose name isn't an identifier/],
+    ['/:from-:to', /isn't an identifier/],
+    ['/users/:', /isn't an identifier/],
+    ['/a/:"b"', /isn't an identifier/],
+    ['/*rest/more', /"\*rest" before its end: a wildcard must come last/],
+    ['/a//b', /has an empty segment/],
+  ])('refuses %s as the route is added, on any engine', (path, message) => {
+    expect(add(path)).toThrow(ApplicationError);
+    expect(add(path)).toThrow(message);
+  });
+
+  it('refuses a parameter named twice, across groups too', () => {
+    expect(() =>
+      new Application(new FakeEngine()).group('/shops/:id', (shop) =>
+        shop.get('/orders/:id', () => 'never'),
+      ),
+    ).toThrow(
+      'The route path "/shops/:id/orders/:id" has two parameters named "id".',
     );
-    expect(() => app.get('/users/me', () => 'me')).not.toThrow();
+  });
+});
+
+describe('Requests no route matches', () => {
+  it('answers 405 with Allow where another method has a route', async () => {
+    const engine = new FakeEngine();
+    await using app = new Application(engine)
+      .get('/users/:id', () => 'user')
+      .delete('/users/:id', () => 'gone')
+      .post('/users', () => 'made');
+    await app.start();
+
+    expect(await engine.send('PUT', '/users/7')).toMatchObject({
+      status: 405,
+      headers: { allow: 'GET, HEAD, DELETE' },
+      body: { title: 'Method Not Allowed', status: 405 },
+    });
+    expect(await engine.send('GET', '/users/')).toMatchObject({
+      status: 405,
+      headers: { allow: 'POST' },
+    });
+    const missing = await engine.send('PUT', '/orders');
+    expect(missing.status).toBe(404);
+    expect(missing.headers).not.toHaveProperty('allow');
   });
 });

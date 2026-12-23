@@ -42,13 +42,12 @@ describe('buildOpenApi', () => {
     const { document, warnings } = build((app) =>
       app.group(
         '/admin',
-        { tags: ['admin'], responses: { 401: { description: 'Signed out' } } },
+        {
+          responses: { 401: { description: 'Signed out' } },
+          docs: { tags: ['admin'] },
+        },
         (admin) => {
           admin.post('/shops/:shopId/orders', () => 'x', {
-            summary: 'Create an order',
-            description: 'Creates an order from a cart.',
-            operationId: 'createOrder',
-            tags: ['orders'],
             params: z.object({ shopId: z.string().describe('The shop') }),
             query: z.object({
               dryRun: z.coerce.boolean().optional(),
@@ -63,7 +62,13 @@ describe('buildOpenApi', () => {
               },
               409: { description: 'Cart already completed' },
             },
-            extensions: { 'x-audience': 'staff', ignored: true },
+            docs: {
+              summary: 'Create an order',
+              description: 'Creates an order from a cart.',
+              operationId: 'createOrder',
+              tags: ['orders'],
+              extensions: { 'x-audience': 'staff', ignored: true },
+            },
           });
         },
       ),
@@ -170,7 +175,7 @@ describe('buildOpenApi', () => {
   it('describes routes with no documentation, and leaves hidden ones out', async () => {
     const { document } = build((app) =>
       app
-        .get('/health', () => 'ok', { hidden: true })
+        .get('/health', () => 'ok', { docs: { hidden: true } })
         .get('/users/:id', () => 'user')
         .delete('/users/:id', () => undefined, {
           responses: { 204: { description: 'Deleted' } },
@@ -207,18 +212,9 @@ describe('buildOpenApi', () => {
     await assertValid(document);
   });
 
-  it('expands optional parts and wildcards into OpenAPI paths', async () => {
-    const { document } = build((app) =>
-      app
-        .get('/files/*path', () => 'file')
-        .get('/users{/:id}', () => 'users', { operationId: 'users' }),
-    );
+  it('writes a wildcard as a parameter', async () => {
+    const { document } = build((app) => app.get('/files/*path', () => 'file'));
 
-    expect(Object.keys(document.paths)).toEqual([
-      '/files/{path}',
-      '/users/{id}',
-      '/users',
-    ]);
     expect(document.paths['/files/{path}']).toMatchObject({
       get: {
         parameters: [
@@ -229,13 +225,6 @@ describe('buildOpenApi', () => {
         ],
       },
     });
-    expect(document.paths['/users/{id}']).toMatchObject({
-      get: { operationId: 'users' },
-    });
-    expect(document.paths['/users']).toMatchObject({
-      get: { operationId: 'users2' },
-    });
-    expect(document.paths['/users']?.get).not.toHaveProperty('parameters');
     await assertValid(document);
   });
 
@@ -342,7 +331,7 @@ describe('buildOpenApi', () => {
         app
           .get('/store/products', () => [])
           .get('/admin/products', () => [], {
-            extensions: { openapi: { security: [{ staff: [] }] } },
+            docs: { extensions: { openapi: { security: [{ staff: [] }] } } },
           }),
       {
         include: (route: RouteInfo) => route.path.startsWith('/admin'),
@@ -374,17 +363,29 @@ describe('buildOpenApi', () => {
     const { document, warnings } = build((app) =>
       app
         .route('PROPFIND' as never, '/dav', () => 'x')
-        .get('/a{b', () => 'x')
-        .get('/c', () => 'c', { operationId: 'same' })
-        .get('/d', () => 'd', { operationId: 'same' }),
+        .get('/c', () => 'c', { docs: { operationId: 'same' } })
+        .get('/d', () => 'd', { docs: { operationId: 'same' } }),
     );
 
     expect(warnings).toEqual([
       'PROPFIND /dav: OpenAPI has no PROPFIND operations; left out.',
-      'GET /a{b: the path can\'t be written in OpenAPI (unclosed "{" in /a{b); left out.',
       'GET /d: the operationId same is used twice; left out here.',
     ]);
     expect(Object.keys(document.paths)).toEqual(['/c', '/d']);
+  });
+
+  it('warns about a path that is not from app.routes()', () => {
+    const warnings: string[] = [];
+    const document = buildOpenApi(
+      [{ method: 'GET', path: '/users{/:id}', docs: {} }],
+      { info, onWarning: (message) => warnings.push(message) },
+    );
+    expect(document.paths).toEqual({});
+    expect(warnings).toEqual([
+      expect.stringMatching(
+        /^The route path "\/users\{\/:id\}" .* Left out\.$/,
+      ),
+    ]);
   });
 
   it('makes a schema that refers to itself a component', async () => {
@@ -504,22 +505,19 @@ describe('buildOpenApi', () => {
     await assertValid(document);
   });
 
-  it('numbers an operationId from extensions.openapi like the route option', async () => {
+  it('checks an operationId from extensions.openapi like the route option', async () => {
     const { document, warnings } = build((app) =>
       app
-        .get('/users{/:id}', () => 'x', {
-          extensions: { openapi: { operationId: 'getUsers' } },
+        .get('/users/:id', () => 'x', {
+          docs: { extensions: { openapi: { operationId: 'getUsers' } } },
         })
         .get('/people', () => 'x', {
-          extensions: { openapi: { operationId: 'getUsers' } },
+          docs: { extensions: { openapi: { operationId: 'getUsers' } } },
         }),
     );
 
     expect(document.paths['/users/{id}']).toMatchObject({
       get: { operationId: 'getUsers' },
-    });
-    expect(document.paths['/users']).toMatchObject({
-      get: { operationId: 'getUsers2' },
     });
     expect(document.paths['/people']?.get).not.toHaveProperty('operationId');
     expect(warnings).toEqual([
@@ -551,13 +549,15 @@ describe('buildOpenApi', () => {
     const { document } = build(
       (app) =>
         app.group('/admin', (admin) => {
-          admin.post('/login', () => 'x', { security: [] });
+          admin.post('/login', () => 'x', { docs: { security: [] } });
           admin.group(
             '',
-            { security: [{ adminKey: [] }, { oauth: ['admin'] }] },
+            { docs: { security: [{ adminKey: [] }, { oauth: ['admin'] }] } },
             (signedIn) => {
               signedIn.get('/orders', () => 'x');
-              signedIn.get('/me', () => 'x', { security: [{ session: [] }] });
+              signedIn.get('/me', () => 'x', {
+                docs: { security: [{ session: [] }] },
+              });
             },
           );
         }),
@@ -598,10 +598,10 @@ describe('buildOpenApi', () => {
   it('refuses security that is not a list of requirements', () => {
     const app = new Application(new TestEngine());
     expect(() =>
-      app.get('/', () => 'x', { security: [{ key: 'x' }] as never }),
+      app.get('/', () => 'x', { docs: { security: [{ key: 'x' }] as never } }),
     ).toThrow(/security must be an array of objects/);
     expect(() =>
-      app.group('/g', { security: {} as never }, () => undefined),
+      app.group('/g', { docs: { security: {} as never } }, () => undefined),
     ).toThrow(/security must be an array/);
   });
 

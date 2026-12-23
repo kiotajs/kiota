@@ -211,8 +211,7 @@ try {
 ## Functions with `inject`
 
 `inject([ProductService], (products, call) => ...)` gives a function handler its services as arguments. The keys are a
-list, as you would name them for `call.scope.get`: classes and tokens type their argument, a string or symbol key gives
-`unknown` (name it with a `Token` to type it). The call comes after them, typed from the route as a plain function
+list, as you would name them for `call.scope.get`: each types its argument. The call comes after them, typed from the route as a plain function
 handler's is, and the [typed return check](responses.md#at-compile-time) applies to what it returns.
 
 ```ts
@@ -262,7 +261,7 @@ try {
 ```
 
 The request's own values count as registered: the engine's request and response keys, and keys an interceptor gives the
-scope that a module names with [`app.scopeValue`](interceptors.md#pass-on-what-an-interceptor-found). An
+scope that a module names with [`app.declareScopeValue`](interceptors.md#pass-on-what-an-interceptor-found). An
 interceptor function takes `inject` too, with the services before `call` and `next`:
 `inject([Auth], (auth, call, next) => ...)`.
 
@@ -300,7 +299,7 @@ const app = new Application(engine)
     );
     return next.handle(call);
   })
-  .scopeValue(Role)
+  .declareScopeValue(Role)
   .get('/settings', () => 'secret', { intercept: [adminsOnly] });
 try {
   await app.start();

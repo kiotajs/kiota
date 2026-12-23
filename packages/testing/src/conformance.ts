@@ -1,3 +1,4 @@
+import { Readable } from 'node:stream';
 import {
   Application,
   HttpError,
@@ -7,7 +8,7 @@ import {
   type HttpMethod,
   type ResponseInfo,
 } from '@kiotajs/core';
-import type { EngineExchange } from '@kiotajs/core/engine';
+import type { EngineExchange, EngineFallback } from '@kiotajs/core/engine';
 import { TestEngine } from './engine.js';
 
 /** A request a conformance check sends. */
@@ -19,6 +20,8 @@ export interface ConformanceRequest {
   readonly headers?: Readonly<Record<string, string>>;
   /** Sent as a JSON body. */
   readonly json?: unknown;
+  /** Sent as the body as it is, in place of `json`, with `headers` saying what it is. */
+  readonly text?: string;
   /**
    * Aborting it acts as a client that goes away: close the connection (as
    * `fetch` does), and reject or resolve as you like.
@@ -59,8 +62,9 @@ export interface EngineCheck {
 
 /**
  * The behaviours every `HttpEngine` must have, as checks to run with your
- * test runner: routing and fallback, the request in web-standard types,
- * bodies, replies, the response's state for hooks (`headersSent`,
+ * test runner: routing (`HEAD` included) and fallback, malformed paths, the
+ * request in web-standard types, bodies (read only when asked for, their
+ * errors answered by the app), replies, streams, repeated headers, the response's state for hooks (`headersSent`,
  * `statusCode`, `finished`), `call.signal`, errors the app leaves to the engine, and
  * stopping (waiting for requests, `timeout`). Each check starts an
  * application on a fresh engine and stops it.
@@ -218,6 +222,213 @@ export function engineChecks<Req, Res>(
       ),
     ),
 
+    check('has the app answer a malformed JSON body', () => {
+      const seen: ResponseInfo[] = [];
+      return withApp(
+        (app) =>
+          app
+            .intercept((call, next) => {
+              call.setHeader('x-conformance', 'yes');
+              return next.handle(call);
+            })
+            .post('/echo', ({ readBody }) => readBody((body) => body))
+            .onResponse((_call, info) => seen.push(info)),
+        async (request) => {
+          const response = await request({ ...MALFORMED, path: '/echo' });
+          equal(response.status, 400, 'status');
+          equal(problemType(response), true, 'Problem Details');
+          equal(response.headers.get('x-conformance'), 'yes', 'call.setHeader');
+          await eventually(() => seen.length > 0);
+          equal(seen[0]?.status, 400, 'status as the hook sees it');
+          ok(seen[0]?.error instanceof HttpError, 'the error is an HttpError');
+        },
+      );
+    }),
+
+    check('leaves a body alone until the app reads it', () =>
+      withApp(
+        (app) =>
+          app
+            .post('/closed', ({ readBody }) => readBody((body) => body), {
+              intercept: [() => reply(401)],
+            })
+            .post('/unread', () => ({ read: false })),
+        async (request) => {
+          for (const [path, status] of [
+            ['/closed', 401],
+            ['/unread', 200],
+            ['/unknown', 404],
+          ] as const) {
+            const response = await request({ ...MALFORMED, path });
+            equal(response.status, status, `${path} status`);
+          }
+        },
+      ),
+    ),
+
+    check('gives the bytes of a body, before or after it is read', () =>
+      withApp(
+        (app) =>
+          app
+            .post('/after', async ({ readBody, rawBody }) => ({
+              body: await readBody((body) => body),
+              bytes: new TextDecoder().decode(await rawBody()),
+            }))
+            .post('/before', async ({ readBody, rawBody }) => ({
+              bytes: new TextDecoder().decode(await rawBody()),
+              body: await readBody((body) => body),
+            })),
+        async (request) => {
+          const text = '{ "name":  "Ada" }';
+          for (const path of ['/after', '/before']) {
+            const response = await request({
+              method: 'POST',
+              path,
+              headers: { 'content-type': 'application/json' },
+              text,
+            });
+            deepEqual(
+              response.body,
+              { body: { name: 'Ada' }, bytes: text },
+              path,
+            );
+          }
+        },
+      ),
+    ),
+
+    check('answers HEAD with the GET route, without a body', () =>
+      withApp(
+        (app) =>
+          app
+            .route('HEAD', '/own', () =>
+              reply(200, undefined, { 'x-conformance': 'head' }),
+            )
+            .get('/own', () => 'get')
+            .get('/items', () =>
+              reply(200, 'items', { 'x-conformance': 'get' }),
+            )
+            .get('/stream', () => new Blob(['streamed']).stream()),
+        async (request) => {
+          for (const [path, header] of [
+            ['/items', 'get'],
+            ['/own', 'head'],
+            ['/stream', null],
+          ] as const) {
+            const response = await request({ method: 'HEAD', path });
+            equal(response.status, 200, `${path} status`);
+            equal(
+              response.headers.get('x-conformance'),
+              header,
+              `${path} header`,
+            );
+            ok(isEmpty(response.body), `${path} has no body`);
+          }
+        },
+      ),
+    ),
+
+    check('has the app answer a malformed path with 400', () => {
+      let status: number | undefined;
+      return withApp(
+        (app) =>
+          app
+            .intercept((call, next) => {
+              call.setHeader('x-conformance', 'yes');
+              return next.handle(call);
+            })
+            .get('/items/:id', ({ params }) => params.id)
+            .onResponse((_call, info) => {
+              status = info.status;
+            }),
+        async (request) => {
+          const response = await request({
+            method: 'GET',
+            path: '/items/%E0%A4%A',
+          });
+          equal(response.status, 400, 'status');
+          equal(problemType(response), true, 'Problem Details');
+          equal(response.headers.get('x-conformance'), 'yes', 'call.setHeader');
+          await eventually(() => status !== undefined);
+          equal(status, 400, 'status as the hook sees it');
+        },
+      );
+    }),
+
+    check('sends streams and Blobs as their bytes', () =>
+      withApp(
+        (app) =>
+          app
+            .get('/node', () => Readable.from(['stre', 'amed']))
+            .get('/web', () => new Blob(['streamed']).stream())
+            .get('/blob', () => new Blob(['streamed'], { type: 'text/plain' }))
+            .get('/empty', () => reply(202, Readable.from([]))),
+        async (request) => {
+          for (const path of ['/node', '/web', '/blob']) {
+            const response = await request({ method: 'GET', path });
+            equal(response.status, 200, `${path} status`);
+            equal(await asText(response.body), 'streamed', `${path} body`);
+          }
+          const empty = await request({ method: 'GET', path: '/empty' });
+          equal(empty.status, 202, 'empty stream status');
+          equal(await asText(empty.body), '', 'empty stream body');
+        },
+      ),
+    ),
+
+    check('reports a stream that fails before its first chunk', () =>
+      withApp(
+        (app) =>
+          app.get(
+            '/broken',
+            () =>
+              new Readable({
+                read() {
+                  this.destroy(
+                    new Error('Conformance: a broken stream (expected)'),
+                  );
+                },
+              }),
+          ),
+        async (request) => {
+          const response = await request({
+            method: 'GET',
+            path: '/broken',
+          }).catch(() => undefined);
+          ok(
+            response === undefined || response.status >= 500,
+            'a 5xx or a rejection',
+          );
+        },
+      ),
+    ),
+
+    check('sends a header once for each of its values', () =>
+      withApp(
+        (app) =>
+          app
+            .intercept((call, next) => {
+              call.appendHeader('set-cookie', 'a=1');
+              call.appendHeader('set-cookie', 'b=2');
+              return next.handle(call);
+            })
+            .get('/', () => 'plain')
+            .get('/own', () =>
+              reply(200, 'own', { 'set-cookie': ['c=3', 'd=4'] }),
+            ),
+        async (request) => {
+          const plain = await request({ method: 'GET', path: '/' });
+          deepEqual(plain.headers.getSetCookie(), ['a=1', 'b=2'], 'cookies');
+          const own = await request({ method: 'GET', path: '/own' });
+          deepEqual(
+            own.headers.getSetCookie(),
+            ['c=3', 'd=4', 'a=1', 'b=2'],
+            "cookies beside the reply's",
+          );
+        },
+      ),
+    ),
+
     check('sends a reply with its status, headers and body', () =>
       withApp(
         (app) =>
@@ -233,13 +444,13 @@ export function engineChecks<Req, Res>(
           deepEqual(created.body, { id: 7 }, 'body');
           const gone = await request({ method: 'DELETE', path: '/gone' });
           equal(gone.status, 204, 'empty reply status');
-          ok(gone.body === undefined || gone.body === '', 'empty body');
+          ok(isEmpty(gone.body), 'empty body');
         },
       ),
     ),
 
     check(
-      'runs the fallback for unmatched requests: a 404 Problem Details',
+      'runs the fallback for unmatched requests: a 404, or a 405 for another method',
       () =>
         withApp(
           (app) => app.get('/known', () => 'known'),
@@ -255,9 +466,11 @@ export function engineChecks<Req, Res>(
               method: 'PUT',
               path: '/known',
             });
-            ok(
-              wrongMethod.status >= 400,
-              'another method on a known path is not answered by its route',
+            equal(wrongMethod.status, 405, 'status for another method');
+            equal(
+              wrongMethod.headers.get('allow'),
+              'GET, HEAD',
+              'its Allow header',
             );
           },
         ),
@@ -485,15 +698,20 @@ async function defaultSend<Req, Res>(
     const response = await engine.call(request.method, request.path, {
       headers,
       body: request.json,
+      ...(request.text === undefined ? {} : { rawBody: request.text }),
       ...(request.signal === undefined ? {} : { signal: request.signal }),
     });
     return {
       status: response.status,
-      headers: new Headers(response.headers),
+      headers: new Headers(
+        Object.entries(response.headers).flatMap(([name, value]) =>
+          [value].flat().map((one): [string, string] => [name, one]),
+        ),
+      ),
       body: response.body,
     };
   }
-  let body: string | undefined;
+  let body = request.text;
   if (request.json !== undefined) {
     headers.set('content-type', 'application/json');
     body = JSON.stringify(request.json);
@@ -514,6 +732,29 @@ async function defaultSend<Req, Res>(
         ? (JSON.parse(text) as unknown)
         : text,
   };
+}
+
+/** A request whose JSON body can't be parsed. */
+const MALFORMED = {
+  method: 'POST',
+  headers: { 'content-type': 'application/json' },
+  text: '{"name":',
+} as const;
+
+function problemType(response: ConformanceResponse): boolean {
+  const type = response.headers.get('content-type')?.split(';')[0];
+  return type === 'application/problem+json';
+}
+
+function isEmpty(body: unknown): boolean {
+  return body === undefined || body === '';
+}
+
+/** A body as text: an in-memory engine may give it as bytes or a `Blob`. */
+async function asText(body: unknown): Promise<string> {
+  if (body instanceof Blob) return body.text();
+  if (body instanceof Uint8Array) return new TextDecoder().decode(body);
+  return String(body);
 }
 
 /** Thrown by an `EngineCheck` whose behaviour the engine doesn't have. */
@@ -571,10 +812,10 @@ function watch<Req, Res>(
 ): (response: Res) => EngineExchange<Req, Res> | undefined {
   const exchanges = new Map<unknown, EngineExchange<Req, Res>>();
   const seen =
-    (handle: (exchange: EngineExchange<Req, Res>) => Promise<void>) =>
-    (exchange: EngineExchange<Req, Res>): Promise<void> => {
+    (handle: EngineFallback<Req, Res>): EngineFallback<Req, Res> =>
+    (exchange, error) => {
       exchanges.set(exchange.response, exchange);
-      return handle(exchange);
+      return handle(exchange, error);
     };
   const route = engine.route.bind(engine);
   const fallback = engine.fallback.bind(engine);

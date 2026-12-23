@@ -1,6 +1,15 @@
 import { STATUS_CODES } from 'node:http';
 
 /**
+ * Response headers by name, such as `{ location: '/users/7' }`. An array
+ * sends the header once for each value, as two cookies need:
+ * `{ 'set-cookie': ['a=1', 'b=2'] }`.
+ */
+export type ResponseHeaders = Readonly<
+  Record<string, string | readonly string[]>
+>;
+
+/**
  * A response with a status and headers, for any engine. Return one from a
  * handler (or an interceptor) with `reply(...)`; engines receive every
  * response as a `Reply`.
@@ -16,10 +25,10 @@ export class Reply<
   constructor(
     /** The status, or `undefined` to keep the one already set (200 by default). */
     readonly status: Status,
-    /** What to send; `undefined` sends an empty body. */
+    /** What to send: any JSON value, text, bytes, a readable stream or a `Blob`; `undefined` sends an empty body. */
     readonly body: Body,
     /** Headers to set, by name, such as `{ location: '/users/7' }`. */
-    readonly headers: Readonly<Record<string, string>> = {},
+    readonly headers: ResponseHeaders = {},
   ) {}
 }
 
@@ -35,7 +44,7 @@ export function isReply(value: unknown): value is Reply {
 export function reply<Status extends number, Body = undefined>(
   status: Status,
   body?: Body,
-  headers?: Readonly<Record<string, string>>,
+  headers?: ResponseHeaders,
 ): Reply<Status, Body> {
   return new Reply(status, body as Body, headers);
 }
@@ -58,9 +67,18 @@ export const responded: unique symbol = Symbol('kiota.responded');
 
 /** Options for `HttpError`. */
 export interface HttpErrorOptions {
+  /**
+   * A URI that names the kind of problem, for clients to tell problems with
+   * the same status apart, such as `https://example.com/problems/out-of-stock`.
+   * Defaults to `about:blank`: nothing beyond what the status says.
+   */
+  readonly type?: string;
   /** A short summary for the problem's `title`. Defaults to the status text, such as `Not Found`. */
   readonly title?: string;
-  /** More members for the problem details body, such as `{ errors: [...] }`. */
+  /**
+   * More members for the problem details body, such as `{ errors: [...] }`.
+   * They never replace the standard `type`, `title`, `status` and `detail`.
+   */
   readonly extensions?: Readonly<Record<string, unknown>>;
   /** The error that led to this one, kept as `cause`; never sent to the client. */
   readonly cause?: unknown;
@@ -69,7 +87,7 @@ export interface HttpErrorOptions {
    * `{ 'www-authenticate': 'Bearer' }` on a `401` or `{ 'retry-after': '120' }`
    * on a `503`. `content-type` is always `application/problem+json`.
    */
-  readonly headers?: Readonly<Record<string, string>>;
+  readonly headers?: ResponseHeaders;
 }
 
 /**
@@ -83,10 +101,12 @@ export interface HttpErrorOptions {
  */
 export class HttpError extends Error {
   override readonly name = 'HttpError';
+  /** The problem's `type`, from `options.type`. */
+  readonly type: string;
   readonly title: string;
   readonly extensions: Readonly<Record<string, unknown>>;
   /** Headers sent with the response, from `options.headers`. */
-  readonly headers: Readonly<Record<string, string>>;
+  readonly headers: ResponseHeaders;
   readonly #hasDetail: boolean;
 
   constructor(
@@ -100,6 +120,7 @@ export class HttpError extends Error {
       message ?? options.title ?? STATUS_CODES[status] ?? String(status),
       options.cause === undefined ? undefined : { cause: options.cause },
     );
+    this.type = options.type ?? 'about:blank';
     this.title = options.title ?? STATUS_CODES[status] ?? 'Error';
     this.extensions = options.extensions ?? {};
     this.headers = options.headers ?? {};
@@ -112,7 +133,7 @@ export class HttpError extends Error {
       this.status,
       {
         ...this.extensions,
-        type: 'about:blank',
+        type: this.type,
         title: this.title,
         status: this.status,
         ...(this.#hasDetail ? { detail: this.message } : {}),
@@ -126,9 +147,7 @@ export class HttpError extends Error {
 }
 
 /** `headers` without any `content-type`, whatever its case. */
-function withoutContentType(
-  headers: Readonly<Record<string, string>>,
-): Record<string, string> {
+function withoutContentType(headers: ResponseHeaders): ResponseHeaders {
   return Object.fromEntries(
     Object.entries(headers).filter(
       ([name]) => name.toLowerCase() !== 'content-type',

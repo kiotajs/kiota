@@ -20,8 +20,7 @@ The call has these members for reading the request, in web-standard types:
 | `readBody(schema)` | The body, checked against `schema`: see [Reading the body](#reading-the-body).       |
 
 A function handler's `params` is typed from its route's path, and its group's prefixes: on `/users/:id`, `params.id`
-is a `string`, and a name the path doesn't declare doesn't compile. A parameter inside braces (`/users{/:id}`) is
-optional. A handler class doesn't know its path, so it types the parameters it reads itself, with
+is a `string`, and a name the path doesn't declare doesn't compile. A handler class doesn't know its path, so it types the parameters it reads itself, with
 `Call<HttpEngine, { readonly id: string }>`; a route that takes it as `service(Handler)` must then have them, or it
 doesn't compile. Typed as plain `Call`, it gets `Readonly<Record<string, string>>`, whose values may be missing.
 

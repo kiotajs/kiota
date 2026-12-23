@@ -4,8 +4,9 @@ import {
   NotRegisteredError,
   RegistrationError,
   Token,
-  ContainerValidationError,
+  ContainerBuildError,
 } from '../../src/index.js';
+import { key } from '../keys.js';
 
 interface MailerOptions {
   readonly host: string;
@@ -36,13 +37,13 @@ class MailNotifier extends Notifier {
 
 const failuresOf = async (
   container: Container,
-  options?: Parameters<Container['validate']>[0],
+  options?: Parameters<Container['build']>[0],
 ): Promise<unknown[]> => {
-  const error = await container.validate(options).then(
+  const error = await container.build(options).then(
     () => undefined,
     (e: unknown) => e,
   );
-  return error instanceof ContainerValidationError
+  return error instanceof ContainerBuildError
     ? error.failures.map(({ error: e }) => e)
     : [];
 };
@@ -80,8 +81,8 @@ describe('class with dependencies', () => {
       container.class(Signup, [Mailer]);
       // @ts-expect-error Mailer's constructor takes an argument
       container.class(Mailer);
-      // String and symbol keys fit any parameter.
-      container.class(Signup, ['mailer', Symbol.for('greeting')]);
+      // @ts-expect-error a string is not a key
+      container.class(Signup, [Mailer, 'greeting']);
       expectTypeOf(container.class(Mailer, [Options])).toEqualTypeOf(container);
     };
     expectTypeOf(check).toBeFunction();
@@ -92,7 +93,7 @@ describe('class with dependencies', () => {
       new Container().class(Mailer, [42] as unknown as [typeof Options]),
     ).toThrow(
       new RegistrationError(
-        'The dependencies of Mailer must be an array of keys (classes, tokens, strings or symbols).',
+        'The dependencies of Mailer must be an array of keys (classes or tokens).',
       ),
     );
   });
@@ -111,10 +112,10 @@ describe('class with dependencies', () => {
       .value(Greeting, 'utc')
       .class(Clock)
       .class(Stamp, [Clock])
-      .class('labelled', Stamp, [Clock, Greeting]);
+      .class(key('labelled'), Stamp, [Clock, Greeting]);
     expect(container.get(Clock).zone).toBeUndefined();
     expect(container.get(Stamp).label).toBeUndefined();
-    expect(container.get<Stamp>('labelled').label).toBe('utc');
+    expect(container.get<Stamp>(key('labelled')).label).toBe('utc');
   });
 
   it('reports a missing dependency when building, with the path', () => {
@@ -125,7 +126,7 @@ describe('class with dependencies', () => {
     );
   });
 
-  it('lets validate check the keys of services it does not build', async () => {
+  it('lets build check the keys of services it does not build', async () => {
     const container = new Container()
       .class(Mailer, [Options], { lifetime: 'transient' })
       .class(Notifier, MailNotifier, [Mailer], { lifetime: 'scoped' })
@@ -141,7 +142,7 @@ describe('class with dependencies', () => {
     );
   });
 
-  it('lets validate report a multi key taken as one dependency', async () => {
+  it('lets build report a multi key taken as one dependency', async () => {
     const container = new Container()
       .value(Options, { host: 'a' }, { multi: true })
       .class(Mailer, [Options], { lifetime: 'transient' });
@@ -153,15 +154,18 @@ describe('class with dependencies', () => {
   });
 
   it('counts scope values and aliases as provided', async () => {
+    const Aliased = key<MailerOptions>('options');
     const container = new Container()
-      .alias('options', Options)
-      .class(Mailer, ['options'], { lifetime: 'transient' });
+      .alias(Aliased, Options)
+      .class(Mailer, [Aliased], { lifetime: 'transient' });
     expect(await failuresOf(container, { scopeValues: [Options] })).toEqual([]);
     expect(
       await failuresOf(
-        new Container().class(Mailer, ['options'], { lifetime: 'transient' }),
+        new Container().class(Mailer, [Aliased], {
+          lifetime: 'transient',
+        }),
         {
-          scopeValues: ['options'],
+          scopeValues: [Aliased],
         },
       ),
     ).toEqual([]);

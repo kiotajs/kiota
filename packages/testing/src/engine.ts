@@ -7,14 +7,14 @@ import type {
   RequestView,
 } from '@kiotajs/core';
 import {
-  isPlainPath,
   matchPath,
   type EngineExchange,
+  type EngineFallback,
   type EngineRoute,
   type ListenAddress,
 } from '@kiotajs/core/engine';
-import { Token } from '@kiotajs/core';
-import { rawBytes } from './bytes.js';
+import { HttpError, Token } from '@kiotajs/core';
+import { collected, rawBytes } from './bytes.js';
 
 /** A request as the test engine hands it to the application. */
 export interface TestRequest {
@@ -45,14 +45,21 @@ export interface TestResponse {
   /** The status; `200` unless something set another. */
   status: number;
   /** The headers set, by name as given. */
-  headers: Record<string, string>;
-  /** The body as the handler gave it, not encoded: a value, not text. */
+  headers: Record<string, string | readonly string[]>;
+  /**
+   * The body as the handler gave it, not encoded: a value, not text. A
+   * stream is read to its end first: a string when every chunk is one,
+   * otherwise its bytes, as a `Uint8Array`. None for a `HEAD` request.
+   */
   body: unknown;
 }
 
 /** What to send with `TestEngine.call`. */
 export interface TestEngineRequestOptions {
-  /** The body, as a parsed value (what `call.readBody` checks). */
+  /**
+   * The body, as a parsed value (what `call.readBody` checks). To send a
+   * malformed one, give `rawBody` with a JSON `content-type` instead.
+   */
   readonly body?: unknown;
   /**
    * The body's bytes, for `call.rawBody`: bytes, or a string sent as UTF-8.
@@ -77,9 +84,7 @@ export const TestEngineResponse = new Token<TestResponse>(
   'TestEngine.Response',
 );
 
-type Handle = (
-  exchange: EngineExchange<TestRequest, TestResponse>,
-) => Promise<void>;
+type Handle = EngineFallback<TestRequest, TestResponse>;
 
 /**
  * An engine that serves an application in memory, without a server or a
@@ -90,8 +95,8 @@ type Handle = (
  *
  * Routes match by method and path, as Express's do: `:name` captures a
  * segment and `*name` the rest of the path, case and one trailing slash
- * are ignored, and a malformed escape (`%E0%A4%A`) is a `400`. There are no
- * automatic `HEAD` or `OPTIONS` responses. An error the app leaves to the
+ * are ignored, a `GET` route answers `HEAD` too, and a malformed escape
+ * (`%E0%A4%A`) is a `400`. There are no automatic `OPTIONS` responses. An error the app leaves to the
  * engine rejects `call`, so the test sees it.
  *
  * @example
@@ -116,13 +121,8 @@ export class TestEngine implements HttpEngine<TestRequest, TestResponse> {
     return this.#routes;
   }
 
-  /**
-   * Add a route. Throws for path syntax this engine can't match, such as
-   * Express's optional `{/:id}` groups or a parameter inside a segment
-   * (`/:name.:ext`), so a route never just answers `404` in tests.
-   */
+  /** Add a route. */
   route(route: EngineRoute<TestRequest, TestResponse>): void {
-    assertSupported(route.path);
     this.#routes.push(route);
   }
 
@@ -267,25 +267,32 @@ export class TestEngine implements HttpEngine<TestRequest, TestResponse> {
       rawBody: rawBytes(options.rawBody, options.body),
       ...(options.signal === undefined ? {} : { signal: options.signal }),
     };
+    if (this.#fallback === undefined) {
+      throw new Error('The test engine has no fallback: start the app.');
+    }
+    const unmatched = this.exchange({ ...base, params: {} }, response);
     for (const route of this.#routes) {
-      if (route.method !== method) continue;
+      const answers =
+        route.method === method ||
+        (method === 'HEAD' && route.method === 'GET');
+      if (!answers) continue;
       let params: Record<string, string> | undefined;
       try {
         params = matchPath(route.path, path);
       } catch (error) {
-        // A malformed escape such as `%E0%A4%A`: Express answers 400 before
-        // any handler, so does this engine.
+        // A malformed escape such as `%E0%A4%A`.
         if (!(error instanceof URIError)) throw error;
-        return Object.assign(response, { sent: true, status: 400 });
+        await this.#fallback(
+          unmatched,
+          new HttpError(400, undefined, { cause: error }),
+        );
+        return response;
       }
       if (params === undefined) continue;
       await route.handle(this.exchange({ ...base, params }, response));
       return response;
     }
-    if (this.#fallback === undefined) {
-      throw new Error('The test engine has no fallback: start the app.');
-    }
-    await this.#fallback(this.exchange({ ...base, params: {} }, response));
+    await this.#fallback(unmatched);
     return response;
   }
 }
@@ -297,24 +304,29 @@ class TestExchange implements EngineExchange<TestRequest, TestResponse> {
     readonly response: TestResponse,
   ) {}
 
-  respond(reply: Reply): void {
-    const response = this.response;
+  async respond(reply: Reply): Promise<void> {
+    const { request, response } = this;
     if (response.sent) return;
+    const head = request.method === 'HEAD';
+    // Read first, so a stream that fails can still be answered as an error.
+    const body = head ? undefined : await collected(reply.body, request.signal);
     response.sent = true;
     if (reply.status !== undefined) response.status = reply.status;
-    Object.assign(response.headers, reply.headers);
-    response.body = reply.body;
+    for (const [name, value] of Object.entries(reply.headers)) {
+      const old = nameIn(response.headers, name);
+      if (old !== undefined) Reflect.deleteProperty(response.headers, old);
+      response.headers[name] = value;
+    }
+    response.body = body;
   }
 
   headersSent(): boolean {
     return this.response.sent;
   }
 
-  hasHeader(name: string): boolean {
-    const lower = name.toLowerCase();
-    return Object.keys(this.response.headers).some(
-      (own) => own.toLowerCase() === lower,
-    );
+  getHeader(name: string): string | readonly string[] | undefined {
+    const own = nameIn(this.response.headers, name);
+    return own === undefined ? undefined : this.response.headers[own];
   }
 
   statusCode(): number {
@@ -326,8 +338,22 @@ class TestExchange implements EngineExchange<TestRequest, TestResponse> {
     return Promise.resolve();
   }
 
+  /** The value given as `body`, or `rawBody` parsed when only that was given, as JSON. */
   readBody(): unknown {
-    return this.request.body;
+    const { body, rawBody, headers } = this.request;
+    if (body !== undefined || rawBody === undefined || rawBody.length === 0) {
+      return body;
+    }
+    if (!/\bjson\b/i.test(headers.get('content-type') ?? '')) return undefined;
+    try {
+      return JSON.parse(new TextDecoder().decode(rawBody)) as unknown;
+    } catch (error) {
+      throw new HttpError(
+        400,
+        error instanceof Error ? error.message : undefined,
+        { cause: error },
+      );
+    }
   }
 
   readRawBody(): Uint8Array {
@@ -345,10 +371,8 @@ class TestExchange implements EngineExchange<TestRequest, TestResponse> {
   }
 }
 
-function assertSupported(pattern: string): void {
-  if (isPlainPath(pattern)) return;
-  throw new Error(
-    `The test engine can't match the route path "${pattern}": it supports ` +
-      'literal segments, ":name" segments and a last "*name" segment.',
-  );
+/** The name in `headers` that is `name` in any case. */
+function nameIn(headers: object, name: string): string | undefined {
+  const lower = name.toLowerCase();
+  return Object.keys(headers).find((own) => own.toLowerCase() === lower);
 }

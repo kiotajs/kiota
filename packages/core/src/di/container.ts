@@ -1,5 +1,5 @@
 import { BaseResolver } from './base-resolver.js';
-import { RegistrationError, ContainerValidationError } from './errors.js';
+import { RegistrationError, ContainerBuildError } from './errors.js';
 import { PathResolver } from './path-resolver.js';
 import { checkFactoryOptions } from './options.js';
 import { Resolution } from './resolution.js';
@@ -12,10 +12,10 @@ import type {
   Factory,
   OverrideOptions,
   RegistrationOptions,
-  ValidateOptions,
+  BuildOptions,
   ValueOptions,
 } from './types.js';
-import { validateContainer } from './validation.js';
+import { buildContainer } from './build.js';
 
 /**
  * A typed dependency injection container, with no dependencies of its own.
@@ -30,7 +30,7 @@ import { validateContainer } from './validation.js';
  *     dispose: (db) => db.close(),
  *   })
  *   .class(RequestContext, { lifetime: 'scoped' })
- *   .alias('db', Db);
+ *   .alias(ReadDb, Db);
  *
  * const scope = container.createScope().value(Request, request);
  * scope.get(RequestContext);
@@ -118,7 +118,7 @@ export class Container extends BaseResolver {
     }
     if (!Array.isArray(deps) || !deps.every(isKey)) {
       throw new RegistrationError(
-        `The dependencies of ${describeKey(key)} must be an array of keys (classes, tokens, strings or symbols).`,
+        `The dependencies of ${describeKey(key)} must be an array of keys (classes or tokens).`,
       );
     }
     const keys: readonly Key[] = Object.freeze([...deps]);
@@ -175,9 +175,9 @@ export class Container extends BaseResolver {
   }
 
   /**
-   * Check the container at startup, before serving anything: build every
-   * singleton (waiting for async ones) and follow every alias, then throw one
-   * `ContainerValidationError` listing every failure, instead of failing one request
+   * Build the container at startup, before serving anything: make every
+   * singleton (waiting for async ones, together) and follow every alias, then throw one
+   * `ContainerBuildError` listing every failure, instead of failing one request
    * at a time. Scoped and transient services are not built, since that
    * would need a scope or make throwaway instances; resolve one yourself to
    * check it. The singletons it builds stay cached, as if resolved.
@@ -186,9 +186,9 @@ export class Container extends BaseResolver {
    * `options.scopeValues`, so that an alias to one isn't reported as
    * pointing at nothing.
    */
-  async validate(options: ValidateOptions = {}): Promise<void> {
-    const failures = await validateContainer(this.#resolution, options);
-    if (failures.length > 0) throw new ContainerValidationError(failures);
+  async build(options: BuildOptions = {}): Promise<void> {
+    const failures = await buildContainer(this.#resolution, options);
+    if (failures.length > 0) throw new ContainerBuildError(failures);
   }
 
   /**

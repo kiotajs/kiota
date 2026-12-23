@@ -130,7 +130,7 @@ describe('middleware', () => {
 
   it('answers an Express client error with its status, past a catch-all handler', async () => {
     await using client = await testClient(
-      new Application(new ExpressEngine({ app: express() }))
+      new Application(new ExpressEngine({ express: express() }))
         .post('/notes', ({ request }) => request.body as unknown, {
           intercept: [middleware(express.json())],
         })

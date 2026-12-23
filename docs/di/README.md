@@ -60,7 +60,7 @@ const container = new Container()
   .class(RequestContext, { lifetime: 'scoped' });
 
 // 4. Check every singleton can be built before serving anything.
-await container.validate();
+await container.build();
 
 // 5. Use it. One scope per request.
 const scope = container.createScope();

@@ -10,15 +10,12 @@ asking for them, and lifetimes.
 
 A key is what you register a service under and ask for it by. There are four kinds:
 
-| Key          | Example                       | Typed `get`                            |
-| ------------ | ----------------------------- | -------------------------------------- |
-| A class      | `Database`, `Logger`          | Yes: returns the class's instance      |
-| A `Token<T>` | `new Token<Config>('Config')` | Yes: returns `T`                       |
-| A string     | `'port'`                      | No: pass a type, `get<number>('port')` |
-| A symbol     | `Symbol('clock')`             | No: pass a type                        |
+| Key          | Example                       | Typed `get`                       |
+| ------------ | ----------------------------- | --------------------------------- |
+| A class      | `Database`, `Logger`          | Yes: returns the class's instance |
+| A `Token<T>` | `new Token<Config>('Config')` | Yes: returns `T`                  |
 
-Classes and tokens carry the service type, so they are the keys to prefer. Abstract classes work too, which makes them
-a natural key for an interface you want to swap implementations of:
+Abstract classes work too, which makes them a natural key for an interface you want to swap implementations of:
 
 ```ts
 import { Container, Token } from '@kiotajs/core';
@@ -38,16 +35,17 @@ interface Clock {
   now(): Date;
 }
 const ClockToken = new Token<Clock>('Clock');
+// And one for a plain value.
+const Port = new Token<number>('Port');
 
 const container = new Container()
   .class(Logger, ConsoleLogger)
   .value(ClockToken, { now: () => new Date() })
-  .value('port', 8080)
-  .value(Symbol.for('app.name'), 'kiota');
+  .value(Port, 8080);
 
 container.get(Logger).log('hello'); // typed as Logger
 const now = container.get(ClockToken).now(); // typed as Clock
-const port = container.get<number>('port'); // strings need a type argument
+const port = container.get(Port); // typed as number
 console.log(now, port);
 ```
 
@@ -56,7 +54,7 @@ messages, as `Token(Config)`. Export a token from one module and import it where
 
 Registrations are type-checked against the key. Registering a string under `Token<number>`, or a factory or class
 whose instances don't match the key's type, is a compile error. From plain JavaScript, which has no compile step,
-registering anything else as a key (`undefined`, a number, a plain object) throws `RegistrationError`, and resolving one
+registering anything else as a key (`undefined`, a string, a plain object) throws `RegistrationError`, and resolving one
 throws `NotRegisteredError`.
 
 ## Registration methods
@@ -72,12 +70,13 @@ whoever created it owns it.
 import { Container, Token } from '@kiotajs/core';
 
 const Env = new Token<Record<string, string | undefined>>('Env');
+const StartedAt = new Token<number>('StartedAt');
 
 const container = new Container()
   .value(Env, process.env)
-  .value('startedAt', Date.now());
+  .value(StartedAt, Date.now());
 
-console.log(container.get(Env).NODE_ENV, container.get<number>('startedAt'));
+console.log(container.get(Env).NODE_ENV, container.get(StartedAt));
 ```
 
 ### `factory(key, factory, options?)`
@@ -212,8 +211,8 @@ try {
 }
 ```
 
-A string or symbol key fits any parameter, since it carries no type. Because the keys are named up front,
-[`validate`](validation.md) checks them even for services it doesn't build, such as transient ones. For an async service
+Because the keys are named up front,
+[`build`](validation.md) checks them even for services it doesn't build, such as transient ones. For an async service
 (its key typed as a promise), an optional one, a multi list or any setup, use `factory`.
 
 ### `alias(key, target)`
@@ -244,8 +243,7 @@ class FileStore implements Reader, Writer {
 const container = new Container()
   .class(FileStore)
   .alias(Reader, FileStore)
-  .alias(Writer, FileStore)
-  .alias('store', FileStore);
+  .alias(Writer, FileStore);
 
 container.get(Writer).write('hello');
 console.log(container.get(Reader).read()); // 'hello'
@@ -253,7 +251,7 @@ console.log(container.get(Reader) === container.get(FileStore)); // true
 ```
 
 Aliases can point at other aliases. An alias to itself is refused when you register it; a longer loop (`a -> b -> a`)
-throws `CircularDependencyError` when it is resolved, and `validate()` reports it at startup.
+throws `CircularDependencyError` when it is resolved, and `build()` reports it at startup.
 
 ## Multi registrations
 

@@ -1,4 +1,5 @@
 import type { LogLevel, Logger } from '@kiotajs/core';
+import { logLevels as levels } from '@kiotajs/core/engine';
 
 export type { LogLevel } from '@kiotajs/core';
 
@@ -37,8 +38,6 @@ export interface TestLogger extends Logger {
   clear(): void;
   isLevelEnabled(level: LogLevel): boolean;
 }
-
-const levels: readonly LogLevel[] = ['trace', 'debug', 'info', 'warn', 'error'];
 
 function levelIndex(option: string, level: unknown): number {
   const index = levels.indexOf(level as LogLevel);

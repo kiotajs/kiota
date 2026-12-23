@@ -1,4 +1,4 @@
-import { HttpError } from './http.js';
+import { HttpError } from './reply.js';
 
 /** One problem a schema found, as Standard Schema reports it. */
 export interface SchemaIssue {
@@ -8,7 +8,7 @@ export interface SchemaIssue {
     readonly (PropertyKey | { readonly key: PropertyKey })[] | undefined;
 }
 
-/** What a Standard Schema's `validate` returns. */
+/** What a Standard Schema's `build` returns. */
 export type SchemaResult<T> =
   | { readonly value: T; readonly issues?: undefined }
   | { readonly issues: readonly SchemaIssue[] };

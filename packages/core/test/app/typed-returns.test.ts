@@ -10,7 +10,7 @@ import {
   type RequestHandler,
   type Routes,
 } from '../../src/index.js';
-import type { JsonOf } from '../../src/app/returns.js';
+import type { JsonOf } from '../../src/app/routing/returns.js';
 import { FakeEngine } from './fake-engine.js';
 
 // Type checks: each `@ts-expect-error` marks a handler whose return doesn't
@@ -113,6 +113,24 @@ describe('Typed handler returns', () => {
       .get('/no-schema', () => ({ id: 1 }), {
         responses: { 200: { description: 'An order' } },
       });
+    expect(true).toBe(true);
+  });
+
+  it('checks what a handler service returns', () => {
+    class Good implements RequestHandler {
+      handle() {
+        return row;
+      }
+    }
+    class Bad implements RequestHandler {
+      handle() {
+        return { id: 1 };
+      }
+    }
+    app()
+      .get('/good', service(Good), { responses: { 200: Order } })
+      // @ts-expect-error: the service's handle returns the wrong body
+      .get('/bad', service(Bad), { responses: { 200: Order } });
     expect(true).toBe(true);
   });
 

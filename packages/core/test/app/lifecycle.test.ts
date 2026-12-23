@@ -1,4 +1,4 @@
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 import {
   Application,
   ApplicationError,
@@ -8,6 +8,7 @@ import {
 import type { EngineRoute } from '../../src/engine.js';
 import type { TestRequest, TestResponse } from '@kiotajs/testing';
 import { FakeEngine } from './fake-engine.js';
+import { key } from '../keys.js';
 
 function quietLog(): Logger {
   const ignore = (): void => undefined;
@@ -34,7 +35,7 @@ describe('Lifecycle hooks', () => {
     const events: string[] = [];
     const engine = new (class extends FakeEngine {
       override route(route: EngineRoute<TestRequest, TestResponse>): void {
-        events.push(`route ${route.path}`);
+        events.push(`route ${route.path.text}`);
         super.route(route);
       }
     })();
@@ -48,7 +49,7 @@ describe('Lifecycle hooks', () => {
       })
       .onStart(() => events.push('start 2'))
       .get('/', () => 'home');
-    app.container.factory('db', () => events.push('db built'));
+    app.container.factory(key('db'), () => events.push('db built'));
 
     await app.start();
     await app.stop();
@@ -67,7 +68,7 @@ describe('Lifecycle hooks', () => {
     const engine = new FakeEngine();
     const app = new Application(engine);
     app.container.factory(
-      'db',
+      key('db'),
       () => ({
         [Symbol.dispose]: () => engine.events.push('db disposed'),
       }),
@@ -83,7 +84,9 @@ describe('Lifecycle hooks', () => {
       })
       .onStop(() => engine.events.push('stop 1'))
       .onStop(() =>
-        engine.events.push(`stop 2, db: ${typeof app.container.get('db')}`),
+        engine.events.push(
+          `stop 2, db: ${typeof app.container.get(key('db'))}`,
+        ),
       );
 
     await app.start();
@@ -133,7 +136,7 @@ describe('Lifecycle hooks', () => {
       stopped = true;
     });
     app.container.factory(
-      'broken',
+      key('broken'),
       () => {
         throw new Error('no config');
       },
@@ -153,7 +156,7 @@ describe('Lifecycle hooks', () => {
         throw new Error('job did not stop');
       });
     app.container.factory(
-      'db',
+      key('db'),
       () => ({ [Symbol.dispose]: () => order.push('db disposed') }),
       { lifetime: 'singleton' },
     );
@@ -293,5 +296,89 @@ describe('Stop timeout', () => {
     await waiting.start();
     await waiting.stop();
     expect(none.stopOptions).toEqual({});
+  });
+
+  it('bounds the cleanup after a failed start too', async () => {
+    const engine = new FakeEngine();
+    const app = new Application(engine, { stopTimeout: 5_000 }).onReady(() => {
+      throw new Error('registry unreachable');
+    });
+    await expect(app.start()).rejects.toThrow('registry unreachable');
+    expect(engine.stopOptions).toEqual({ timeout: 5_000 });
+  });
+});
+
+describe('A failed start', () => {
+  it('logs an error while cleaning up, and rejects with its own', async () => {
+    const logged: unknown[][] = [];
+    const log = {
+      ...quietLog(),
+      error: (...args: unknown[]) => logged.push(args),
+    };
+    const failure = new Error('flush failed');
+    const app = new Application(new FakeEngine(), { log })
+      .onStart(() => {
+        throw new Error('no database');
+      })
+      .onStop(() => {
+        throw failure;
+      });
+    await expect(app.start()).rejects.toThrow('no database');
+    expect(logged).toEqual([
+      ['Stopping after a failed start failed:', failure],
+    ]);
+  });
+});
+
+describe('stop called by a hook', () => {
+  it.each(['onStart', 'onReady'] as const)(
+    'rejects in an %s hook, rather than wait for itself',
+    async (name) => {
+      const engine = new FakeEngine();
+      const app: Application = new Application(engine);
+      app[name](async () => {
+        await Promise.resolve();
+        await app.stop();
+      });
+      await expect(app.start()).rejects.toThrow(
+        'A start or ready hook cannot stop the application',
+      );
+    },
+  );
+
+  it('still waits for start when called from outside the hook', async () => {
+    const engine = new FakeEngine();
+    let finish = (): void => undefined;
+    const app = new Application(engine).onReady(
+      () =>
+        new Promise<void>((resolve) => {
+          finish = resolve;
+        }),
+    );
+    const starting = app.start();
+    await vi.waitFor(() => {
+      expect(engine.listening).toBe(true);
+    });
+    const stopping = app.stop();
+    expect(engine.listening).toBe(true);
+    finish();
+    await starting;
+    await stopping;
+    expect(engine.listening).toBe(false);
+  });
+
+  it('works later, from what a hook left behind', async () => {
+    const engine = new FakeEngine();
+    let later: Promise<void> | undefined;
+    const app: Application = new Application(engine).onReady(() => {
+      later = new Promise((resolve, reject) => {
+        setTimeout(() => {
+          app.stop().then(resolve, reject);
+        }, 5);
+      });
+    });
+    await app.start();
+    await later;
+    expect(engine.listening).toBe(false);
   });
 });

@@ -11,31 +11,31 @@ An engine implements `HttpEngine<Req, Res>`, where `Req` and `Res` are its serve
 It and the types around it come from `@kiotajs/core/engine`, the entry point for engine authors and test tools (apps
 need none of it). The application calls `route` and `fallback` as it starts, before the engine's `start`:
 
-| Member                | What the application uses it for                                                                                                                                       |
-| --------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `request`, `response` | The keys each request's scope holds the request and response under.                                                                                                    |
-| `route(route)`        | Called for each route on `start`. Call `route.handle(exchange)` for each matching request; throw for a path it can't serve.                                            |
-| `fallback(handle)`    | Called once on `start`. Call `handle(exchange)` for each request nothing else answered.                                                                                |
-| `start(options)`      | Listen on `options.port` and `options.host`; resolve to `{ host, port }`. Report to `options.log` (see below).                                                         |
-| `stop(options)`       | Stop listening, close keep-alive connections as their requests end, and resolve once requests in flight are done; after `options.timeout` ms, close their connections. |
+| Member                | What the application uses it for                                                                                                                                                                          |
+| --------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `request`, `response` | The keys each request's scope holds the request and response under.                                                                                                                                       |
+| `route(route)`        | Called for each route on `start`. Call `route.handle(exchange)` for each matching request, the first route that matches winning and a `GET` route also answering `HEAD`; throw for a path it can't serve. |
+| `fallback(handle)`    | Called once on `start`. Call `handle(exchange)` for each request nothing else answered, and `handle(exchange, httpError)` for one the server refused itself, such as a malformed path.                    |
+| `start(options)`      | Listen on `options.port` and `options.host`; resolve to `{ host, port }`. Report to `options.log` (see below).                                                                                            |
+| `stop(options)`       | Stop listening, close keep-alive connections as their requests end, and resolve once requests in flight are done; after `options.timeout` ms, close their connections.                                    |
 
 For each request, the engine makes an `EngineExchange<Req, Res>`: the request and response objects, and what the
 application asks of them while it handles the request. A class with a field for each is the simplest way, and keeps any
 state a request needs (such as its abort signal) in one place:
 
-| Member            | What the application uses it for                                                                                                                |
-| ----------------- | ----------------------------------------------------------------------------------------------------------------------------------------------- |
-| `request`         | The server's request object: `call.request`.                                                                                                    |
-| `response`        | The server's response object: `call.response`.                                                                                                  |
-| `readRequest()`   | Return a `RequestView` (method, path, params, query, headers), for the call. Called at most once.                                               |
-| `readBody()`      | Return the parsed body (or `undefined`), for `call.readBody` and a route's `body` schema. Called at most once.                                  |
-| `readRawBody()`   | Optional: the body's bytes as they arrived (empty for none), or `undefined` when not kept, for `call.rawBody`.                                  |
-| `signal()`        | Optional: an `AbortSignal` that aborts (reason: an `AbortError`) when the connection closes before the response is complete, for `call.signal`. |
-| `respond(reply)`  | Send a `Reply` (status, headers, body), unless a response was already sent. Not called when a handler responds itself.                          |
-| `headersSent()`   | Whether the response has begun. The app won't answer errors after that.                                                                         |
-| `hasHeader(name)` | Optional: whether the response already has the header (any case), so `call.setHeader` doesn't replace it.                                       |
-| `statusCode()`    | The response's status as sent, for `onResponse` hooks.                                                                                          |
-| `finished()`      | Resolve once the response is complete or its connection closed (at once if already complete).                                                   |
+| Member            | What the application uses it for                                                                                                                                                                    |
+| ----------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `request`         | The server's request object: `call.request`.                                                                                                                                                        |
+| `response`        | The server's response object: `call.response`.                                                                                                                                                      |
+| `readRequest()`   | Return a `RequestView` (method, path, params, query, headers), for the call. Called at most once.                                                                                                   |
+| `readBody()`      | Read and parse the body (or return `undefined`), for `call.readBody` and a route's `body` schema. Called at most once, and only when asked for; throw an `HttpError` for a body that can't be read. |
+| `readRawBody()`   | Optional: the body's bytes as they arrived (empty for none), or `undefined` when they are gone, for `call.rawBody`. Called before or after `readBody`.                                              |
+| `signal()`        | Optional: an `AbortSignal` that aborts (reason: an `AbortError`) when the connection closes before the response is complete, for `call.signal`.                                                     |
+| `respond(reply)`  | Send a `Reply` (status, headers, body), unless a response was already sent. Not called when a handler responds itself.                                                                              |
+| `headersSent()`   | Whether the response has begun. The app won't answer errors after that.                                                                                                                             |
+| `getHeader(name)` | Optional: the header (any case) as the response already has it, so `call.setHeader` doesn't replace it and `call.appendHeader` adds to it.                                                          |
+| `statusCode()`    | The response's status as sent, for `onResponse` hooks.                                                                                                                                              |
+| `finished()`      | Resolve once the response is complete or its connection closed (at once if already complete).                                                                                                       |
 
 `route.handle` and the fallback's `handle` run the whole request on the application's side, scope included, and reject
 when it fails. That can happen after the response was sent, when the request's scope fails to dispose: then report the
@@ -55,7 +55,14 @@ capitals, `path` without the query string, `params` as strings (empty when no ro
 `respond` receives every value a handler returns as a `Reply`: a `status` (or `undefined` to keep the one already set),
 `headers`, and a `body` (`undefined` for none). How the body is encoded is the engine's choice. Express's rules are a
 good default: strings as `text/plain` unless a type was set, bytes (buffers, other typed arrays and `ArrayBuffer`s) as
-they are, anything else as JSON.
+they are, anything else as JSON. A readable stream (Node.js or web) or a `Blob` goes out as its bytes: resolve once it is
+sent, reject when it fails, and destroy it when the client goes away. A header whose value is an array is sent once for
+each, and a `HEAD` request gets no body.
+
+Don't read the body before `readBody` asks. A request an interceptor refuses, or that no route matches, then never has
+its body parsed, and a malformed or too large one is an `HttpError` the app answers like any other, with the headers its
+interceptors set, its exception handlers and its response hooks. The same goes for what the server refuses before a
+route runs: pass it to the fallback as an `HttpError` rather than answer it.
 
 `TestEngine` in `@kiotajs/testing` (`packages/testing/src/engine.ts`) is a complete in-memory engine, about 350 lines
 with its `TestExchange`, and `packages/express/src/engine.ts` is a full one on a real server.
@@ -65,19 +72,20 @@ with its `TestExchange`, and `packages/express/src/engine.ts` is a full one on a
 `@kiotajs/core/engine` also has the core's own request plumbing, for an engine or a test tool that does part of the
 app's work itself:
 
-- `matchPath(pattern, path)` matches a request path against a route path in the syntax the app's route checks read
-  (literal segments, `:name` and a last `*name`, as Express matches them: one trailing slash ignored, literals in any
-  case), returning the decoded parameters or `undefined`, and throwing a `URIError` for a malformed escape.
-  `isPlainPath(pattern)` says whether a route path uses only that syntax. `TestEngine` routes with them.
+- `matchPath(route, path)` matches a request path against a route's path, returning the decoded parameters or
+  `undefined`, and throwing a `URIError` for a malformed escape. `TestEngine` routes with it.
+- `parsePath(text)` reads a route path into what an engine's `route` gets as `route.path`: `text`, and `segments`, each
+  a `literal`, a `param` or a last `wildcard`. The app has checked the path by then, so an engine whose router has
+  another syntax writes its own from the segments.
 - `createCall(source, { scope, log, input? })` builds a `Call` the way the app builds one, from the reading half of
   an exchange (`request`, `response`, `readRequest`, `readBody`, and optionally `readRawBody` and `signal`), and
-  returns it with the headers its `setHeader` set. `testCall` is made with it, so a unit test's call behaves as a
+  returns it with `headers()`, what its `setHeader` and `appendHeader` gave. `testCall` is made with it, so a unit test's call behaves as a
   request's.
 
 ## Checking an engine
 
-`engineChecks` in `@kiotajs/testing` turns the rules above into checks to run with your test runner: routing and the
-fallback, and the exchange's `readRequest`, `readBody`, `respond`, `headersSent`, `statusCode`, `finished` and `signal`,
+`engineChecks` in `@kiotajs/testing` turns the rules above into checks to run with your test runner: routing (`HEAD` and
+malformed paths included) and the fallback, malformed and unread bodies, streams, repeated headers, and the exchange's `readRequest`, `readBody`, `respond`, `headersSent`, `statusCode`, `finished` and `signal`,
 errors the app leaves to the engine, and `stop` (waiting for requests in flight, and closing them after `timeout`). Each
 check starts an application on a new engine from `create` and stops it. `ExpressEngine` and `TestEngine` pass them all.
 

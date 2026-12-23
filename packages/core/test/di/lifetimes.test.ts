@@ -5,14 +5,15 @@ import {
   ServiceNotCreatedError,
 } from '../../src/index.js';
 import { Counter } from './fixtures.js';
+import { key } from '../keys.js';
 
 describe('Lifetimes', () => {
   it('defaults to singleton', () => {
     const container = new Container()
       .class(Counter)
-      .factory('counter', () => new Counter());
+      .factory(key('counter'), () => new Counter());
     expect(container.get(Counter)).toBe(container.get(Counter));
-    expect(container.get('counter')).toBe(container.get('counter'));
+    expect(container.get(key('counter'))).toBe(container.get(key('counter')));
   });
 
   it('makes a new transient on every resolution', () => {
@@ -43,14 +44,14 @@ describe('Lifetimes', () => {
   it('creates transients inside a scope with access to scoped dependencies', () => {
     const container = new Container()
       .class(Counter, { lifetime: 'scoped' })
-      .factory('pair', (r) => [r.get(Counter), r.get(Counter)], {
+      .factory(key('pair'), (r) => [r.get(Counter), r.get(Counter)], {
         lifetime: 'transient',
       });
     const scope = container.createScope();
-    const [x, y] = scope.get<Counter[]>('pair');
+    const [x, y] = scope.get<Counter[]>(key('pair'));
     expect(x).toBe(y);
     expect(x).toBe(scope.get(Counter));
-    expect(scope.get('pair')).not.toBe(scope.get('pair'));
+    expect(scope.get(key('pair'))).not.toBe(scope.get(key('pair')));
   });
 
   it('refuses scoped services from the root container', () => {
@@ -61,25 +62,25 @@ describe('Lifetimes', () => {
   it('refuses scoped dependencies of singletons, even inside a scope', () => {
     const container = new Container()
       .class(Counter, { lifetime: 'scoped' })
-      .factory('cache', (r) => r.get(Counter), { lifetime: 'singleton' });
+      .factory(key('cache'), (r) => r.get(Counter), { lifetime: 'singleton' });
     const scope = container.createScope();
-    expect(() => scope.get('cache')).toThrow(
-      /Counter is scoped.*while resolving "cache"/,
+    expect(() => scope.get(key('cache'))).toThrow(
+      /Counter is scoped.*while resolving Token\(cache\)/,
     );
   });
 
   it('shares the instance between an alias and its target, per lifetime', () => {
     const container = new Container()
       .class(Counter, { lifetime: 'scoped' })
-      .alias('counter', Counter);
+      .alias(key('counter'), Counter);
     const scope = container.createScope();
-    expect(scope.get('counter')).toBe(scope.get(Counter));
+    expect(scope.get(key('counter'))).toBe(scope.get(Counter));
   });
 
   it('does not cache a factory that throws', () => {
     let calls = 0;
     const container = new Container().factory(
-      'flaky',
+      key('flaky'),
       () => {
         calls += 1;
         if (calls === 1) throw new Error('boom');
@@ -87,8 +88,8 @@ describe('Lifetimes', () => {
       },
       { lifetime: 'singleton' },
     );
-    expect(() => container.get('flaky')).toThrow(ServiceNotCreatedError);
-    expect(container.get('flaky')).toBe(2);
-    expect(container.get('flaky')).toBe(2);
+    expect(() => container.get(key('flaky'))).toThrow(ServiceNotCreatedError);
+    expect(container.get(key('flaky'))).toBe(2);
+    expect(container.get(key('flaky'))).toBe(2);
   });
 });

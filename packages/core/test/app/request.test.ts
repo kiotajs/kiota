@@ -113,29 +113,12 @@ describe('Typed path parameters', () => {
     expectTypeOf<PathParams<'/users/:id'>>().toEqualTypeOf<{
       readonly id: string;
     }>();
-    expectTypeOf<PathParams<'/files/:name.:ext/*rest'>>().toEqualTypeOf<{
-      readonly name: string;
-      readonly ext: string;
+    expectTypeOf<PathParams<'/shops/:shop/files/*rest/'>>().toEqualTypeOf<{
+      readonly shop: string;
       readonly rest: string;
     }>();
-    expectTypeOf<PathParams<'/:id%20/:a|:b'>>().toEqualTypeOf<{
-      readonly id: string;
-      readonly a: string;
-      readonly b: string;
-    }>();
-    expectTypeOf<
-      PathParams<'/users/:"user-id"/:$ref_2/*"rest of"'>
-    >().toEqualTypeOf<{
-      readonly 'user-id': string;
-      readonly $ref_2: string;
-      readonly 'rest of': string;
-    }>();
-    expectTypeOf<PathParams<'/users{/:id}'>>().toEqualTypeOf<{
-      readonly id?: string;
-    }>();
-    // An escaped colon is text: no parameters.
     // eslint-disable-next-line @typescript-eslint/no-generated-empty-object-type
-    expectTypeOf<keyof PathParams<'/a/\\:b'>>().toEqualTypeOf<never>();
+    expectTypeOf<keyof PathParams<'/users'>>().toEqualTypeOf<never>();
     expectTypeOf<PathParams<string>>().toEqualTypeOf<
       Readonly<Record<string, string>>
     >();

@@ -3,15 +3,17 @@ import type { Key } from './token.js';
 import type { Disposer, Factory, Lifetime } from './types.js';
 
 /*
- * Every registration keeps `site`, where it was registered, for error
- * messages.
+ * Every registration with the container keeps `site`, where it was made, for
+ * error messages. A scope's values have none: capturing a stack for each one,
+ * on every request, would cost more than the rest of the request.
  */
 
 /** Hands out an existing value, as is. */
 export interface ValueProvider {
   readonly kind: 'value';
   readonly value: unknown;
-  readonly site: Site;
+  /** Not known for a scope's value. */
+  readonly site?: Site;
 }
 
 /** Builds instances with a factory, cached according to its lifetime. */
@@ -22,7 +24,7 @@ export interface FactoryProvider {
   readonly factory: Factory<unknown>;
   readonly lifetime: Lifetime;
   readonly dispose: Disposer<never> | undefined;
-  /** The keys a `class(X, [deps])` registration builds `X` with: checked by `validate` without building. */
+  /** The keys a `class(X, [deps])` registration builds `X` with: checked by `build` without building. */
   readonly deps?: readonly Key[] | undefined;
   readonly site: Site;
 }

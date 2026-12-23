@@ -194,7 +194,10 @@ describe('Input schemas in route options', () => {
     }
     const engine = new FakeEngine();
     await using app = new Application(engine)
-      .post('/service', service(Plain), { body: Item, summary: 'Service' })
+      .post('/service', service(Plain), {
+        body: Item,
+        docs: { summary: 'Service' },
+      })
       .post('/object', { handle: () => 'object' }, { body: Item })
       .post('/function', (call: Call) => call.method, { body: Item });
     app.container.class(Plain);
@@ -233,44 +236,54 @@ describe('app.routes()', () => {
   it('lists each route with its full path, input and documentation', () => {
     const Order = z.object({ id: z.string() });
     const app = new Application(new FakeEngine())
-      .get('/health', () => 'ok', { hidden: true })
+      .get('/health', () => 'ok', { docs: { hidden: true } })
       .group(
         '/admin',
         {
-          tags: ['admin'],
           responses: { 401: { description: 'Not signed in' } },
-          extensions: { 'x-audience': 'staff', 'x-owner': 'ops' },
+          docs: {
+            tags: ['admin'],
+            extensions: { 'x-audience': 'staff', 'x-owner': 'ops' },
+          },
         },
         (admin) => {
-          admin.group('/shops/:shopId', { tags: ['shops'] }, (shops) => {
-            shops.post('/orders', () => 'created', {
-              summary: 'Create an order',
-              tags: ['orders', 'admin'],
-              operationId: 'createOrder',
-              deprecated: true,
-              body: Item,
-              responses: { 201: Order, 401: { description: 'Signed out' } },
-              extensions: { 'x-owner': 'orders' },
-              intercept: [(call, next) => next.handle(call)],
-            });
-          });
+          admin.group(
+            '/shops/:shopId',
+            { docs: { tags: ['shops'] } },
+            (shops) => {
+              shops.post('/orders', () => 'created', {
+                body: Item,
+                responses: { 201: Order, 401: { description: 'Signed out' } },
+                intercept: [(call, next) => next.handle(call)],
+                docs: {
+                  summary: 'Create an order',
+                  tags: ['orders', 'admin'],
+                  operationId: 'createOrder',
+                  deprecated: true,
+                  extensions: { 'x-owner': 'orders' },
+                },
+              });
+            },
+          );
         },
       );
 
     const routes = app.routes();
 
     expect(routes).toEqual([
-      { method: 'GET', path: '/health', hidden: true },
+      { method: 'GET', path: '/health', docs: { hidden: true } },
       {
         method: 'POST',
         path: '/admin/shops/:shopId/orders',
-        summary: 'Create an order',
-        tags: ['admin', 'shops', 'orders'],
-        operationId: 'createOrder',
-        deprecated: true,
         body: Item,
         responses: { 201: Order, 401: { description: 'Signed out' } },
-        extensions: { 'x-audience': 'staff', 'x-owner': 'orders' },
+        docs: {
+          summary: 'Create an order',
+          tags: ['admin', 'shops', 'orders'],
+          operationId: 'createOrder',
+          deprecated: true,
+          extensions: { 'x-audience': 'staff', 'x-owner': 'orders' },
+        },
       },
     ]);
     expect(Object.isFrozen(routes)).toBe(true);
@@ -281,15 +294,25 @@ describe('app.routes()', () => {
   it("lets a route's own deprecated and hidden override its group's", () => {
     const app = new Application(new FakeEngine()).group(
       '/old',
-      { deprecated: true, hidden: true },
+      { docs: { deprecated: true, hidden: true } },
       (old) => {
-        old.get('/a', () => 'a').get('/b', () => 'b', { deprecated: false });
+        old
+          .get('/a', () => 'a')
+          .get('/b', () => 'b', { docs: { deprecated: false } });
       },
     );
 
     expect(app.routes()).toEqual([
-      { method: 'GET', path: '/old/a', deprecated: true, hidden: true },
-      { method: 'GET', path: '/old/b', deprecated: false, hidden: true },
+      {
+        method: 'GET',
+        path: '/old/a',
+        docs: { deprecated: true, hidden: true },
+      },
+      {
+        method: 'GET',
+        path: '/old/b',
+        docs: { deprecated: false, hidden: true },
+      },
     ]);
   });
 
@@ -313,7 +336,11 @@ describe('app.routes()', () => {
     const define = (): void => undefined;
 
     expect(() =>
-      app.group('/a', { tags: 'admin' as unknown as string[] }, define),
+      app.group(
+        '/a',
+        { docs: { tags: 'admin' as unknown as string[] } },
+        define,
+      ),
     ).toThrow(
       new ApplicationError("A group's tags must be an array of strings."),
     );
@@ -326,7 +353,11 @@ describe('app.routes()', () => {
     const app = new Application(new FakeEngine());
 
     expect(() =>
-      app.group('/g', { tags: ['g'] }, undefined as unknown as () => void),
+      app.group(
+        '/g',
+        { docs: { tags: ['g'] } },
+        undefined as unknown as () => void,
+      ),
     ).toThrow(ApplicationError);
   });
 });
@@ -435,5 +466,61 @@ describe('Group prefixes in route helpers', () => {
       // @ts-expect-error The helper wants the /admin prefix too.
       admin.group('/shops/:shopId', shopOrders);
     });
+  });
+});
+
+describe('Unknown options', () => {
+  const app = (): Application<FakeEngine> => new Application(new FakeEngine());
+
+  it('refuses a misspelled route option next to a valid one, which TypeScript misses', () => {
+    let guarded = 0;
+    const guard = (): string => {
+      guarded += 1;
+      return 'stopped';
+    };
+    expect(() =>
+      app().get('/', () => 'secret', {
+        intercepts: [guard],
+        docs: { summary: 's' },
+      }),
+    ).toThrow('A route has no option "intercepts". Did you mean intercept?');
+    expect(() =>
+      app().get('/', () => 'x', { Boddy: Item, docs: { summary: 's' } }),
+    ).toThrow('Did you mean body?');
+    expect(guarded).toBe(0);
+  });
+
+  it('lists the options when none is close', () => {
+    expect(() =>
+      app().get('/', () => 'x', { middleware: [], docs: { summary: 's' } }),
+    ).toThrow(
+      'A route has no option "middleware". The options are intercept, body, query, params, responses, docs.',
+    );
+  });
+
+  it('says where an option that describes the route belongs', () => {
+    const options = { body: Item, summary: 's' };
+    expect(() => app().get('/', () => 'x', options)).toThrow(
+      'A route has no option "summary". It describes the route: put it under docs, { docs: { summary: ... } }.',
+    );
+    const docs = { summary: 's', sumary: 's' };
+    expect(() => app().get('/', () => 'x', { docs })).toThrow(
+      'A route\'s docs has no option "sumary". Did you mean summary?',
+    );
+    const summary = { summary: 's' };
+    expect(() =>
+      app().group('/a', { docs: summary as object }, () => undefined),
+    ).toThrow("A group's docs has no option");
+  });
+
+  it('refuses an unknown group option', () => {
+    const options = { tag: ['a'] };
+    expect(() => app().group('/a', options as object, () => undefined)).toThrow(
+      'A group has no option "tag". Did you mean docs.tags?',
+    );
+    const intercept = { intercept: [] };
+    expect(() =>
+      app().group('/a', intercept as object, () => undefined),
+    ).toThrow(ApplicationError);
   });
 });

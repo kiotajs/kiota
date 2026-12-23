@@ -5,11 +5,12 @@ import {
   Container,
   Token,
   responded,
-  ContainerValidationError,
+  ContainerBuildError,
   type Module,
 } from '../../src/index.js';
 import type { TestRequest } from '@kiotajs/testing';
 import { FakeEngine } from './fake-engine.js';
+import { key } from '../keys.js';
 
 class Greeter {
   greet(name: string): string {
@@ -91,7 +92,7 @@ describe('Application', () => {
     let disposed = false;
     await using app = new Application(engine);
     app.container.factory(
-      'resource',
+      key('resource'),
       () => ({
         [Symbol.dispose]: () => {
           disposed = true;
@@ -100,7 +101,7 @@ describe('Application', () => {
       { lifetime: 'scoped' },
     );
     app.get('/', ({ scope }) => {
-      scope.get('resource');
+      scope.get(key('resource'));
       throw new Error('boom');
     });
     await app.start();
@@ -251,10 +252,10 @@ describe('Application', () => {
   });
 
   it('uses the container it is given', async () => {
-    const container = new Container().value('answer', 42);
+    const container = new Container().value(key('answer'), 42);
     const engine = new FakeEngine();
     await using app = new Application(engine, { container });
-    app.get('/', ({ scope }) => scope.get('answer'));
+    app.get('/', ({ scope }) => scope.get(key('answer')));
     await app.start();
 
     expect(app.container).toBe(container);
@@ -264,16 +265,16 @@ describe('Application', () => {
   it('validates the container on start, counting the request and response as scope values', async () => {
     const engine = new FakeEngine();
     const app = new Application(engine);
-    app.container.alias('req', engine.request);
+    app.container.alias(key('req'), engine.request);
     app.container.factory(
-      'broken',
+      key('broken'),
       () => {
         throw new Error('no config');
       },
       { lifetime: 'singleton' },
     );
 
-    await expect(app.start()).rejects.toThrow(ContainerValidationError);
+    await expect(app.start()).rejects.toThrow(ContainerBuildError);
     await expect(app.start()).rejects.toThrow(
       'Cannot start: the application is stopped.',
     );
@@ -285,27 +286,27 @@ describe('Application', () => {
     const engine = new FakeEngine();
     const built: string[] = [];
     const app = new Application(engine, { checks: { scoped: true } })
-      .scopeValue(CurrentUser)
-      .scopeValue(CurrentUser);
+      .declareScopeValue(CurrentUser)
+      .declareScopeValue(CurrentUser);
     app.container
       .factory(
-        'profile',
+        key('profile'),
         (r) => {
           built.push('profile');
           return { user: r.get(CurrentUser), request: r.get(engine.request) };
         },
         { lifetime: 'scoped' },
       )
-      .factory('greeting', (r) => `Hi ${r.get(CurrentUser).name}`, {
+      .factory(key('greeting'), (r) => `Hi ${r.get(CurrentUser).name}`, {
         lifetime: 'scoped',
       })
-      .factory('repo', (r) => r.get('db'), { lifetime: 'scoped' });
+      .factory(key('repo'), (r) => r.get(key('db')), { lifetime: 'scoped' });
 
     const error: unknown = await app.start().catch((e: unknown) => e);
-    expect(error).toBeInstanceOf(ContainerValidationError);
-    expect(
-      (error as ContainerValidationError).failures.map((f) => f.key),
-    ).toEqual(['repo']);
+    expect(error).toBeInstanceOf(ContainerBuildError);
+    expect((error as ContainerBuildError).failures.map((f) => f.key)).toEqual([
+      key('repo'),
+    ]);
     expect(built).toEqual(['profile']);
     expect(engine.events).toEqual([]);
   });
@@ -313,7 +314,9 @@ describe('Application', () => {
   it('leaves scoped services unbuilt on start by default', async () => {
     const engine = new FakeEngine();
     await using app = new Application(engine);
-    app.container.factory('repo', (r) => r.get('db'), { lifetime: 'scoped' });
+    app.container.factory(key('repo'), (r) => r.get(key('db')), {
+      lifetime: 'scoped',
+    });
     await app.start();
     expect(engine.listening).toBe(true);
   });
@@ -321,10 +324,10 @@ describe('Application', () => {
   it('counts declared scope values for aliases and refuses them once started', async () => {
     const CurrentUser = new Token<{ name: string }>('CurrentUser');
     const engine = new FakeEngine();
-    await using app = new Application(engine).scopeValue(CurrentUser);
-    app.container.alias('user', CurrentUser);
+    await using app = new Application(engine).declareScopeValue(CurrentUser);
+    app.container.alias(key('user'), CurrentUser);
     await app.start();
-    expect(() => app.scopeValue('other')).toThrow(
+    expect(() => app.declareScopeValue(key('other'))).toThrow(
       'Cannot declare a scope value: the application is started.',
     );
   });
@@ -333,7 +336,7 @@ describe('Application', () => {
     const engine = new FakeEngine();
     const app = new Application(engine);
     app.container.factory(
-      'db',
+      key('db'),
       () => ({
         [Symbol.dispose]: () => engine.events.push('db disposed'),
       }),
@@ -359,7 +362,7 @@ describe('Application', () => {
     const engine = new FakeEngine();
     const app = new Application(engine);
     app.container.factory(
-      'db',
+      key('db'),
       () => ({
         [Symbol.dispose]: () => engine.events.push('db disposed'),
       }),
@@ -387,7 +390,7 @@ describe('Application', () => {
     let disposed = false;
     const app = new Application(engine);
     app.container.factory(
-      'db',
+      key('db'),
       () => ({
         [Symbol.dispose]: () => {
           disposed = true;

@@ -517,3 +517,20 @@ describe('Exception handlers on groups', () => {
     });
   });
 });
+
+describe('An exception handler that rethrows', () => {
+  it('passes the error to a less specific handler of the same level', async () => {
+    class Missing extends Error {}
+    const engine = new FakeEngine();
+    await using app = new Application(engine)
+      .exception(Missing, (error) => {
+        throw error;
+      })
+      .exception(Error, () => reply(500, 'catch-all'))
+      .get('/', () => {
+        throw new Missing();
+      });
+    await app.start();
+    expect((await engine.send('GET', '/')).body).toBe('catch-all');
+  });
+});

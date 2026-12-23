@@ -25,10 +25,13 @@ import {
 } from '@kiotajs/core';
 import type {
   EngineExchange,
+  EngineFallback,
   EngineRoute,
   EngineStartOptions,
   ListenAddress,
 } from '@kiotajs/core/engine';
+import { anyError, clientError } from './errors.js';
+import { asStream, sendStream } from './stream.js';
 
 /** The current request, in each request's scope. */
 export const ExpressRequest: Token<Request> = new Token<Request>(
@@ -42,7 +45,7 @@ export const ExpressResponse: Token<Response> = new Token<Response>(
 /**
  * `Module<ExpressEngine>`: a module that uses Express's request and
  * response types, and the `ExpressEngine` itself as `app.engine`, such as
- * to add middleware to `app.engine.app`.
+ * to add middleware to `app.engine.express`.
  */
 export type ExpressModule = Module<ExpressEngine>;
 
@@ -61,10 +64,11 @@ export interface ExpressEngineOptions {
   /**
    * The Express app to serve, set up as you like (settings, middleware,
    * static files). The application's routes are added to it on `start`.
-   * Defaults to a new app that parses JSON bodies and doesn't send
-   * `X-Powered-By`. An app you pass is used as it is.
+   * Defaults to a new app that doesn't send `X-Powered-By`. An app you pass
+   * is used as it is. Neither needs a body parser for JSON: see
+   * `ExpressEngine`.
    */
-  readonly app?: Express;
+  readonly express?: Express;
 }
 
 /**
@@ -72,14 +76,21 @@ export interface ExpressEngineOptions {
  *
  * A handler's return value is sent as text (strings, as `text/plain` unless
  * the handler set a type), as is (bytes: buffers, typed arrays and
- * `ArrayBuffer`s) or as JSON (anything else), with whatever status the
- * handler set (or `reply` gives). A handler that returns `responded`
- * responds itself. The application answers `HttpError`s and unmatched
- * requests itself; other errors go to Express's error handling, so add an
- * error-handling middleware to `app` to change how they look. Without one,
- * they are sent as Problem Details too: with their `4xx` status (such as
- * Express's for a malformed JSON body), or their `5xx` one or `500`, and
- * their message as `detail` only when they are marked `expose`. Server
+ * `ArrayBuffer`s; readable streams and `Blob`s) or as JSON (anything else),
+ * with whatever status the handler set (or `reply` gives). A handler that
+ * returns `responded` responds itself.
+ *
+ * A JSON body is parsed when the application first asks for it, so after
+ * the interceptors and not at all for a request they refuse; a malformed
+ * one is an `HttpError` like any other. `request.body` holds only what
+ * Express middleware of your own put there, which is then what the
+ * application reads.
+ *
+ * The application answers `HttpError`s and unmatched requests itself, and
+ * the client errors (`4xx`) of Express and its middleware. Other errors go to Express's error handling, so add an
+ * error-handling middleware to `express` to change how they look. Without one,
+ * they are sent as Problem Details too: with their own error status or
+ * `500`, and their message as `detail` only when they are marked `expose`. Server
  * errors, and errors after a response was complete (such as a request
  * scope failing to dispose), go to the application's `log`.
  */
@@ -87,11 +98,13 @@ export class ExpressEngine implements HttpEngine<Request, Response> {
   readonly request: Token<Request> = ExpressRequest;
   readonly response: Token<Response> = ExpressResponse;
   /** The Express app, for anything the application doesn't cover. */
-  readonly app: Express;
+  readonly express: Express;
   #log: Logger | undefined;
   #server: Server | undefined;
-  #fallback: RequestHandler | undefined;
-  /** The application's routes, added to `app` as the engine starts. */
+  #fallback: EngineFallback<Request, Response> | undefined;
+  /** Requests whose error the application left to the engine: it had its turn. */
+  readonly #left = new WeakSet<Request>();
+  /** The application's routes, added to `express` as the engine starts. */
   readonly #routes: (() => void)[] = [];
   /** Responses in progress, so `stop` can end their connections when they finish. */
   readonly #responses = new Set<ServerResponse>();
@@ -99,7 +112,7 @@ export class ExpressEngine implements HttpEngine<Request, Response> {
   #closing: Server | undefined;
 
   constructor(options: ExpressEngineOptions = {}) {
-    this.app = options.app ?? defaultApp();
+    this.express = options.express ?? defaultApp();
   }
 
   /** Report `error` to the application's log (set on `start`, before any request). */
@@ -108,30 +121,27 @@ export class ExpressEngine implements HttpEngine<Request, Response> {
   }
 
   /**
-   * Keep the route, and add it to `app` as the engine starts: middleware
-   * added to `app` before then, such as in an `onStart` hook, runs before
-   * every route. A path Express can't read throws now, not then.
+   * Keep the route, and add it to `express` as the engine starts: middleware
+   * added to `express` before then, such as in an `onStart` hook, runs before
+   * every route. Express reads kiota's path syntax the same way.
    */
   route(route: EngineRoute<Request, Response>): void {
     const verb = method(route.method);
-    // Express reads the path as a route is added: try it on a router of
-    // its own, so a bad path fails here.
-    express.Router()[verb](route.path, noop);
     const handler = this.#middleware((exchange) => route.handle(exchange));
     this.#routes.push(() => {
-      this.app[verb](route.path, handler);
+      this.express[verb](route.path.text, handler);
     });
   }
 
   /**
    * Runs `handle` once Express is done with a request without answering
-   * it, so after every route and middleware (even ones added to `app`
-   * later) and after Express's automatic `OPTIONS` responses.
+   * it, so after every route and middleware (even ones added to `express`
+   * later) and after Express's automatic `OPTIONS` responses. A client
+   * error from Express or its middleware, such as for a malformed path,
+   * goes to it too.
    */
-  fallback(
-    handle: (exchange: EngineExchange<Request, Response>) => Promise<void>,
-  ): void {
-    this.#fallback = this.#middleware(handle);
+  fallback(handle: EngineFallback<Request, Response>): void {
+    this.#fallback = handle;
   }
 
   #middleware(
@@ -143,7 +153,10 @@ export class ExpressEngine implements HttpEngine<Request, Response> {
         // the connection. A partial one should be cut, so Express gets it.
         if (res.writableEnded) {
           this.#report('An error came after the response was sent:', error);
-        } else next(error);
+        } else {
+          this.#left.add(req);
+          next(error);
+        }
       });
     };
   }
@@ -151,6 +164,15 @@ export class ExpressEngine implements HttpEngine<Request, Response> {
   start(options: EngineStartOptions): Promise<ListenAddress> {
     if (this.#server !== undefined) {
       return Promise.reject(new Error('The Express engine already started.'));
+    }
+    for (const setting of ['case sensitive routing', 'strict routing']) {
+      if (this.express.enabled(setting)) {
+        return Promise.reject(
+          new Error(
+            `The Express app has "${setting}" on, but kiota's routes ignore case and a trailing slash on every engine. Turn it off, or put the routes that need it on an express.Router of their own.`,
+          ),
+        );
+      }
     }
     this.#log = options.log;
     for (const add of this.#routes.splice(0)) add();
@@ -166,6 +188,11 @@ export class ExpressEngine implements HttpEngine<Request, Response> {
         resolve({ host: address, port });
       };
       const server = createServer((req, res) => {
+        // Node.js throws away a body nobody read, so that the connection can
+        // carry the next request. Deno leaves it, and that request hangs.
+        res.once('finish', () => {
+          if (!req.readableDidRead) req.resume();
+        });
         this.#serve(req, res);
       });
       server.once('error', listening);
@@ -192,30 +219,38 @@ export class ExpressEngine implements HttpEngine<Request, Response> {
     const done = (error?: unknown): void => {
       this.#answerError(request, response, error);
     };
-    this.app(request, response, (error?: unknown) => {
-      if (error !== undefined || this.#fallback === undefined) {
+    this.express(request, response, (error?: unknown) => {
+      const fallback = this.#fallback;
+      const refused = error === undefined ? undefined : clientError(error);
+      if (
+        fallback === undefined ||
+        response.headersSent ||
+        this.#left.has(request) ||
+        (error !== undefined && refused === undefined)
+      ) {
         done(error);
         return;
       }
-      this.#fallback(request, response, done);
+      this.#middleware((exchange) => fallback(exchange, refused))(
+        request,
+        response,
+        done,
+      );
     });
   }
 
   /**
    * Answer an error that reached the end of Express's handling, as
-   * Problem Details: with its `4xx` status (`status` or `statusCode`), such
-   * as Express's for a malformed JSON body or path, which is the client's
-   * mistake and isn't logged; or with its `5xx` status, or `500`, logged.
-   * The error's message is the `detail` only when it says it may be shown
-   * (`expose`, as Express's errors do). An error after the response began
-   * can't be answered: it is logged and the connection cut, so the client
-   * sees the response is incomplete.
+   * Problem Details: with the error status it has, or `500`. A server error
+   * is logged. An error after the response began can't be answered: it is
+   * logged and the connection cut, so the client sees the response is
+   * incomplete.
    */
   #answerError(request: Request, response: Response, error: unknown): void {
     if (error === undefined) {
       // Nothing answered and no fallback: only before the app started.
       if (!response.headersSent) {
-        send(response, new HttpError(404).toReply());
+        void send(response, new HttpError(404).toReply());
       }
       return;
     }
@@ -224,29 +259,9 @@ export class ExpressEngine implements HttpEngine<Request, Response> {
       request.socket.destroy();
       return;
     }
-    const { status, statusCode, expose, message, headers } = (
-      typeof error === 'object' && error !== null ? error : {}
-    ) as {
-      status?: unknown;
-      statusCode?: unknown;
-      expose?: unknown;
-      message?: unknown;
-      headers?: unknown;
-    };
-    const given = typeof status === 'number' ? status : statusCode;
-    const code =
-      typeof given === 'number' &&
-      Number.isInteger(given) &&
-      given >= 400 &&
-      given <= 599
-        ? given
-        : 500;
-    if (code >= 500) this.#report('A request failed:', error);
-    const detail =
-      expose === true && typeof message === 'string' ? message : undefined;
-    const reply = new HttpError(code, detail).toReply();
-    response.set(stringHeaders(headers));
-    send(response, reply);
+    const answer = anyError(error);
+    if (answer.status >= 500) this.#report('A request failed:', error);
+    void send(response, answer.toReply());
     // Read what is left of the body, so the connection can be reused.
     request.resume();
   }
@@ -265,7 +280,7 @@ export class ExpressEngine implements HttpEngine<Request, Response> {
       // Once Node has released the connection, it is idle: close it.
       if (closing !== undefined) {
         setImmediate(() => {
-          closing.closeIdleConnections();
+          this.#closeIdle(closing);
         });
       }
     };
@@ -301,8 +316,21 @@ export class ExpressEngine implements HttpEngine<Request, Response> {
         if (error === undefined) resolve();
         else reject(error);
       });
-      server.closeIdleConnections();
+      this.#closeIdle(server);
     });
+  }
+
+  /**
+   * Close the connections of `server` with no request in flight. Deno
+   * never counts one as idle again when a request follows a streamed
+   * response on it, which would hold `stop` open; so there, with no
+   * request left, close them all.
+   */
+  #closeIdle(server: Server): void {
+    server.closeIdleConnections();
+    if ('Deno' in globalThis && this.#responses.size === 0) {
+      server.closeAllConnections();
+    }
   }
 }
 
@@ -320,8 +348,9 @@ class ExpressExchange implements EngineExchange<Request, Response> {
     return this.response.headersSent;
   }
 
-  hasHeader(name: string): boolean {
-    return this.response.hasHeader(name);
+  getHeader(name: string): string | readonly string[] | undefined {
+    const value = this.response.getHeader(name);
+    return typeof value === 'number' ? String(value) : value;
   }
 
   statusCode(): number {
@@ -345,31 +374,50 @@ class ExpressExchange implements EngineExchange<Request, Response> {
     });
   }
 
-  respond(reply: Reply): void {
-    send(this.response, reply);
+  respond(reply: Reply): Promise<void> {
+    return send(this.response, reply);
   }
 
-  /** `req.body`, as the app's body parsers left it (JSON by default). */
-  readBody(): unknown {
+  /**
+   * `req.body` when middleware of the app's own parsed it; otherwise the
+   * body parsed now, if it is JSON. A body that can't be parsed throws the
+   * parser's error as an `HttpError`.
+   */
+  async readBody(): Promise<unknown> {
+    if (this.request.body === undefined) await (this.#json ??= this.#parse());
     return this.request.body as unknown;
   }
 
   /**
-   * The bytes a body parser kept with `keepRawBody` (the default app's JSON
-   * parser does), or the body itself when it is a `Buffer` (as from
-   * `express.raw()`); an empty `Buffer` for a request with no body.
+   * The body's bytes, whatever its type: the ones kept as it was parsed
+   * (even when that failed), a `Buffer` that `express.raw()` left as
+   * `req.body`, or the ones still to be read. `undefined` when middleware
+   * read them without `keepRawBody`.
    */
-  readRawBody(): Buffer | undefined {
+  async readRawBody(): Promise<Buffer | undefined> {
     const request = this.request;
+    try {
+      await this.readBody();
+    } catch (error) {
+      if (!rawBodies.has(request)) throw error;
+    }
     const kept = rawBodies.get(request);
     if (kept !== undefined) return kept;
     const body: unknown = request.body;
     if (Buffer.isBuffer(body)) return body;
-    const length = request.headers['content-length'];
-    const hasBody =
-      request.headers['transfer-encoding'] !== undefined ||
-      (length !== undefined && length !== '0');
-    return hasBody ? undefined : Buffer.alloc(0);
+    if (!hasBody(request)) return Buffer.alloc(0);
+    // Not JSON, and nobody read it yet.
+    if (body !== undefined || request.readableDidRead) return undefined;
+    await run(parseRaw, request, this.response);
+    // Only the bytes were asked for: `readBody` still finds nothing parsed.
+    request.body = undefined;
+    return rawBodies.get(request);
+  }
+
+  #json: Promise<void> | undefined;
+
+  #parse(): Promise<void> {
+    return run(parseJson, this.request, this.response);
   }
 
   /**
@@ -423,12 +471,35 @@ class ExpressExchange implements EngineExchange<Request, Response> {
   }
 }
 
-/** Send `reply` on `response`, unless a response was sent already. */
-function send(response: Response, reply: Reply): void {
-  if (response.headersSent) return;
-  if (reply.status !== undefined) response.status(reply.status);
-  response.set(reply.headers);
+/**
+ * Send `reply` on `response`, unless a response was sent already. Resolves
+ * once a stream is sent; anything else is handed to Node.js at once.
+ */
+async function send(response: Response, reply: Reply): Promise<void> {
   const { body } = reply;
+  const stream = asStream(body);
+  if (response.headersSent) {
+    stream?.destroy();
+    return;
+  }
+  if (reply.status !== undefined) response.status(reply.status);
+  for (const [name, value] of Object.entries(reply.headers)) {
+    response.set(name, typeof value === 'string' ? value : [...value]);
+  }
+  if (stream !== undefined) {
+    if (body instanceof Blob) {
+      response.set('Content-Length', String(body.size));
+    }
+    if (response.get('Content-Type') === undefined) {
+      const type = body instanceof Blob ? body.type : '';
+      response.type(type === '' ? 'application/octet-stream' : type);
+    }
+    if (response.req.method === 'HEAD') {
+      stream.destroy();
+      response.end();
+    } else await sendStream(response, stream);
+    return;
+  }
   if (body === undefined) response.end();
   else if (typeof body === 'string') {
     if (response.get('Content-Type') === undefined) {
@@ -450,22 +521,8 @@ function clientGone(): DOMException {
   );
 }
 
-const noop: RequestHandler = (_request, _response, next) => {
-  next();
-};
-
 function method(name: HttpMethod): Lowercase<HttpMethod> {
   return name.toLowerCase() as Lowercase<HttpMethod>;
-}
-
-/** The string-valued headers of an error's `headers`, such as `Allow` on a `405`. */
-function stringHeaders(headers: unknown): Record<string, string> {
-  if (typeof headers !== 'object' || headers === null) return {};
-  return Object.fromEntries(
-    Object.entries(headers).filter(
-      (entry): entry is [string, string] => typeof entry[1] === 'string',
-    ),
-  );
 }
 
 /**
@@ -486,10 +543,10 @@ const rawBodies = new WeakMap<IncomingMessage, Buffer>();
 /**
  * A body parser's `verify` option that keeps the body's bytes for
  * `call.rawBody`, such as to check a webhook's signature:
- * `express.json({ verify: keepRawBody })`. It works with `express.json`,
- * `express.urlencoded` and `express.text`. The default app's JSON parser
- * has it already; add it to the parsers of an app you pass. The bytes are
- * kept as long as the request is.
+ * `express.urlencoded({ verify: keepRawBody })`. For the parsers you add
+ * to an app of your own (`express.json`, `express.urlencoded`,
+ * `express.text`); the engine needs no help with a body nothing parsed.
+ * The bytes are kept as long as the request is.
  */
 export function keepRawBody(
   request: IncomingMessage,
@@ -499,12 +556,38 @@ export function keepRawBody(
   rawBodies.set(request, bytes);
 }
 
-/**
- * The app an engine serves when given none: JSON bodies (their bytes kept
- * for `call.rawBody`), no `X-Powered-By`.
- */
+const parseJson = express.json({ verify: keepRawBody });
+const parseRaw = express.raw({ type: () => true, verify: keepRawBody });
+
+/** Run a body parser on `request` now. Its client errors reject as `HttpError`s. */
+function run(
+  parser: RequestHandler,
+  request: Request,
+  response: Response,
+): Promise<void> {
+  return new Promise((resolve, reject) => {
+    void parser(request, response, (error?: unknown) => {
+      if (error === undefined) {
+        resolve();
+        return;
+      }
+      // Read what the parser left, so the connection can be reused.
+      request.resume();
+      // eslint-disable-next-line @typescript-eslint/prefer-promise-reject-errors -- as the parser gave it
+      reject(clientError(error) ?? error);
+    });
+  });
+}
+
+function hasBody(request: Request): boolean {
+  const length = request.headers['content-length'];
+  return (
+    request.headers['transfer-encoding'] !== undefined ||
+    (length !== undefined && length !== '0')
+  );
+}
+
+/** The app an engine serves when given none: a plain one, without `X-Powered-By`. */
 function defaultApp(): Express {
-  const app = express();
-  app.disable('x-powered-by');
-  return app.use(express.json({ verify: keepRawBody }));
+  return express().disable('x-powered-by');
 }

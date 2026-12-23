@@ -59,14 +59,15 @@ describe('TestEngine', () => {
     expect((await engine.post('/users', { body: {} })).status).toBe(400);
   });
 
-  it('answers unmatched requests with the 404', async () => {
+  it('answers unmatched requests with the 404 or 405', async () => {
     await using ctx = await started();
     const { engine } = ctx;
 
-    for (const path of ['/nowhere', '/users/', '/users/7/posts', '/files']) {
+    for (const path of ['/nowhere', '/users/7/posts', '/files']) {
       expect((await engine.get(path)).status, path).toBe(404);
     }
-    expect((await engine.delete('/users/7')).status).toBe(404);
+    expect((await engine.delete('/users/7')).status).toBe(405);
+    expect((await engine.get('/users/')).headers.allow).toBe('POST');
   });
 
   it('lets a handler respond itself through the response', async () => {
@@ -170,18 +171,10 @@ describe('TestEngine routing like Express', () => {
     expect(await engine.get('/users/%E0%A4%A')).toEqual({
       sent: true,
       status: 400,
-      headers: {},
-      body: undefined,
+      headers: { 'content-type': 'application/problem+json' },
+      body: { type: 'about:blank', title: 'Bad Request', status: 400 },
     });
   });
-
-  it.each(['/users{/:id}', '/files/:name.:ext', '/(a|b)', '/*rest/more'])(
-    'refuses %s, which it cannot match, when the app starts',
-    async (path) => {
-      const app = new Application(new TestEngine()).get(path, () => 'never');
-      await expect(app.start()).rejects.toThrow(/can't match the route path/);
-    },
-  );
 
   it('ignores case in literal segments, as Express does by default', async () => {
     const engine = new TestEngine();
@@ -192,17 +185,6 @@ describe('TestEngine routing like Express', () => {
     await app.start();
 
     expect((await engine.get('/users/Ada')).body).toEqual({ id: 'Ada' });
-  });
-
-  it('refuses a path before the start hooks run', async () => {
-    const events: string[] = [];
-    const app = new Application(new TestEngine())
-      .onStart(() => {
-        events.push('start hook');
-      })
-      .get('/users{/:id}', () => 'never');
-    await expect(app.start()).rejects.toThrow(/can't match/);
-    expect(events).toEqual([]);
   });
 
   it('accepts literal, :name and a last *name segment', async () => {

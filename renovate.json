@@ -3,6 +3,7 @@
   "description": "Dependency updates for the kiota pnpm workspace and its GitHub Actions workflows.",
   "extends": [
     "config:recommended",
+    "helpers:pinGitHubActionDigests",
     ":semanticCommitsDisabled",
     ":maintainLockFilesWeekly",
     "schedule:weekly"

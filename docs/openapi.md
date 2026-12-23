@@ -28,21 +28,21 @@ const Product = z
 
 const app = new Application(new ExpressEngine())
   .install(openapi({ info: { title: 'Store API', version: '1.0.0' } }))
-  .group('/products', { tags: ['products'] }, (products) => {
+  .group('/products', { docs: { tags: ['products'] } }, (products) => {
     products
       .get('/', () => [], {
-        summary: 'List products',
         query: z.object({ page: z.coerce.number().int().min(1).default(1) }),
         responses: { 200: z.array(Product) },
+        docs: { summary: 'List products' },
       })
       .get('/:id', ({ params }) => ({ id: params.id, name: 'Tea', price: 3 }), {
-        summary: 'Get a product',
         responses: { 200: Product, 404: { description: 'No such product' } },
+        docs: { summary: 'Get a product' },
       })
       .post('/', ({ input }) => reply(201, { id: 'p1', ...input.body }), {
-        summary: 'Add a product',
         body: Product.omit({ id: true }),
         responses: { 201: Product },
+        docs: { summary: 'Add a product' },
       });
   });
 
@@ -68,8 +68,7 @@ the only way to read it.
 For each route, unless it is `hidden`:
 
 - **The path**, in OpenAPI's syntax: `/users/:id` becomes `/users/{id}`. A `*rest` wildcard becomes `{rest}`, noted as
-  matching slashes too. A path with optional parts, such as `/users{/:id}`, becomes one path for each way to read it
-  (`/users/{id}` and `/users`); an `operationId` gets a number from the second on.
+  matching slashes too.
 - **Parameters**: every path parameter, typed by the `params` schema when the route declares one (a string otherwise),
   and one query parameter for each property of the `query` schema, required when the schema requires it.
 - **The request body**, from the `body` schema, as `application/json`, required unless the schema accepts no body
@@ -79,11 +78,11 @@ For each route, unless it is `hidden`:
   The description defaults to the status text, such as `Not Found`. An error status (`4xx`, `5xx`) without a schema is
   documented as Problem Details (`application/problem+json`), as `HttpError` sends it. A route that declares input also
   gets the `400` its schemas answer with, which lists each problem under `errors`, unless it documents a `400` itself.
-- **Security**, from `security`, a route's or its group's: `[{ bearerAuth: [] }]`, each entry a set of schemes that
+- **Security**, from `docs.security`, a route's or its group's: `[{ bearerAuth: [] }]`, each entry a set of schemes that
   together let a request in. `[]` marks a public route under a document or group that requires something, such as a
   login route. Declare the schemes in `document.components.securitySchemes`. It documents only: an interceptor does the
   checking.
-- **Everything else** in its options: `summary`, `description`, `tags`, `operationId` and `deprecated`. Entries of
+- **Everything else** in `docs`: `summary`, `description`, `tags`, `operationId` and `deprecated`. Entries of
   `extensions` whose names start with `x-` are copied onto the operation, and an `openapi` entry is merged into it as
   it is, for what kiota has no option for, such as `callbacks`.
 
@@ -164,12 +163,11 @@ the string it holds is what a client gets.
 
 The document is never refused as a whole. What can't be described is reported, and left out or documented as any value
 (`{}`): a function schema or a schema library without Standard JSON Schema, a Zod type JSON Schema can't express (such
-as `z.date()`; see [Dates](#dates)), a path OpenAPI can't express, or an `operationId` used twice. The module logs each
+as `z.date()`; see [Dates](#dates)), or an `operationId` used twice. The module logs each
 problem as a warning with `app.log`; pass `onWarning` to handle them yourself, such as to fail a test.
 
 `toJsonSchema(schema, io)` converts what Standard JSON Schema doesn't cover: return a JSON Schema, or `undefined` to
-leave the schema to the default conversion. Give it to the app, `new Application(engine, { toJsonSchema })`, and the
-module uses it too, as does the app's `responses: 'strip'`; a module's own `toJsonSchema` wins.
+leave the schema to the default conversion. It is an option of the module and of `buildOpenApi`.
 
 ## Several documents
 
@@ -261,7 +259,7 @@ const page = `<!doctype html>
 const app = new Application(new ExpressEngine())
   .install(openapi({ info: { title: 'Store API', version: '1.0.0' } }))
   .get('/docs', () => reply(200, page, { 'content-type': 'text/html' }), {
-    hidden: true,
+    docs: { hidden: true },
   });
 ```
 
