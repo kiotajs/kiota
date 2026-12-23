@@ -44,8 +44,8 @@ A container takes no options. Registering a key twice throws `RegistrationError`
 | ------------------------ | ---------------------------------------------------------------------------------------------------- |
 | `Key<T>`                 | `Token<T> \| AbstractConstructor<T>`                                                                 |
 | `Token<T>`               | A typed key. `new Token<T>(description)`.                                                            |
-| `Constructor<T>`         | A concrete class with a no-argument constructor, as `class` takes.                                   |
-| `AbstractConstructor<T>` | Any class, abstract or with constructor arguments, as a key.                                         |
+| `Constructor<T, A?>`     | A concrete class whose constructor takes `A` (any arguments by default), as `class` takes.           |
+| `AbstractConstructor<T>` | Any class, abstract or not, as a key.                                                                |
 | `Lifetime`               | `'transient' \| 'singleton' \| 'scoped'`                                                             |
 | `Factory<T>`             | `(resolver: Resolver) => T`                                                                          |
 | `Resolver`               | What a factory receives: `get`, `getOptional`, `getAll`, `has`.                                      |

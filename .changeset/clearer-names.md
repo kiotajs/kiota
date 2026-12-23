@@ -25,4 +25,4 @@
 | `ConformanceRequest`, `ConformanceResponse`, `ConformanceError` | `EngineCheckRequest`, `EngineCheckResponse`, `EngineCheckError` |
 | `TestRequestInit`                                               | `TestClientRequestInit`                                         |
 
-The type `ApplicationChecks` is gone with `checks`. The `intercept` methods of apps, groups and interceptors keep their name.
+The type `Constructor<T>` now means a class whose constructor takes any arguments; for one that takes none, write `Constructor<T, []>`. The type `ApplicationChecks` is gone with `checks`. The `intercept` methods of apps, groups and interceptors keep their name.
