@@ -91,6 +91,12 @@ export interface HttpErrorOptions {
 }
 
 /**
+ * What `exception(type, status, options)` says about the problem: its
+ * `type` and `title`, the same for every error of the class.
+ */
+export type ProblemOptions = Pick<HttpErrorOptions, 'type' | 'title'>;
+
+/**
  * Thrown to answer with an HTTP error, from a handler, an interceptor or a
  * service they use. The application turns it into a Problem Details
  * response (RFC 9457, `application/problem+json`) on any engine:

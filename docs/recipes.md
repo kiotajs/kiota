@@ -11,15 +11,18 @@ A use case such as checkout often runs several services, say `CartService` and `
 through one database transaction, and roll back together if any of them fails. Most database libraries hand you the
 transaction in a callback (`db.transaction(async (tx) => ...)`). Rather than building the services by hand inside it,
 start a [scope](di/resolution.md#scopes) for the transaction, where the transaction is a [scope
-value](di/resolution.md#scope-values) under the database's key. Every service resolved from that scope then gets the
-transaction where it asked for the database.
+value](di/resolution.md#scope-values) under the key services ask for the database by. Every service resolved from that
+scope then gets the transaction where it asked for the database.
 
-Two things make it work:
+Three things make it work:
 
+- **The database has two keys.** `RootDatabase` is the database itself, a singleton. `Database`, the one services ask
+  for, is a `scoped` service that returns it, and that a unit of work replaces with its transaction.
 - **The services that should join the transaction are `scoped`**, not singletons. A singleton belongs to the container
-  and never sees a scope value, so it would keep writing through the database outside the transaction. Outside a unit of
-  work, a scoped service resolved from the request's scope gets the container's database, as before, at the cost of one
-  construction per request.
+  and never sees a scope value, so it would write outside the transaction, and a rollback wouldn't undo it. Forgetting
+  `lifetime: 'scoped'` can't cause that here: a singleton can't depend on `Database`, since that is scoped, so `start`
+  fails and names the service. Outside a unit of work, a scoped service resolved from the request's scope gets the
+  database itself, at the cost of one construction per request.
 - **The scope is a new one, from the container.** A request's scope can't start a scope of its own, so a small
   `UnitOfWork` service holds the container and starts one per transaction with `container.withScope`. The scope is
   disposed before the transaction ends, so scoped services close first, then the transaction commits, or rolls back if
@@ -45,6 +48,9 @@ interface Db {
   insert(table: string, row: string): void;
   transaction<T>(work: (tx: Db) => Promise<T>): Promise<T>;
 }
+/** The database itself, never a transaction. */
+const RootDatabase = new Token<Db>('RootDatabase');
+/** What services write through: the unit of work's transaction, or the database outside one. */
 const Database = new Token<Db>('Database');
 
 // A stand-in database that logs what happens, so the example can show it.
@@ -115,11 +121,15 @@ class CheckoutHandler implements Handler {
 
 const checkout: ExpressModule = (app) => {
   app.container
-    .value(Database, new MemoryDb())
+    .value(RootDatabase, new MemoryDb())
+    .factory(Database, (r) => r.get(RootDatabase), { lifetime: 'scoped' })
     .class(CartService, [Database], { lifetime: 'scoped' })
     .class(OrderService, [Database], { lifetime: 'scoped' })
     // The container itself isn't a service, so this one takes a factory.
-    .factory(UnitOfWork, (r) => new UnitOfWork(app.container, r.get(Database)))
+    .factory(
+      UnitOfWork,
+      (r) => new UnitOfWork(app.container, r.get(RootDatabase)),
+    )
     .class(CheckoutHandler, [UnitOfWork]);
   app.post('/carts/:cart/checkout', service(CheckoutHandler));
 };
@@ -127,7 +137,7 @@ const checkout: ExpressModule = (app) => {
 const app = new Application(new ExpressEngine()).install(checkout);
 const client = await testClient(app);
 try {
-  const { log } = app.container.get(Database) as MemoryDb;
+  const { log } = app.container.get(RootDatabase) as MemoryDb;
 
   await client.post('/carts/7/checkout');
   console.log(log);
@@ -147,9 +157,8 @@ Things to know:
   the request's scope values (such as `ExpressRequest`) or the scoped instances the request already built. Pass what the
   work needs from the request as arguments, as `CheckoutHandler` passes the cart, or add it to the scope with another
   `.value(...)`.
-- A singleton that depends on `Database` keeps the container's database even inside a unit of work. If a service must
-  join the transaction, make it `scoped`; if it must not (an audit log that should survive a rollback), a singleton is
-  the way to say so.
+- A service that must stay outside the transaction, such as an audit log that should survive a rollback, asks for
+  `RootDatabase`, and can be a singleton. So can one that opens transactions of its own, as `UnitOfWork` does.
 - `start` builds singletons but not scoped services (see [building at startup](di/building.md#building-at-startup)). It
   checks that the keys `CartService` names are registered, but a `CartService` constructor that throws shows up on the
   first checkout. Turn on
@@ -365,7 +374,8 @@ try {
 ```
 
 Install it before other modules, so its interceptor runs outermost and every line after it has the id. The app's
-interceptors also run around the 404 of an unmatched request, so that has an id too.
+interceptors also run around the 404 of an unmatched request, so that has an id too. Singletons log through `Log`, so
+their lines don't have it: [pino](logging.md#pino) shows how to add it to those.
 
 ## Readiness check
 

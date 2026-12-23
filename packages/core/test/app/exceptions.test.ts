@@ -384,6 +384,53 @@ describe('Errors thrown by exception handlers', () => {
     });
   });
 
+  it('sends the type and title given with exception(type, status, options)', async () => {
+    const engine = new FakeEngine();
+    const type = 'https://example.com/problems/no-user';
+    await using app = new Application(engine)
+      .exception(NotFoundError, 404, { type, title: 'No such user' })
+      .group('/admin', (admin) =>
+        admin
+          .exception(DbError, 503, { type: 'urn:problem:db' })
+          .get('/db', () => {
+            throw new DbError('connect ECONNREFUSED 10.0.0.5:5432');
+          }),
+      )
+      .get('/user', () => {
+        throw new UserNotFoundError('No user 7');
+      });
+    await app.start();
+
+    expect((await engine.send('GET', '/user')).body).toEqual({
+      type,
+      title: 'No such user',
+      status: 404,
+      detail: 'No user 7',
+    });
+    expect((await engine.send('GET', '/admin/db')).body).toEqual({
+      type: 'urn:problem:db',
+      title: 'Service Unavailable',
+      status: 503,
+    });
+  });
+
+  it('refuses problem options it cannot use', () => {
+    const app = new Application(new FakeEngine());
+    const add = app.exception.bind(app) as (...args: unknown[]) => unknown;
+    expect(() => add(NotFoundError, 404, { typ: 'urn:x' })).toThrow(
+      'An exception has no option "typ". Did you mean type?',
+    );
+    expect(() => add(NotFoundError, 404, { type: 7 })).toThrow(
+      "An exception's type must be a string.",
+    );
+    expect(() => add(NotFoundError, 404, 'urn:x')).toThrow(
+      "An exception's options must be an object.",
+    );
+    expect(() => add(NotFoundError, () => 'x', { type: 'urn:x' })).toThrow(
+      'exception takes options only with a status',
+    );
+  });
+
   it('refuses a status that is not an error status', () => {
     const app = new Application(new FakeEngine());
     for (const status of [200, 302, 600, 404.5]) {
