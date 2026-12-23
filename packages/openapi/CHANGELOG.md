@@ -1,5 +1,41 @@
 # @kiotajs/openapi
 
+## 0.10.0
+
+### Minor Changes
+
+- [#49](https://github.com/kiotajs/kiota/pull/49) [`d69d1b3`](https://github.com/kiotajs/kiota/commit/d69d1b31b76e2ecc7c4ed32275c88613bd65e13e) Thanks [@augusito](https://github.com/augusito)! - Breaking: what a route declares means the same on every engine, in every mode and in the OpenAPI document.
+
+  **One path syntax.** A route path is made of literal segments, `:name` for a whole segment and a last `*name`. Any other, such as `/users{/:id}` or `/files/:name.json`, is refused when the route is added, on every engine. Add a route for each form of an optional path, and take a segment apart in the handler. `ExpressEngine` refuses an app with `case sensitive routing` or `strict routing` on.
+
+  **Documentation goes under `docs`.** `{ summary: 'List orders', tags: ['orders'] }` is now `{ docs: { summary: 'List orders', tags: ['orders'] } }`, on routes and groups. `responses` stays beside `body`, `query` and `params`, since kiota checks it. The old place is refused with a message that says so. `app.routes()` lists `docs` the same way.
+
+  **One rule for responses.** `responses: 'strip'` is gone: use `'warn'` in production. `'warn'` and `'throw'` send the same bytes, what the schema returns, so defaults and transforms are applied and unlisted fields dropped. A `ResponseValidationError` is now an ordinary error: exception handlers, a catch-all included, can answer it, and one nobody answers goes to the engine, so `TestEngine` rejects with it and Express sends a `500` that says nothing about your schemas.
+
+  **`service(...)` handlers are checked too.** What a handler class returns must fit the route's `responses`, as for a function.
+
+  **`toJsonSchema` is an option of `@kiotajs/openapi` only.** The app's option and `app.toJsonSchema` are gone, and `JsonSchema` and `JsonSchemaConverter` are exported from `@kiotajs/openapi`.
+
+  For engine authors: `route.path` is parsed, `{ text, segments }`. `@kiotajs/core/engine` exports `parsePath`, and `matchPath` takes a parsed path; `isPlainPath` is gone. It also exports `logLevels`.
+
+### Patch Changes
+
+- [#52](https://github.com/kiotajs/kiota/pull/52) [`d0c585a`](https://github.com/kiotajs/kiota/commit/d0c585a1dfdf828fa631c320e312b9b80264329e) Thanks [@augusito](https://github.com/augusito)! - Fixes:
+
+  - `app.stop()` on Express no longer waits for a connection that never sent a request, such as one a browser opens ahead of need.
+  - A reply Express can't send, such as one with a `BigInt` or an invalid header, no longer leaves its status and headers (a `cache-control`, a cookie) on the `500` that answers instead.
+  - A request refused after part of its body was read, by a handler or a `middleware()` interceptor, no longer blocks the next request on its connection.
+  - A stream a handler returned, and an interceptor answered over, is closed.
+  - `middleware()` no longer keeps a request open when the client left before the middleware ran: neither it nor the handler runs then.
+  - `call.rawBody()` on Express gives a compressed body's bytes as they arrived, not decompressed.
+  - A route path with text a URL encodes, such as `/café`, matches. For engine authors: a route's `path` has it as `encoded`, and `engineChecks` checks it.
+  - Async services that need each other, started side by side with `Promise.all`, fail with a `CircularDependencyError` instead of waiting forever.
+  - An app's own schema named `ProblemDetails` or `ValidationProblem` keeps its name in the OpenAPI document; kiota's gets a number.
+  - `TestEngine` refuses a JSON body given as `rawBody` that is neither an object nor an array, as Express does.
+
+- Updated dependencies [[`812161b`](https://github.com/kiotajs/kiota/commit/812161b1b98e60d5a4abc559f84cb05b527bd9a1), [`d69d1b3`](https://github.com/kiotajs/kiota/commit/d69d1b31b76e2ecc7c4ed32275c88613bd65e13e), [`9c7fac7`](https://github.com/kiotajs/kiota/commit/9c7fac7508159d9a4738d4763956d721636c12a3), [`f1d5043`](https://github.com/kiotajs/kiota/commit/f1d50431fdd70d6e200be2d23988480ede697398), [`d0c585a`](https://github.com/kiotajs/kiota/commit/d0c585a1dfdf828fa631c320e312b9b80264329e)]:
+  - @kiotajs/core@0.10.0
+
 ## 0.9.0
 
 ### Minor Changes

@@ -1,5 +1,69 @@
 # @kiotajs/express
 
+## 0.10.0
+
+### Minor Changes
+
+- [#49](https://github.com/kiotajs/kiota/pull/49) [`812161b`](https://github.com/kiotajs/kiota/commit/812161b1b98e60d5a4abc559f84cb05b527bd9a1) Thanks [@augusito](https://github.com/augusito)! - Breaking: every request now goes through the app from start to end, and engines agree on more.
+
+  **Bodies are read when the app asks.** `ExpressEngine` no longer installs `express.json()`. It parses a JSON body the first time a `body` schema or `call.readBody` needs it, after the interceptors. A malformed or too large body is an `HttpError` that your interceptors' headers, exception handlers and `onResponse` hooks see; a request answered `401` or `404` never has its body parsed. `call.request.body` is `undefined` unless Express middleware of your own set it: use a `body` schema or `call.readBody`. `call.rawBody()` works for any content type, with nothing to set up.
+
+  **Errors from Express go through the app too.** A client error (`4xx`, or an `HttpError`) from Express or its middleware, such as for a malformed path, reaches the app's interceptors, exception handlers and hooks, as a request no route matched does.
+
+  **Repeated headers.** `call.appendHeader(name, value)` adds a value beside the others, such as a second cookie. Header values in `reply` and `HttpError` may be arrays. `call.responseHeaders` of `testCall` and `TestResponse.headers` may then hold arrays.
+
+  **Streams.** A handler can return a readable stream (Node.js or web) or a `Blob`, and it is sent as its bytes. It used to go out as a `200` with its internal state as JSON.
+
+  **`HEAD`.** `TestEngine` answers `HEAD` with a `GET` route, as Express does, and every engine must.
+
+  **A rethrown error reaches the next handler.** An `exception` handler that rethrows its error passes it to a less specific one at the same level, such as a catch-all for `Error`.
+
+  For engine authors: `readBody` and `readRawBody` are called only when asked for and may reject with an `HttpError`; `fallback`'s handler takes an optional `HttpError`; `getHeader(name)` replaces `hasHeader(name)`; `respond` must send streams, `Blob`s and array headers. `createCall` returns `headers()`. `engineChecks` covers all of it, and more.
+
+  On Deno, `ExpressEngine` no longer leaves a connection stuck after a request whose body nobody read, and `stop` no longer waits forever for one that carried a streamed response.
+
+- [#49](https://github.com/kiotajs/kiota/pull/49) [`d69d1b3`](https://github.com/kiotajs/kiota/commit/d69d1b31b76e2ecc7c4ed32275c88613bd65e13e) Thanks [@augusito](https://github.com/augusito)! - Breaking: what a route declares means the same on every engine, in every mode and in the OpenAPI document.
+
+  **One path syntax.** A route path is made of literal segments, `:name` for a whole segment and a last `*name`. Any other, such as `/users{/:id}` or `/files/:name.json`, is refused when the route is added, on every engine. Add a route for each form of an optional path, and take a segment apart in the handler. `ExpressEngine` refuses an app with `case sensitive routing` or `strict routing` on.
+
+  **Documentation goes under `docs`.** `{ summary: 'List orders', tags: ['orders'] }` is now `{ docs: { summary: 'List orders', tags: ['orders'] } }`, on routes and groups. `responses` stays beside `body`, `query` and `params`, since kiota checks it. The old place is refused with a message that says so. `app.routes()` lists `docs` the same way.
+
+  **One rule for responses.** `responses: 'strip'` is gone: use `'warn'` in production. `'warn'` and `'throw'` send the same bytes, what the schema returns, so defaults and transforms are applied and unlisted fields dropped. A `ResponseValidationError` is now an ordinary error: exception handlers, a catch-all included, can answer it, and one nobody answers goes to the engine, so `TestEngine` rejects with it and Express sends a `500` that says nothing about your schemas.
+
+  **`service(...)` handlers are checked too.** What a handler class returns must fit the route's `responses`, as for a function.
+
+  **`toJsonSchema` is an option of `@kiotajs/openapi` only.** The app's option and `app.toJsonSchema` are gone, and `JsonSchema` and `JsonSchemaConverter` are exported from `@kiotajs/openapi`.
+
+  For engine authors: `route.path` is parsed, `{ text, segments }`. `@kiotajs/core/engine` exports `parsePath`, and `matchPath` takes a parsed path; `isPlainPath` is gone. It also exports `logLevels`.
+
+- [#49](https://github.com/kiotajs/kiota/pull/49) [`9c7fac7`](https://github.com/kiotajs/kiota/commit/9c7fac7508159d9a4738d4763956d721636c12a3) Thanks [@augusito](https://github.com/augusito)! - **Unmatched methods answer `405`.** A request for a path that has routes, but none for its method, is answered `405` with an `Allow` header, through the app's interceptors and exception handlers. It was a `404`.
+
+  Breaking renames:
+
+  - `container.validate()` is `container.build()`, since it builds every singleton. `ContainerValidationError` is `ContainerBuildError`, `ValidateOptions` is `BuildOptions` and `ValidationFailure` is `BuildFailure`.
+  - `app.scopeValue(key)` is `app.declareScopeValue(key)`, since it declares a value and sets none.
+  - `engine.app` is `engine.express` on `ExpressEngine`, and so is its option: `new ExpressEngine({ express: express() })`.
+
+  Breaking: **a container key is a class or a `Token`**. Strings and symbols carried no type, so `get<number>('port')` compiled whatever `'port'` held. Replace `'port'` with `const Port = new Token<number>('port')`.
+
+### Patch Changes
+
+- [#52](https://github.com/kiotajs/kiota/pull/52) [`d0c585a`](https://github.com/kiotajs/kiota/commit/d0c585a1dfdf828fa631c320e312b9b80264329e) Thanks [@augusito](https://github.com/augusito)! - Fixes:
+
+  - `app.stop()` on Express no longer waits for a connection that never sent a request, such as one a browser opens ahead of need.
+  - A reply Express can't send, such as one with a `BigInt` or an invalid header, no longer leaves its status and headers (a `cache-control`, a cookie) on the `500` that answers instead.
+  - A request refused after part of its body was read, by a handler or a `middleware()` interceptor, no longer blocks the next request on its connection.
+  - A stream a handler returned, and an interceptor answered over, is closed.
+  - `middleware()` no longer keeps a request open when the client left before the middleware ran: neither it nor the handler runs then.
+  - `call.rawBody()` on Express gives a compressed body's bytes as they arrived, not decompressed.
+  - A route path with text a URL encodes, such as `/café`, matches. For engine authors: a route's `path` has it as `encoded`, and `engineChecks` checks it.
+  - Async services that need each other, started side by side with `Promise.all`, fail with a `CircularDependencyError` instead of waiting forever.
+  - An app's own schema named `ProblemDetails` or `ValidationProblem` keeps its name in the OpenAPI document; kiota's gets a number.
+  - `TestEngine` refuses a JSON body given as `rawBody` that is neither an object nor an array, as Express does.
+
+- Updated dependencies [[`812161b`](https://github.com/kiotajs/kiota/commit/812161b1b98e60d5a4abc559f84cb05b527bd9a1), [`d69d1b3`](https://github.com/kiotajs/kiota/commit/d69d1b31b76e2ecc7c4ed32275c88613bd65e13e), [`9c7fac7`](https://github.com/kiotajs/kiota/commit/9c7fac7508159d9a4738d4763956d721636c12a3), [`f1d5043`](https://github.com/kiotajs/kiota/commit/f1d50431fdd70d6e200be2d23988480ede697398), [`d0c585a`](https://github.com/kiotajs/kiota/commit/d0c585a1dfdf828fa631c320e312b9b80264329e)]:
+  - @kiotajs/core@0.10.0
+
 ## 0.9.0
 
 ### Minor Changes
