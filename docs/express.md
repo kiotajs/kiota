@@ -25,10 +25,41 @@ describes, and the middleware you add.
 | `express`      | `Express`              | `express()`, without `X-Powered-By` | The Express app to serve the application on.                                  |
 | `createServer` | `(listener) => Server` | `createServer` of `node:http`       | Makes the [HTTP server](#the-http-server): for HTTPS, timeouts or WebSockets. |
 
-`ExpressRequest` and `ExpressResponse` are the tokens for the current request and response, `ExpressModule` is
-`Module<ExpressEngine>`, a module whose `app.engine` is the `ExpressEngine` (so `app.engine.express.use(...)` adds
-middleware), and `ExpressRoutes<Prefix>` is `Routes<Prefix, ExpressEngine>`, for a function that adds a group's routes
-(see [Split routes across files](routing.md#split-routes-across-files)).
+## Express's request and response
+
+Each request's scope holds Express's own request and response, under `ExpressRequestKey` and `ExpressResponseKey`. Take
+them with [`inject`](handlers.md#functions-with-inject), or with `call.scope.get(...)`:
+
+```ts
+import { Application, inject } from '@kiotajs/core';
+import {
+  ExpressEngine,
+  ExpressRequestKey,
+  ExpressResponseKey,
+} from '@kiotajs/express';
+import { testClient } from '@kiotajs/testing';
+
+const app = new Application(new ExpressEngine())
+  .get(
+    '/host',
+    inject([ExpressRequestKey], (request) => request.hostname),
+  )
+  .post(
+    '/theme/:name',
+    inject([ExpressResponseKey], (response, { params }) => {
+      response.cookie('theme', params.name, { httpOnly: true });
+    }),
+  );
+
+const client = await testClient(app);
+try {
+  console.log(await (await client.get('/host')).text()); // 127.0.0.1
+  const { headers } = await client.post('/theme/dark');
+  console.log(headers.get('set-cookie')); // theme=dark; Path=/; HttpOnly
+} finally {
+  await client.close();
+}
+```
 
 ## The HTTP server
 
@@ -185,7 +216,7 @@ A package's middleware works the same way, such as
 [`express-rate-limit`](https://www.npmjs.com/package/express-rate-limit) with
 `handler: (_req, _res, next) => next(new HttpError(429, ...))`, so its `429` is Problem Details too. Middleware that
 needs [configuration](configuration.md), which is read as the app starts, can be a service:
-`group.intercept(service(AuthLimit))` with a factory that returns `{ interceptors: middleware(...) }` built from the
+`group.intercept(service(AuthLimit))` with a factory that returns `{ intercept: middleware(...) }` built from the
 settings. It is a singleton by default, so its counters last as long as the app.
 
 A group's interceptors run only for its own routes. So keep middleware that must see every request on

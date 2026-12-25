@@ -78,10 +78,11 @@ export function checkGraph(
       return;
     }
     const { lifetime, deps = [] } = registration;
-    const outside = innermostSingleton(path) !== undefined;
+    const singleton = innermostSingleton(path);
+    const outside = singleton !== undefined;
     const next = [...path, { key, site, lifetime }];
     if (lifetime === 'scoped' && outside) {
-      report(root, new ScopeError(key, keysOf(path), sitesOf(next)));
+      report(root, new ScopeError(key, keysOf(path), sitesOf(next), singleton));
       return;
     }
     const followed =

@@ -81,11 +81,16 @@ export class ScopeError extends ContainerError {
     readonly key: Key,
     path: readonly Key[] = [],
     sites?: RegistrationSites,
+    /** The singleton that needs it, when one does. */
+    singleton?: Key,
   ) {
+    const holder = singleton && describeKey(singleton);
     super(
       `${describeKey(key)} is scoped and cannot be resolved outside a scope` +
         (path.length > 0 ? ` (while resolving ${formatPath(path)})` : '') +
-        '. Resolve it from container.createScope(), and do not depend on it from a singleton.',
+        (holder === undefined
+          ? '. Resolve it from container.createScope().'
+          : `. ${holder} is a singleton, so it can't depend on it: register ${holder} as scoped.`),
       { sites },
     );
   }

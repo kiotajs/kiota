@@ -16,8 +16,8 @@ The core has no dependencies and imports no framework, so an app on another engi
 Create an `Application` with the engine that serves it, add routes (here through a [module](modules.md)), and start it:
 
 ```ts
-import { Application } from '@kiotajs/core';
-import { ExpressEngine, type ExpressModule } from '@kiotajs/express';
+import { Application, type Module } from '@kiotajs/core';
+import { ExpressEngine } from '@kiotajs/express';
 
 class Greeter {
   greet(name: string): string {
@@ -26,7 +26,7 @@ class Greeter {
 }
 
 // A module: the services and routes of one feature.
-const greetings: ExpressModule = (app) => {
+const greetings: Module = (app) => {
   app.container.class(Greeter);
   app.get('/hello/:name', ({ params, scope }) =>
     scope.get(Greeter).greet(params.name),
@@ -59,8 +59,7 @@ gracefully.
 | `stopTimeout`        | `number`            | `10_000`          | Milliseconds `stop` waits for requests in flight before closing their connections; `Infinity` for no limit.                                                                                                   |
 | `bodyLimit`          | `number \| string`  | `'1mb'`           | The largest [request body](requests.md#the-body-limit) the application reads; a route's own `bodyLimit` replaces it.                                                                                          |
 | `config`             | `ConfigSources`     | `process.env`     | Where `app.config` reads configuration from: one source, or a list merged in order.                                                                                                                           |
-| `log`                | `Logger`            | `consoleLogger()` | Where the app reports; `app.log`, and `Log` in the container.                                                                                                                                                 |
-| `buildScoped`        | `boolean`           | `false`           | Also build each scoped service once on start (see [Build scoped services at start](lifecycle.md#build-scoped-services-at-start)).                                                                             |
+| `log`                | `Logger`            | `consoleLogger()` | Where the app reports; `app.log`, and `LoggerKey` in the container.                                                                                                                                           |
 | `onResponseMismatch` | `'throw' \| 'warn'` | `'throw'`         | What a response that doesn't match its schema does: fail the request, or log a warning and go out as it is (see [Check responses against their schemas](responses.md#check-responses-against-their-schemas)). |
 
 Settings of your own, such as a database URL, come from [Configuration](configuration.md).
@@ -74,9 +73,10 @@ Settings of your own, such as a database URL, come from [Configuration](configur
 | `NodeEngine`    | `@kiotajs/core/node` | The HTTP server of Node.js, and nothing else. See [Node engine](node.md).                  |
 | `TestEngine`    | `@kiotajs/testing`   | Nothing: requests are calls in memory. See [Testing](testing.md#testing-without-a-server). |
 
-Code written against `Call`, `Module` and the other core types with no engine named runs on any engine. Code that
-needs the engine's own request or response names the engine, such as `Call<ExpressEngine>` or `ExpressModule`, and
-`call.request` and `call.response` are then typed as Express's.
+The core's types name no engine, so handlers, interceptors and modules run on any. Code that needs the engine's own
+request or response takes it from the request's scope under the engine's key, such as `ExpressRequestKey` (see
+[The engine's own objects](handlers.md#the-engines-own-objects)). What else an engine has, such as the Express app, is on
+the engine: `app.engine.express`.
 
 Choose Express for its middleware and the code you already have, and Fastify for its plugins, such as
 [`@fastify/websocket`](https://github.com/fastify/fastify-websocket) or

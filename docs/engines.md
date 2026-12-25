@@ -14,11 +14,11 @@ on each.
 
 ## The engine
 
-An engine implements `HttpEngine<Req, Res>`, where `Req` and `Res` are its server's own request and response objects:
+An engine implements `HttpEngine`:
 
 | Member                      | What it does                                                                                                                                                                                                                                   |
 | --------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `requestKey`, `responseKey` | The keys each request's scope holds the request and response under.                                                                                                                                                                            |
+| `requestKey`, `responseKey` | The keys of the server's own request and response objects, for the scope of each request: `new Token<IncomingMessage>('node:http.Request')`.                                                                                                   |
 | `start(app, options)`       | Listen on `options.port` and `options.host`, give each request to `app`, and resolve to `{ host, port }`, with `secure: true` for HTTPS.                                                                                                       |
 | `stop(options?)`            | Stop listening, close keep-alive connections as their requests end, and resolve once requests in flight are done; after `options.timeout` ms, close their connections. Called after a start that failed too, to release what the engine holds. |
 
@@ -40,7 +40,7 @@ import type { HttpApp } from '@kiotajs/core/engine';
 import { NodeExchange } from '@kiotajs/core/node';
 
 function serve(
-  app: HttpApp<IncomingMessage, ServerResponse>,
+  app: HttpApp,
   request: IncomingMessage,
   response: ServerResponse,
 ): void {
@@ -53,12 +53,12 @@ One on a framework puts the framework's error handling between the two, as `Expr
 
 ## The exchange
 
-For each request, the engine makes an `HttpExchange<Req, Res>`: the request as it came, and a way to send the response the
+For each request, the engine makes an `HttpExchange`: the request as it came, and a way to send the response the
 application decided on. A class suits it, with getters for what most requests never ask for:
 
 | Member                | What it is                                                                                                                                                                                                                                                                                                                                                                     |
 | --------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
-| `request`, `response` | The server's own objects: `call.request` and `call.response`.                                                                                                                                                                                                                                                                                                                  |
+| `request`, `response` | The server's own objects, which the scope holds under `requestKey` and `responseKey`.                                                                                                                                                                                                                                                                                          |
 | `method`, `url`       | The method in capitals, and the URL as it came, such as `/users/7?page=2`.                                                                                                                                                                                                                                                                                                     |
 | `headers`             | The request's `Headers`. Read at most once.                                                                                                                                                                                                                                                                                                                                    |
 | `body`                | The body, unread, as a `BodySource` (below), or `undefined` for a request without one.                                                                                                                                                                                                                                                                                         |
@@ -123,32 +123,23 @@ check throws an `EngineCheckError` that names what differed.
 `TestEngine` (`packages/testing/src/engine.ts`) is an engine without a server, `NodeEngine` (`packages/core/src/node`)
 the smallest on one, and `packages/express` and `packages/fastify` have those on a framework.
 
-## For test tools
+## Errors of the server's own
 
-`@kiotajs/core/engine` also has the core's own request plumbing, for a tool that does part of the app's work itself:
-
-- `createCall(source, { scope, log, input? })` builds a `Call` the way the app builds one, from a `CallSource`
-  (`request`, `response`, `method`, `path`, `params`, `query`, `headers`, `signal`, `readBody` and `readRawBody`), and
-  returns it with `headers()`, what its `setHeader` and `appendHeader` gave. `testCall` is made with it, so a unit test's
-  call behaves as a request's.
-- `parsePath(text)` reads a route path into its `segments`, each a `literal`, a `param` or a last `wildcard`.
-  `@kiotajs/openapi` writes its paths from them.
-- `toClientHttpError(error)` gives an error a server's middleware or plugins threw as the `HttpError` to answer it with,
-  when it is the client's: one with a `4xx` `status` or `statusCode`. Otherwise `undefined`.
+`toClientHttpError(error)`, in `@kiotajs/core/engine`, gives an error a server's middleware or plugins threw as the
+`HttpError` to answer it with, when it is the client's: one with a `4xx` `status` or `statusCode`. Otherwise
+`undefined`.
 
 ## Types
 
-| Type                                            | Description                                                                               |
-| ----------------------------------------------- | ----------------------------------------------------------------------------------------- |
-| `HttpEngine<Req, Res>`, `HttpApp<Req, Res>`     | What an engine implements, and what it gives requests to.                                 |
-| `HttpExchange<Req, Res>`, `BodySource`          | One request as the engine hands it over, and its body.                                    |
-| `EncodedResponse`, `BodyStream`                 | `{ status, headers, body }`, as `send` gets it; a body that is a stream or a `Blob`.      |
-| `RequestOf<E>`, `ResponseOf<E>`                 | The request and response objects of engine `E`, such as Express's for an `ExpressEngine`. |
-| `ListenOptions`                                 | `{ port?, host? }`, for `start`; `port` defaults to `0`, any free port.                   |
-| `StopOptions`                                   | `{ timeout? }`, for `stop`: milliseconds to wait for requests in flight.                  |
-| `ListenAddress`                                 | `{ host, port, secure? }`, where the engine listens, as its `start` resolves.             |
-| `HttpMethod`                                    | `'GET' \| 'POST' \| 'PUT' \| 'PATCH' \| 'DELETE' \| 'HEAD' \| 'OPTIONS'`                  |
-| `CallSource`, `CreateCallOptions`, `EngineCall` | What `createCall` reads, its options, and what it returns: `{ call, headers }`.           |
-| `EngineHarness`, `EngineCheck`                  | `{ create, send? }` for `engineChecks`, and `{ name, run }`, one check it returns.        |
-| `EngineCheckRequest`, `EngineCheckResponse`     | What a harness's `send` receives and resolves to.                                         |
-| `EngineCheckError`                              | Thrown by a check the engine fails.                                                       |
+| Type                                        | Description                                                                          |
+| ------------------------------------------- | ------------------------------------------------------------------------------------ |
+| `HttpEngine`, `HttpApp`                     | What an engine implements, and what it gives requests to.                            |
+| `HttpExchange`, `BodySource`                | One request as the engine hands it over, and its body.                               |
+| `EncodedResponse`, `BodyStream`             | `{ status, headers, body }`, as `send` gets it; a body that is a stream or a `Blob`. |
+| `ListenOptions`                             | `{ port?, host? }`, for `start`; `port` defaults to `0`, any free port.              |
+| `StopOptions`                               | `{ timeout? }`, for `stop`: milliseconds to wait for requests in flight.             |
+| `ListenAddress`                             | `{ host, port, secure? }`, where the engine listens, as its `start` resolves.        |
+| `HttpMethod`                                | `'GET' \| 'POST' \| 'PUT' \| 'PATCH' \| 'DELETE' \| 'HEAD' \| 'OPTIONS'`             |
+| `EngineHarness`, `EngineCheck`              | `{ create, send? }` for `engineChecks`, and `{ name, run }`, one check it returns.   |
+| `EngineCheckRequest`, `EngineCheckResponse` | What a harness's `send` receives and resolves to.                                    |
+| `EngineCheckError`                          | Thrown by a check the engine fails.                                                  |

@@ -12,10 +12,9 @@ npm install --save-dev @kiotajs/testing
   in production, engine, scopes, hooks and disposal included, so a test covers all of it. `client.close()` stops the app
   (see [Stopping the app](#stopping-the-app)).
 - **`testCall(options?)`** makes a `Call` to hand a handler or an interceptor directly, without an app or an engine:
-  `options.method`, `path`, `params`, `query` and `headers` are what the call reports of the request , `options.body` is what `readBody` checks (with the same
+  `options.method`, `path`, `params`, `query` and `headers` are what the call reports of the request, `options.body` is what `readBody` checks (with the same
   `400` as a request), `options.input` is the route's checked input, and `options.container` is where its scope comes
-  from. `options.request` and `options.response` are the engine's objects, for code that reads them.
-  `call.dispose()` disposes the scope.
+  from. `call.dispose()` disposes the scope.
 - **`TestEngine`** is an engine that serves the app in memory, with no server, socket or web framework (see
   [below](#testing-without-a-server)).
 - **`testLogger(options?)`** is a logger that records what the app logs, for a test to check or to show when it fails
@@ -71,8 +70,8 @@ path, options?)` or its shortcuts `get`, `post`, `put`, `patch` and `delete`. `o
 value, which arrives as the JSON it would be sent as (a `Date` as a string), and `options.headers` the headers; abort
 `options.signal` to act as a client that goes away (`call.signal` follows it). Each resolves to the response as a client
 reads it, `{ sent, status, headers, body }`: the headers by lower-case name, and the body by its content type, so the
-value of JSON, a string for text, and otherwise a `Uint8Array`. It needs no web framework, so it fits a
-[`Module`](modules.md) written for any engine.
+value of JSON, a string for text, and otherwise a `Uint8Array`. It needs no web framework, so it fits a unit
+test of a [module](modules.md).
 
 Everything is as on a server, since the application itself matches routes, checks bodies and encodes responses. Only an
 error the app doesn't answer differs: it rejects the call, so the test sees it rather than a `500`.
@@ -85,26 +84,22 @@ import { TestEngine } from '@kiotajs/testing';
 const notes: Module = (app) => {
   const saved: string[] = [];
   app
-    .post(
-      '/notes',
-      ({ input }) => {
-        saved.push(input.body.text);
-        return reply(
-          201,
-          { id: saved.length },
-          { location: `/notes/${String(saved.length)}` },
-        );
-      },
-      { body: z.object({ text: z.string() }) },
-    )
+    .post('/notes', { body: z.object({ text: z.string() }) }, ({ input }) => {
+      saved.push(input.body.text);
+      return reply(
+        201,
+        { id: saved.length },
+        { location: `/notes/${String(saved.length)}` },
+      );
+    })
     .get(
       '/notes/:id',
+      { params: z.object({ id: z.coerce.number() }) },
       ({ input }) => {
         const text = saved[input.params.id - 1];
         if (text === undefined) throw new HttpError(404);
         return { text };
       },
-      { params: z.object({ id: z.coerce.number() }) },
     );
 };
 
@@ -127,16 +122,17 @@ its `content-type` in `options.headers`. A stream a handler returns is read to i
 the app starts and after it stops; `stop` waits for the calls in flight, and `stop({ timeout })` rejects those still
 running after the timeout, as a server closes their connections.
 
-A handler that responds itself sets the response's fields, `sent` included, through `call.response` (`TestResponse`),
-before it returns. The request and response are in each scope under `TestEngineRequest` and `TestEngineResponse`. Use
+The scope of each request holds the engine's own request and response (a `TestRequest` and a `TestResponse`) under
+`TestRequestKey` and `TestResponseKey`. A handler that responds itself sets the response's fields, `sent` included,
+before it returns. Use
 `testClient` with the real engine when what the server does matters: Express middleware or Fastify plugins, real HTTP.
 
 ## Checking the log
 
 The app logs to `console` by default (through `consoleLogger()`), in tests too. Pass a
 `testLogger()` as the app's `log` to keep what it logs: `log.lines()` returns each message as `level: message` (or only
-those of one level, `log.lines('error')`), and `log.entries` holds the data passed with each, such as the error a
-request failed with. `log.clear()` forgets them. With `{ print: 'warn' }` it also writes warnings and errors to the
+those of one level, `log.lines('error')`), and `log.entries` holds the fields of each too, such as the error a request
+failed with, under `err`. `log.clear()` forgets them. With `{ print: 'warn' }` it also writes warnings and errors to the
 console as they come, which shows why a test got a `500` without changing the test. It records from `debug` up; pass
 `{ level: 'trace' }` to also keep what the app [traces](logging.md#tracing), such as which route a request matched.
 
@@ -159,8 +155,8 @@ try {
 }
 
 console.log(log.lines());
-// [ 'info: Listening on http://127.0.0.1:3000', 'error: A request failed:' ]
-console.log((log.entries[1]?.data[0] as Error).message); // The database is down
+// [ 'info: Listening on http://127.0.0.1:3000', 'error: A request failed' ]
+console.log((log.entries[1]?.fields.err as Error).message); // The database is down
 ```
 
 ## Unit tests
@@ -172,16 +168,16 @@ interceptor, `next` can be a stub `Handler`:
 import {
   HttpError,
   type Call,
-  type HttpEngine,
   type Interceptor,
   type Handler,
 } from '@kiotajs/core';
 import { testCall } from '@kiotajs/testing';
 
-class UserHandler implements Handler {
+type WithId = { params: { id: string } };
+
+class UserHandler implements Handler<WithId> {
   constructor(private readonly names: ReadonlyMap<string, string>) {}
-  handle({ params }: Call<HttpEngine, { readonly id: string }>): unknown {
-    const { id } = params;
+  handle({ params: { id } }: Call<WithId>): unknown {
     const name = this.names.get(id);
     if (name === undefined) throw new HttpError(404);
     return { id, name };
@@ -208,8 +204,9 @@ For a handler of a route that [declares its input](requests.md#declare-the-input
 route's schemas would have returned as `options.input`, such as `{ params: { id: 7 }, body: { text: 'hi' } }`: the
 call takes its type, so it fits the handler.
 
-Code that reads the engine's own `request` needs a fake one in `options.request`, cast to the engine's type, with only
-what the code reads; `testCall<ExpressEngine>({ request })` types it. To replace services in an app test instead,
+Give the call's scope what else the code takes from it. For [the engine's own request](handlers.md#the-engines-own-objects)
+that is a fake one, with only what the code reads: `call.scope.value(ExpressRequestKey, { ip: '::1' } as Request)`. An
+`inject` handler takes its services from the scope as well, so `options.container` holds them. To replace services in an app test instead,
 install the app's modules, then register each test double with `{ override: true }` before the app starts (see
 [Testing with the container](di/testing.md)).
 

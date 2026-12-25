@@ -8,30 +8,37 @@ disposes, and the errors the container throws.
 
 ## Building at startup
 
-`await container.build()` checks the whole container before you serve anything. It builds every singleton, waiting
-for async ones, and follows every alias, then throws a single `ContainerBuildError` that lists every failure. Without it,
-a typo in one registration only surfaces when the first request needs that service.
+`await container.build()` checks the whole container before you serve anything, in two steps:
+
+1. It follows what the registrations [name](#what-build-checks), without running any of your code, and stops there when
+   something is missing, so nothing connects to a database only for the app to fail a moment later.
+2. It builds every singleton, waiting for async ones.
+
+Each step reports all the failures it finds, in one `ContainerBuildError`. Without `build`, a typo in one registration
+only surfaces when the first request needs that service.
 
 ```ts
 import { Container, Token, ContainerBuildError } from '@kiotajs/core';
 
 const DatabaseUrl = new Token<string>('DatabaseUrl');
 class Database {
-  constructor(readonly url: string) {}
-}
-const MainDatabase = new Token<Database>('MainDatabase');
-const Mailer = new Token<unknown>('Mailer');
-const Smtp = new Token<unknown>('Smtp');
-class Cache {
-  constructor() {
-    throw new Error('REDIS_URL is not set');
+  constructor(readonly url: string) {
+    console.log('connecting'); // never: the first step fails
   }
 }
+class Transaction {
+  constructor(readonly db: Database) {}
+}
+class Orders {
+  constructor(readonly transaction: Transaction) {}
+}
+const Mailer = new Token<unknown>('Mailer');
+const Smtp = new Token<unknown>('Smtp');
 
 const container = new Container()
-  .factory(Database, (r) => new Database(r.get(DatabaseUrl))) // DatabaseUrl was never registered
-  .class(Cache)
-  .alias(MainDatabase, Database)
+  .class(Database, [DatabaseUrl]) // DatabaseUrl was never registered
+  .class(Transaction, [Database], { lifetime: 'scoped' })
+  .class(Orders, [Transaction]) // a singleton can't hold a scoped service
   .alias(Mailer, Smtp); // points at nothing
 
 try {
@@ -42,8 +49,8 @@ try {
   // 3 registrations failed to build:
   //   - Database: No service is registered for Token(DatabaseUrl) (while resolving Database). If ...
   //       Database: registered at …
-  //   - Cache: Could not create Cache: REDIS_URL is not set
-  //       Cache: registered at …
+  //   - Orders: Transaction is scoped and cannot be resolved outside a scope (while resolving Orders). Orders is a singleton, ...
+  //       Orders: registered at …
   //   - Token(Mailer): No service is registered for Token(Smtp) (while resolving Token(Mailer)).
   //       Token(Mailer): registered at …
   for (const { key, error: cause } of error.failures) {
@@ -52,19 +59,27 @@ try {
 }
 ```
 
-What it does and doesn't do:
+### What `build` checks
+
+The first step covers every registration, of any lifetime, that says what it needs:
+
+- the keys of `class(ctor, deps)`,
+- the keys of `factory(key, deps, factory)`,
+- the target of an `alias`.
+
+Each must be registered or be one of `scopeKeys` (below), and they must not form a cycle or put a scoped service under a
+singleton. A factory that takes the resolver, `(r) => ...`, says nothing until it runs: a singleton's runs in the second
+step, and a scoped one's on the first request that needs it. So name the dependencies where you can, above all for
+scoped services.
+
+What else it does and doesn't do:
 
 - Each broken service is reported once, under the first registration that needs it, in the order they were registered.
-- Aliases are followed, not built through: an alias passes as long as its chain ends at a registration. `MainDatabase`
-  above passes, since `Database` is registered; `Database` itself is what fails.
-- Scoped and transient services aren't built by default: that needs a scope, and makes throwaway instances. Pass
-  `buildScoped: true` to build each scoped service too (see below). Transient services are never built; resolve one
-  yourself to check it, for example in a test. A class registered with its dependencies, `class(X, [A, B])`, is still
-  checked without building: each key it names must be registered (or one of `scopeKeys`).
+- Scoped and transient services aren't built: that needs a scope. Resolve one in a test to run its factory.
 - The singletons it builds stay cached, as if you had resolved them, and are disposed with the container.
 - It throws `DisposedError` if the container is, or becomes, disposed while it runs.
-- An alias to a key that only scopes provide, with `scope.value`, points at nothing as far as the container knows. Name
-  such keys in `scopeKeys`, and an alias whose chain ends at one counts as resolving:
+- A key that only scopes provide, with `scope.value`, isn't registered as far as the container knows. Name such keys in
+  `scopeKeys`, and a scoped service or an alias can need one:
 
   ```ts
   import { Container, Token } from '@kiotajs/core';
@@ -73,65 +88,24 @@ What it does and doesn't do:
     readonly id: string;
   }
   const RequestToken = new Token<Request>('Request');
+  const RequestId = new Token<string>('RequestId');
 
-  const CurrentRequest = new Token<Request>('CurrentRequest');
-
-  const container = new Container().alias(CurrentRequest, RequestToken);
+  const container = new Container().factory(
+    RequestId,
+    [RequestToken],
+    (request) => request.id,
+    { lifetime: 'scoped' },
+  );
 
   await container.build({ scopeKeys: [RequestToken] }); // passes
 
   const scope = container.createScope().value(RequestToken, { id: 'r1' });
   try {
-    console.log(scope.get(CurrentRequest).id); // r1
+    console.log(scope.get(RequestId)); // r1
   } finally {
     await scope.dispose();
   }
   ```
-
-### Building scoped services
-
-With `buildScoped: true`, `build` also builds each scoped service once, after the singletons, in a throwaway scope that
-it disposes right after. Each key in `scopeKeys` gets a stand-in there, since no real request exists yet. A service
-whose factory only stores the stand-in, or passes it on, is checked like any other; one that uses it while it is built,
-by reading a property, can only be built by a real scope, so it is skipped rather than reported. A key a scoped service
-needs that is neither registered nor in `scopeKeys` is reported as missing:
-
-```ts
-import { Container, Token, ContainerBuildError } from '@kiotajs/core';
-
-interface Request {
-  readonly userId: string;
-}
-const RequestToken = new Token<Request>('Request');
-const Db = new Token<unknown>('Db');
-const UserId = new Token<string>('UserId');
-
-class Orders {
-  constructor(
-    private readonly request: Request,
-    readonly db: unknown,
-  ) {}
-}
-
-const container = new Container()
-  .factory(Orders, (r) => new Orders(r.get(RequestToken), r.get(Db)), {
-    lifetime: 'scoped',
-  })
-  // Reads the request as it is built: skipped.
-  .factory(UserId, (r) => r.get(RequestToken).userId, { lifetime: 'scoped' });
-
-try {
-  await container.build({ buildScoped: true, scopeKeys: [RequestToken] });
-} catch (error) {
-  if (!(error instanceof ContainerBuildError)) throw error;
-  console.log(error.message.split('\n')[1]);
-  // - Orders: No service is registered for Token(Db) (while resolving Orders).
-}
-```
-
-Building a scoped service runs its factory, and disposing the throwaway scope runs its dispose hook, so turn this on
-when those are cheap and free of side effects, as constructors that only store their dependencies are. A dispose hook
-that fails is reported too.
 
 ## Observing creation and disposal
 

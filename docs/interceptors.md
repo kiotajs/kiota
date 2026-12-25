@@ -11,13 +11,13 @@ change the response. Use it for what many routes share, such as authentication, 
 `Handler` for the rest of the chain: `next.handle(call)` runs the next interceptor and finally the handler, and
 resolves to what it returned. Return that, or something else to replace the response; skip `next` to answer without the
 handler. What you pass to `next.handle` is the call the rest sees, so an interceptor can hand on a changed one
-(`{ ...call, request }`); `readBody` still reads the request the engine received. The first
+(`{ ...call, params }`); `readBody` still reads the request the engine received. The first
 interceptor added is the outermost, and they all run inside the request's scope, so they can resolve from it too.
 
 Because `next` is a plain `Handler`, a test can call an interceptor with a stub (see [Testing](testing.md)).
 
 ```ts
-import { Application } from '@kiotajs/core';
+import { Application, HttpError } from '@kiotajs/core';
 import { ExpressEngine } from '@kiotajs/express';
 import { testClient } from '@kiotajs/testing';
 
@@ -27,8 +27,7 @@ const app = new Application(new ExpressEngine())
   // Turn away requests without a key, before the handler runs.
   .intercept((call, next) => {
     if (call.headers.get('x-api-key') !== 'secret') {
-      call.response.status(401);
-      return 'unauthorized';
+      throw new HttpError(401);
     }
     return next.handle(call);
   })
@@ -36,7 +35,7 @@ const app = new Application(new ExpressEngine())
 
 const client = await testClient(app);
 try {
-  console.log(await (await client.get('/me')).json()); // { data: 'unauthorized' }
+  console.log((await client.get('/me')).status); // 401
   const me = await client.get('/me', { headers: { 'x-api-key': 'secret' } });
   console.log(await me.json()); // { data: { name: 'kiota' } }
 } finally {
@@ -166,11 +165,42 @@ try {
 
 Put the interceptor on the app, or on the group of routes whose handlers need the value, rather than on each route: a
 handler that asks for the user on a route without the interceptor fails on every request with `NotRegisteredError`,
-which `start` can't see coming, since the value only exists while a request runs. `app.declareScopeValue(key)` names
-the key, so that `start` with [`buildScoped`](lifecycle.md#build-scoped-services-at-start) can check the scoped
-services that need it. The handler must be `scoped` (or
+which `start` can't see coming, since the value only exists while a request runs. `app.declareScopeValue(key)` says that
+requests will have the key, so that `start` accepts the scoped services and `inject` functions that name it. The handler must be `scoped` (or
 resolve the value from `call.scope`), since a singleton is built once, outside any request. Forget it, and `start` fails
 with a `ContainerBuildError` that says to make the handler scoped.
+
+## Go by the route
+
+`call.route` is the route that answers the request, as [`app.routes()`](routing.md) lists it: its `method`, its `path` as
+you wrote it, and its `docs`. So one interceptor on the app can treat routes by what they say of themselves, such as
+checking the user on each route whose [`docs.security`](openapi.md) isn't empty, or label a metric with `/users/:id`
+rather than with each URL. It is `undefined` for a request no route matched.
+
+```ts
+import { Application, HttpError } from '@kiotajs/core';
+import { TestEngine } from '@kiotajs/testing';
+
+const engine = new TestEngine();
+const app = new Application(engine)
+  .intercept((call, next) => {
+    // `[]` documents a route that anyone can call.
+    const open = call.route?.docs.security?.length === 0;
+    if (!open && !call.headers.has('authorization')) throw new HttpError(401);
+    return next.handle(call);
+  })
+  .get('/status', { docs: { security: [] } }, () => 'up')
+  .get('/orders/:id', ({ route }) => route?.path);
+try {
+  await app.start();
+  console.log((await engine.get('/status')).body); // up
+  console.log((await engine.get('/orders/7')).status); // 401
+  const headers = { authorization: 'Bearer abc' };
+  console.log((await engine.get('/orders/7', { headers })).body); // /orders/:id
+} finally {
+  await app.stop();
+}
+```
 
 ## For a route or a group
 

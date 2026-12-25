@@ -31,11 +31,26 @@ It refuses `bodyLimit`, for which the application has its [own option](requests.
 since the application answers those errors, and `http2`. `routerOptions` are for the routes you add to `engine.fastify`:
 the application matches its own.
 
-`FastifyRequestKey` and `FastifyReplyKey` are the tokens for the current request and reply, `FastifyModule` is
-`Module<FastifyEngine>`, a module whose `app.engine` is the `FastifyEngine` (so `app.engine.fastify.register(...)` adds a
-plugin), and `FastifyRoutes<Prefix>` is `Routes<Prefix, FastifyEngine>`, for a function that adds a group's routes (see
-[Split routes across files](routing.md#split-routes-across-files)). In a handler, `call.request` is Fastify's request
-and `call.response` its reply.
+Each request's scope holds Fastify's own request and reply, under `FastifyRequestKey` and `FastifyReplyKey`. Take them
+with [`inject`](handlers.md#functions-with-inject), or with `call.scope.get(...)`:
+
+```ts
+import { Application, inject } from '@kiotajs/core';
+import { FastifyEngine, FastifyRequestKey } from '@kiotajs/fastify';
+import { testClient } from '@kiotajs/testing';
+
+const app = new Application(new FastifyEngine()).get(
+  '/ip',
+  inject([FastifyRequestKey], (request) => request.ip),
+);
+
+const client = await testClient(app);
+try {
+  console.log(await (await client.get('/ip')).text()); // 127.0.0.1
+} finally {
+  await client.close();
+}
+```
 
 ## Plugins and hooks
 
@@ -45,15 +60,12 @@ own. This one answers CORS preflight requests, with [`@fastify/cors`](https://gi
 ```ts
 import cors from '@fastify/cors';
 import { Application } from '@kiotajs/core';
-import { FastifyEngine, type FastifyModule } from '@kiotajs/fastify';
+import { FastifyEngine } from '@kiotajs/fastify';
 import { testClient } from '@kiotajs/testing';
 
-const crossOrigin: FastifyModule = (app) => {
-  app.engine.fastify.register(cors, { origin: 'https://shop.example.com' });
-};
-const app = new Application(new FastifyEngine())
-  .install(crossOrigin)
-  .get('/products', () => [{ id: 1 }]);
+const engine = new FastifyEngine();
+engine.fastify.register(cors, { origin: 'https://shop.example.com' });
+const app = new Application(engine).get('/products', () => [{ id: 1 }]);
 
 const client = await testClient(app);
 try {
@@ -96,20 +108,27 @@ import type { FastifyReply, FastifyRequest } from 'fastify';
 import {
   Application,
   HttpError,
+  inject,
   type InterceptorFunction,
 } from '@kiotajs/core';
-import { FastifyEngine } from '@kiotajs/fastify';
+import {
+  FastifyEngine,
+  FastifyReplyKey,
+  FastifyRequestKey,
+} from '@kiotajs/fastify';
 import { testClient } from '@kiotajs/testing';
 
 type Hook = (request: FastifyRequest, reply: FastifyReply) => Promise<unknown>;
 
 /** Runs a Fastify hook, then the route unless the hook answered. */
-const hook =
-  (run: Hook): InterceptorFunction<FastifyEngine> =>
-  async (call, next) => {
-    await run(call.request, call.response);
-    return call.response.sent ? undefined : next.handle(call);
-  };
+const hook = (run: Hook): InterceptorFunction =>
+  inject(
+    [FastifyRequestKey, FastifyReplyKey],
+    async (request, reply, call, next) => {
+      await run(request, reply);
+      return reply.sent ? undefined : next.handle(call);
+    },
+  );
 
 const engine = new FastifyEngine();
 // Awaited, so that Fastify has loaded the plugin, and `rateLimit` is there.
@@ -126,7 +145,7 @@ const members = hook((request) =>
 );
 
 const app = new Application(engine)
-  .post('/login', () => 'welcome', { interceptors: [limited] })
+  .post('/login', { interceptors: [limited] }, () => 'welcome')
   .group('/members', (group) => {
     group.intercept(members);
     group.get('/news', () => 'news');
@@ -183,8 +202,8 @@ engine.fastify.addContentTypeParser(
 );
 const app = new Application(engine).post(
   '/contact',
-  ({ input }) => `Thanks, ${input.body.name}`,
   { body: z.object({ name: z.string() }) },
+  ({ input }) => `Thanks, ${input.body.name}`,
 );
 
 const client = await testClient(app);

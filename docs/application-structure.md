@@ -34,7 +34,6 @@ import {
   reply,
   service,
   type Call,
-  type HttpEngine,
   type Interceptor,
   type Module,
   type Handler,
@@ -59,22 +58,25 @@ export class UserRepository {
   }
 }
 
-// users/handlers.ts: singletons that read the request from the call.
+// users/schemas.ts: what the routes take and send.
 const NewUser = z.object({ name: z.string().min(1) });
+const User = z.object({ id: z.string(), name: z.string() });
 
-export class CreateUserHandler implements Handler {
+// users/handlers.ts: singletons that read the request from the call.
+type NewUserCall = Call<{ input: { body: z.infer<typeof NewUser> } }>;
+
+export class CreateUserHandler {
   constructor(private readonly users: UserRepository) {}
-  async handle(call: Call): Promise<unknown> {
-    const { name } = await call.readBody(NewUser);
+  handle({ input }: NewUserCall) {
+    const { name } = input.body;
     const id = this.users.add(name);
     return reply(201, { id, name }, { location: `/users/${id}` });
   }
 }
 
-export class GetUserHandler implements Handler {
+export class GetUserHandler {
   constructor(private readonly users: UserRepository) {}
-  handle({ params }: Call<HttpEngine, { readonly id: string }>): unknown {
-    const { id } = params;
+  handle({ params: { id } }: Call<{ params: { id: string } }>) {
     return { id, name: this.users.get(id) };
   }
 }
@@ -88,7 +90,7 @@ export class RequireUser implements Interceptor {
 }
 
 // users/module.ts: the wiring, and the only place that names lifetimes.
-// A plain Module: nothing here depends on Express.
+// What each handler reads and returns must fit its route, or it won't compile.
 export const users: Module = (app) => {
   app.container
     .class(UserRepository)
@@ -97,10 +99,16 @@ export const users: Module = (app) => {
     .class(RequireUser);
   app.exception(UserNotFoundError, 404).group('/users', (group) => {
     group
-      .post('/', service(CreateUserHandler), {
-        interceptors: [service(RequireUser)],
-      })
-      .get('/:id', service(GetUserHandler));
+      .post(
+        '/',
+        {
+          interceptors: [service(RequireUser)],
+          body: NewUser,
+          responses: { 201: User },
+        },
+        service(CreateUserHandler),
+      )
+      .get('/:id', { responses: { 200: User } }, service(GetUserHandler));
   });
 };
 

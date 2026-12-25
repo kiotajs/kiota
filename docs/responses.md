@@ -7,12 +7,10 @@ response. This page covers both, setting the status and headers, and hooks that 
 
 ## Return a value
 
-A handler receives the `Call`: what it needs to read the request on any engine (`method`, `path`, `params`, `query`,
-`headers`, `input` and `readBody`, see [Reading the request](requests.md#reading-the-request)), the
-request's `scope`, and the engine's own `request` and `response` for the rest. **What it returns is the response**, and
-it is sent with any status or headers the handler set on `call.response`. To set the status and headers on
-any engine, return `reply(status, body?, headers?)`: `reply(201, user)`, `reply(204)`. A handler that throws an
-`HttpError` answers with that error (see [Handling errors](errors.md)).
+A handler receives the `Call`, which [reads the request](requests.md#reading-the-request) and holds its `scope`. **What
+it returns is the response.** To set the status and headers too, return `reply(status, body?, headers?)`: `reply(201,
+user)`, `reply(204)`. Those the handler set on [the engine's own response](handlers.md#the-engines-own-objects) are sent
+as well. A handler that throws an `HttpError` answers with that error (see [Handling errors](errors.md)).
 
 The value decides the body, the same way on every engine:
 
@@ -61,12 +59,12 @@ try {
 ```
 
 Setting a name again replaces its value; names ignore case. A header the response sets itself wins: a `reply`'s
-`headers`, an `HttpError`'s `headers`, Problem Details' `content-type`, or one the handler set on `call.response`. A name
+`headers`, an `HttpError`'s `headers`, Problem Details' `content-type`, or one the handler set on the engine's response. A name
 or value HTTP can't carry, such as one with a line break or a character beyond Latin-1, throws where it is set, and so
 do `content-length` and `transfer-encoding`, which follow from each body. A `content-type` set this way goes on every response that doesn't set its own, JSON
 ones included, so set it only where that is what you want. The headers aren't sent by a handler that responds itself
-through `call.response`, nor with the `500` for [an error nothing answers](errors.md#errors-nothing-answers); set them on
-`call.response` there.
+through the engine's response, nor with the `500` for [an error nothing answers](errors.md#errors-nothing-answers); set
+them on that response there.
 
 `call.appendHeader(name, value)` adds a value beside the others rather than give a default, for headers that may repeat:
 two cookies, or another `vary` or `link`. A `reply` takes an array for the same: `{ 'set-cookie': ['a=1', 'b=2'] }`.
@@ -106,7 +104,7 @@ try {
 
 ## Respond yourself
 
-A handler can respond itself through `call.response`. When it has done so by the time it returns, it can return
+A handler can respond itself through [the engine's own response](handlers.md#the-engines-own-objects). When it has done so by the time it returns, it can return
 nothing. **When it responds later** (such as with `response.sendFile(...)`, which sends the file once it has read it, or
 in a callback), **it returns `respondsItself`**, so the application sends nothing. The app waits for that response to finish (or
 the client to go away) before it runs [response hooks](#response-hooks) and closes the request's scope, so a response
@@ -116,8 +114,8 @@ A handler that returns nothing (`undefined`) and hasn't responded is answered wi
 it set, and no body), so a forgotten `return` never leaves the client waiting.
 
 ```ts
-import { Application, reply, respondsItself } from '@kiotajs/core';
-import { ExpressEngine } from '@kiotajs/express';
+import { Application, inject, reply, respondsItself } from '@kiotajs/core';
+import { ExpressEngine, ExpressResponseKey } from '@kiotajs/express';
 import { testClient } from '@kiotajs/testing';
 
 const app = new Application(new ExpressEngine())
@@ -129,13 +127,19 @@ const app = new Application(new ExpressEngine())
   .delete('/users/:id', () => {
     // Deleted: nothing to send, so the client gets 204.
   })
-  .get('/teapot', ({ response }) => {
-    response.status(418).send("I'm a teapot");
-  })
-  .get('/later', ({ response }) => {
-    setTimeout(() => response.send('done'), 10);
-    return respondsItself;
-  });
+  .get(
+    '/teapot',
+    inject([ExpressResponseKey], (response) => {
+      response.status(418).send("I'm a teapot");
+    }),
+  )
+  .get(
+    '/later',
+    inject([ExpressResponseKey], (response) => {
+      setTimeout(() => response.send('done'), 10);
+      return respondsItself;
+    }),
+  );
 
 const client = await testClient(app);
 try {
@@ -156,8 +160,8 @@ time, from the handler's return type, and at run time, from the body it sends.
 
 ### At compile time
 
-A function handler or a handler object whose route documents a status with a schema has its return type checked
-against it, as JSON sends it: a plain value against the `200` schema, and `reply(status, body)` against its status's
+A handler of any kind, a function, an object or a `service(...)` class, whose route documents a status with a schema has
+its return type checked against it, as JSON sends it: a plain value against the `200` schema, and `reply(status, body)` against its status's
 schema (`reply` keeps the status in its type). A `Date`, or anything with `toJSON`, counts as what `toJSON` returns, so
 a `Date` fits `z.iso.datetime()`; `undefined` properties count as left out, and `undefined` items in an array as
 `null`. A handler that doesn't fit fails to
@@ -181,20 +185,20 @@ const orders = new Map<string, OrderRow>([
 const app = new Application(new TestEngine())
   .get(
     '/orders/:id',
+    { responses: { 200: Order, 404: { description: 'No such order' } } },
     ({ params }) => {
       const order = orders.get(params.id);
       if (order === undefined) throw new HttpError(404);
       return order; // fits Order: placedAt is sent as an ISO string
     },
-    { responses: { 200: Order, 404: { description: 'No such order' } } },
   )
-  .post('/orders', () => reply(201, { id: 'o2', placedAt: new Date() }), {
-    responses: { 201: Order },
-  });
+  .post('/orders', { responses: { 201: Order } }, () =>
+    reply(201, { id: 'o2', placedAt: new Date() }),
+  );
 
 // Each of these fails to compile:
-// app.get('/bad', () => ({ id: 1 }), { responses: { 200: Order } });
-// app.post('/bad', () => reply(201, 'o2'), { responses: { 201: Order } });
+// app.get('/bad', { responses: { 200: Order } }, () => ({ id: 1 }));
+// app.post('/bad', { responses: { 201: Order } }, () => reply(201, 'o2'));
 console.log(app.routes().length); // 2
 ```
 
@@ -241,12 +245,13 @@ const fromCache = (): unknown => ({ id: 42 });
 const engine = new TestEngine();
 const app = new Application(engine)
   // A Date is checked as the string JSON makes of it, so this passes.
-  .get('/orders/o1', () => ({ id: 'o1', placedAt: new Date() }), {
-    responses: { 200: Order },
-  })
-  .post('/orders', () => reply(201, fromCache()), {
-    responses: { 201: Order },
-  });
+  .get('/orders/o1', { responses: { 200: Order } }, () => ({
+    id: 'o1',
+    placedAt: new Date(),
+  }))
+  .post('/orders', { responses: { 201: Order } }, () =>
+    reply(201, fromCache()),
+  );
 await app.start();
 try {
   console.log((await engine.get('/orders/o1')).status); // 200
@@ -275,8 +280,8 @@ What is checked:
   rather than a copy, isn't noticed.
 - **Only a status the route documents with a schema**, its own or its groups'. Other statuses, the `default` entry,
   empty bodies, binary bodies (a `Buffer` or `Uint8Array`) and streams are left alone. A string is checked as it is.
-  Nor is anything checked that is never sent (a value returned after the handler answered through `call.response`
-  itself), nor the Problem Details kiota makes from an `HttpError`, nor the `404` or `405` for unmatched requests.
+  Nor is anything checked that is never sent (a value returned after the handler answered through the
+  engine's response itself), nor the Problem Details kiota makes from an `HttpError`, nor the `404` or `405` for unmatched requests.
 
 Each checked response costs a walk to its JSON form and a run of the schema. Where that matters, on a route that sends
 very large lists, say, document the status without a schema (`{ description }`).
@@ -289,7 +294,7 @@ A route's `responses` say which type a body is sent with, so the document and th
 - without one, `application/problem+json` for a JSON body with an error status (`4xx` or `5xx`), and otherwise the one
   [its value has](#return-a-value).
 
-A type the response sets itself wins: in a `reply`'s headers, through `call.setHeader` or `call.response`, or a `Blob`'s
+A type the response sets itself wins: in a `reply`'s headers, through `call.setHeader` or the engine's response, or a `Blob`'s
 own. A string whose status gives both a schema and a JSON `contentType` is sent as a JSON string, in quotes. Without a
 schema it is sent as it is, for a handler that returns JSON text.
 

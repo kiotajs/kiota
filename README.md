@@ -61,7 +61,6 @@ import {
   service,
   type Call,
   type Module,
-  type Handler,
 } from '@kiotajs/core';
 import { TestEngine } from '@kiotajs/testing';
 
@@ -75,18 +74,26 @@ class Users {
   }
 }
 
-class CreateUser implements Handler {
+const User = z.object({ name: z.string().min(1) });
+
+class CreateUser {
   constructor(private readonly users: Users) {}
-  async handle({ readBody }: Call): Promise<unknown> {
-    const { name } = await readBody(z.object({ name: z.string().min(1) }));
-    this.users.add(name);
-    return reply(201, { name });
+  handle({ input }: Call<{ input: { body: z.infer<typeof User> } }>) {
+    this.users.add(input.body.name);
+    return reply(201, input.body);
   }
 }
 
 const users: Module = (app) => {
   app.container.class(Users).class(CreateUser, [Users]);
-  app.post('/users', service(CreateUser)).exception(DuplicateNameError, 409);
+  // The handler must fit the schemas, both ways, or this doesn't compile.
+  app
+    .post(
+      '/users',
+      { body: User, responses: { 201: User } },
+      service(CreateUser),
+    )
+    .exception(DuplicateNameError, 409);
 };
 
 const engine = new TestEngine();

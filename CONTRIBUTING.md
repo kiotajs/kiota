@@ -46,8 +46,9 @@ with `await using`.
     - `registry.ts`: registrations and the conflict policy; `registration.ts` holds their internal shapes
     - `instance-store.ts`: one container's or scope's instances and its disposal; `disposal.ts` decides who disposes
       what
-    - `build.ts`, `observers.ts`, `check-options.ts`, `guards.ts`: `build()`, `observe()`, option checks, helpers;
-      `site.ts` finds where a registration was made
+    - `build.ts` (`build()`) and `graph.ts` (what it checks before it builds anything); `observers.ts` (`observe()`),
+      `check-options.ts`, `guards.ts`
+    - `site.ts` finds where a registration was made
   - Around the container, the code is in layers that each use only those before them. ESLint enforces it (`layers` in
     `eslint.config.js`).
     - `src/errors.ts` and `src/http/`, what HTTP says, without the app: `path.ts` (the route path syntax, and which paths
@@ -64,18 +65,20 @@ with `await using`.
     - `src/app/request/`, answering one request: `dispatcher.ts` (what an engine calls: finds the route), `source.ts` (what a
       call reads), `call.ts` (`Call`), `headers.ts` (the headers it adds), `chain.ts` (a route's interceptors around its
       handler), `run.ts` (the steps of one request), `exceptions.ts`, `responses.ts` (checking what is sent), `handlers.ts` (the
-      types of handlers, interceptors and hooks), `contract.ts` (what a route promises), `service.ts`, `inject.ts`
-    - `src/app/routing/`, adding routes: `module.ts` (`Routes`, `ApplicationSetup`, `Module`), `route.ts` (route and group
+      types of handlers, interceptors and hooks), `contract.ts` (what a route promises: `RouteInfo`), `service.ts`, `inject.ts`
+    - `src/app/routing/`, adding routes: `route-group.ts` (`RouteGroup`, the types of adding a route), `module.ts` (`ApplicationSetup`, `Module`), `route.ts` (route and group
       options), `check-return.ts` (response schemas checked at compile time), `check-options.ts` (checking and merging
       options), `route-builder.ts` (`RouteBuilder`, which the app extends and a group is), `table.ts` (the routes added)
-    - `src/app/application.ts`: `Application`: configuration and the start/stop lifecycle; `application-options.ts`: its
-      options
+    - `src/app/application.ts`: `Application`, a facade over the container, the routes and `lifecycle.ts`, which starts and
+      stops it; `application-options.ts`: its options
+    - `src/testing/`, the entry `@kiotajs/core/testing`: `testCall`, which needs the core's internals and which
+      `@kiotajs/testing` exports. Apps import it from there
     - `src/index.ts` and `src/engine/index.ts`: the entries `@kiotajs/core` and `@kiotajs/core/engine`
   - `test/di/` has one file per container feature, with shared fixtures; `test/app/` has one file per `Application`
     feature, run on `TestEngine` (`fake-engine.ts` records what the app does with it); `test/http/` tests its parts alone,
     and `test/node/` runs `NodeEngine` over real HTTP; `declarations.test.ts` keeps
     internal modules out of the published types and `entry-points.test.ts` keeps the core free of dependencies
-- `packages/express/` (`@kiotajs/express`): `ExpressEngine` and the `ExpressRequest`/`ExpressResponse` tokens; its tests
+- `packages/express/` (`@kiotajs/express`): `ExpressEngine` and the keys of its request and response; its tests
   run over real HTTP, with `engineChecks` and `testClient`
 - `packages/fastify/` (`@kiotajs/fastify`): `FastifyEngine` (`engine.ts`), with `exchange.ts` (one request and reply) and
   `body.ts` (a body that a plugin decodes); tested the same way
@@ -84,6 +87,7 @@ with `await using`.
 - `packages/openapi/` (`@kiotajs/openapi`): `buildOpenApi` (`document.ts`), the `openapi` module (`module.ts`) and
   JSON Schema conversion and components (`schemas.ts`); its tests check each document with
   an OpenAPI 3.1 validator
+- `codemods/`: scripts that change an app's code for a release, which its changelog names; tested in `test/`
 - `docs/`: the documentation, one page per topic, with the container's pages in `docs/di/`; `test/docs.test.ts`
   type-checks and runs every example in it and in the README, and `test/docs-node.mjs` runs them on plain Node.js
   (both find them with `test/docs-examples.mjs`)

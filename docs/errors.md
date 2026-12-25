@@ -213,7 +213,7 @@ scoped service that fails to dispose, is logged.
 - An error an exception handler throws is mapped too, by its own handler, so a `DbError` handler can rethrow a
   `NotFoundError` and let that handler answer. Each handler runs at most once per request, so one that rethrows its own
   error sends it on to an enclosing group's or the app's handler for it, if there is one.
-- An exception handler that returns nothing and doesn't respond itself through `call.response` hasn't answered: the
+- An exception handler that returns nothing and doesn't respond itself through the engine's response hasn't answered: the
   error is handled as if it had no handler, so an `HttpError` gets its Problem Details and any other error is one
   [nothing answers](#errors-nothing-answers). Logging and returning nothing is safe.
 - A plain value an exception handler returns for an `HttpError` is sent with the error's status. For any other error it

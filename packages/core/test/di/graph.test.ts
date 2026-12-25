@@ -115,7 +115,7 @@ describe('What build checks before it builds', () => {
       [
         'cache',
         expect.stringMatching(
-          /^Token\(request\) is scoped and cannot be resolved outside a scope \(while resolving Token\(cache\) -> Token\(any step\) -> Token\(step\)\)/,
+          /^Token\(request\) is scoped and cannot be resolved outside a scope \(while resolving Token\(cache\) -> Token\(any step\) -> Token\(step\)\)\. Token\(cache\) is a singleton, so it can't depend on it: register Token\(cache\) as scoped\./,
         ),
       ],
     ]);
