@@ -29,7 +29,7 @@ describe('The request view on the call', () => {
         ({ get }) => get ?? [],
       ),
     );
-    expect(getters[0]).toHaveLength(6);
+    expect(getters[0]).toHaveLength(3);
     getters[1]?.forEach((getter, i) => {
       expect(getter).toBe(getters[0]?.[i]);
     });

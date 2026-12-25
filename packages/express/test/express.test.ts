@@ -285,7 +285,7 @@ describe('ExpressEngine', () => {
   it('can be stopped twice and started again', async () => {
     const engine = new ExpressEngine();
     const answer = (text: string): HttpApp => ({
-      match: () => ({}),
+      match: () => ({ params: {} }),
       handle: ({ response }) => {
         (response as express.Response).send(text);
         return Promise.resolve();

@@ -10,10 +10,11 @@ import tseslint from 'typescript-eslint';
  * know nothing of each other.
  */
 const layers = {
-  di: { files: ['di/**'], uses: [] },
+  base: { files: ['roster'], uses: [] },
+  di: { files: ['di/**'], uses: ['base'] },
   http: { files: ['errors', 'http/**'], uses: [] },
   contract: { files: ['engine/contract'], uses: ['di', 'http'] },
-  node: { files: ['node/**'], uses: ['di', 'http', 'contract'] },
+  node: { files: ['node/**'], uses: ['base', 'di', 'http', 'contract'] },
   parts: {
     files: ['app/address', 'app/config', 'app/log', 'app/stop-signal'],
     uses: ['di', 'http', 'contract'],

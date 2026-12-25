@@ -147,9 +147,23 @@ export const CallKey: Token<Call> = new Token<Call>('kiota.Call');
 /** What `call.input` holds before the route's schemas are checked. */
 export const NO_INPUT: CallInput = Object.freeze({});
 
+/** The members of a call that are the same however it is copied. */
+type Shared = Pick<
+  Call,
+  | 'route'
+  | 'scope'
+  | 'log'
+  | 'setHeader'
+  | 'appendHeader'
+  | 'addLogFields'
+  | 'readBody'
+  | 'readRawBody'
+>;
+
 /**
  * The call for one request, with the headers it gives the response. It asks
- * `source` about the request only when read.
+ * `source` about the query, the headers, the signal and the body only when
+ * they are read.
  */
 export function makeCall(
   source: CallSource,
@@ -161,11 +175,10 @@ export function makeCall(
   const headers = new CallHeaders();
   let body: Promise<unknown> | undefined;
   let raw: Promise<Uint8Array> | undefined;
-  const call: Omit<Call, ReadLater> = {
+  const shared: Shared = {
     route,
     scope,
     log,
-    input,
     setHeader: (name: string, value: string) => {
       headers.set(name, value);
     },
@@ -181,38 +194,84 @@ export function makeCall(
     },
     readRawBody: () => (raw ??= Promise.resolve(source.readRawBody())),
   };
-  Object.defineProperty(call, SOURCE, { value: source });
-  for (const [name, getter] of GETTERS) {
-    Object.defineProperty(call, name, getter);
-  }
-  return { call: call as Call, headers };
+  return { call: new RequestCall(source, shared, input), headers };
 }
 
-/** Where a call keeps its `CallSource`, for its getters. */
-const SOURCE = Symbol('kiota.callSource');
-
-type ReadLater = 'method' | 'path' | 'params' | 'query' | 'headers' | 'signal';
+/** `call` with `input`, and every other member, getters included, so that spreading it keeps them. */
+export function withInput(call: Call, input: CallInput): Call {
+  if (call instanceof RequestCall) return RequestCall.withInput(call, input);
+  // An interceptor passed on one of its own.
+  return Object.defineProperties(
+    {},
+    {
+      ...Object.getOwnPropertyDescriptors(call),
+      input: { value: input, enumerable: true },
+    },
+  ) as Call;
+}
 
 /**
- * The members of a call that are only read from the request when asked for.
- * They are the call's own, so that `{ ...call }` has them, but every call
- * shares these getters. Written in the object literal, each call would have
- * getters of its own, and with them a hidden class of its own, which V8 keeps
- * (and the whole request with it) until its next full garbage collection.
+ * A call as the application makes it. Every member is its own, those read
+ * later included, so that `{ ...call }` has them.
  */
-const GETTERS = Object.entries({
-  method: getter((source) => source.method),
-  path: getter((source) => source.path),
-  params: getter((source) => source.params),
-  query: getter((source) => source.query),
-  headers: getter((source) => source.headers),
-  signal: getter((source) => source.signal),
-} satisfies Record<ReadLater, PropertyDescriptor>);
+class RequestCall implements Call {
+  readonly #source: CallSource;
+  readonly method: string;
+  readonly path: string;
+  readonly params: Params;
+  readonly input: CallInput;
+  readonly route: RouteInfo | undefined;
+  readonly scope: Scope;
+  readonly log: Logger;
+  readonly setHeader: Call['setHeader'];
+  readonly appendHeader: Call['appendHeader'];
+  readonly addLogFields: Call['addLogFields'];
+  readonly readBody: Call['readBody'];
+  readonly readRawBody: Call['readRawBody'];
+  declare readonly query: URLSearchParams;
+  declare readonly headers: Headers;
+  declare readonly signal: AbortSignal;
 
-function getter(read: (source: CallSource) => unknown): PropertyDescriptor {
+  /*
+   * The members that are only read from the request when asked for. Every
+   * call shares these getters: with getters of its own, as an object literal
+   * would give it, each would have a hidden class of its own too, which V8
+   * keeps (and the whole request with it) until its next full garbage
+   * collection.
+   */
+  static readonly #query = getter((call) => call.#source.query);
+  static readonly #headers = getter((call) => call.#source.headers);
+  static readonly #signal = getter((call) => call.#source.signal);
+
+  constructor(source: CallSource, shared: Shared, input: CallInput) {
+    this.#source = source;
+    this.method = source.method;
+    this.path = source.path;
+    this.params = source.params;
+    this.input = input;
+    this.route = shared.route;
+    this.scope = shared.scope;
+    this.log = shared.log;
+    this.setHeader = shared.setHeader;
+    this.appendHeader = shared.appendHeader;
+    this.addLogFields = shared.addLogFields;
+    this.readBody = shared.readBody;
+    this.readRawBody = shared.readRawBody;
+    Object.defineProperty(this, 'query', RequestCall.#query);
+    Object.defineProperty(this, 'headers', RequestCall.#headers);
+    Object.defineProperty(this, 'signal', RequestCall.#signal);
+  }
+
+  /** Not a method, which a handler could call. */
+  static withInput(call: RequestCall, input: CallInput): Call {
+    return new RequestCall(call.#source, call, input);
+  }
+}
+
+function getter(read: (call: RequestCall) => unknown): PropertyDescriptor {
   return {
-    get(this: { readonly [SOURCE]: CallSource }) {
-      return read(this[SOURCE]);
+    get(this: RequestCall) {
+      return read(this);
     },
     enumerable: true,
     configurable: true,

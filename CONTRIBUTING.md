@@ -57,6 +57,7 @@ with `await using`.
     - `site.ts` finds where a registration was made
   - Around the container, the code is in layers that each use only those before them. ESLint enforces it (`layers` in
     `eslint.config.js`).
+    - `src/roster.ts`: `Roster`, a set for what each request joins and leaves, which a `Set` makes slow to free
     - `src/errors.ts` and `src/http/`, what HTTP says, without the app: `path.ts` (the route path syntax, and which paths
       hide others), `router.ts` (finding a request's route), `request.ts` (`RequestView`, reading the URL and the query),
       `body.ts` (reading a request's body and its rules), `reply.ts` (`Reply`), `problem.ts` (`HttpError`), `encode.ts` (a
@@ -100,8 +101,9 @@ with `await using`.
   checks its links, and `test/docs.test.ts`
   type-checks and runs every example in it and in the README, and `test/docs-node.mjs` runs them on plain Node.js
   (both find them with `test/docs-examples.mjs`)
-- `benchmarks/`: `pnpm run bench` times requests through `TestEngine` and lookups in the container; run it before and
-  after a change to the request path. It isn't part of CI, whose machines are too noisy
+- `benchmarks/`: `pnpm run bench` times requests through `TestEngine` and lookups in the container, and
+  `pnpm run bench:server` measures what a request over HTTP costs each engine, beside its framework alone. Run them
+  before and after a change to the request path. They aren't part of CI, whose machines are too noisy
 - `.changeset/`: pending changelog entries, for [Changesets](https://github.com/changesets/changesets)
 - `.github/workflows/ci.yml` runs on every pull request and push to `main`: typecheck, lint, format and package checks
   once, the tests and the docs examples on plain Node (`test:node`) on Node 22.13, 24 and 26, on Bun (`bun --bun run test` locally) and on Deno

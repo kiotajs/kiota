@@ -121,14 +121,14 @@ export class ExpressEngine implements HttpEngine {
     response: Response,
     next: NextFunction,
   ): void {
-    const params = app.match(request.method, request.url);
-    if (params === undefined) {
+    const match = app.match(request.method, request.url);
+    if (match === undefined) {
       next();
       return;
     }
-    request.params = params;
+    request.params = match.params;
     const exchange = new ExpressExchange(request, response);
-    app.handle(exchange).catch((error: unknown) => {
+    app.handle(exchange, match).catch((error: unknown) => {
       // The client has its whole response: Express would cut the connection.
       if (response.writableEnded) return app.fail(exchange, error);
       this.#left.add(request);

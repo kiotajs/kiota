@@ -23,6 +23,7 @@
     "check": "pnpm run typecheck && pnpm run lint && pnpm run format:check && pnpm test && pnpm run check:packages && node test/docs-node.mjs && pnpm run test:examples",
     "api": "pnpm run build && node test/api.mjs --update",
     "bench": "pnpm run build && node benchmarks/requests.mjs",
+    "bench:server": "pnpm run build && node benchmarks/server.mjs",
     "changeset": "changeset"
   },
   "devDependencies": {

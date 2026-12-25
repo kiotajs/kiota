@@ -15,16 +15,18 @@ interface Entry {
 /** The headers `call.setHeader` and `call.appendHeader` gave one response. */
 export class CallHeaders {
   /** By lower-case name. */
-  readonly #entries = new Map<string, Entry>();
+  #entries: Map<string, Entry> | undefined;
 
   set(name: string, value: string): void {
     checkHeader(name, value, 'setHeader');
+    this.#entries ??= new Map();
     this.#entries.set(name.toLowerCase(), { name, set: value, added: [] });
   }
 
   append(name: string, value: string): void {
     checkHeader(name, value, 'appendHeader');
     const lower = name.toLowerCase();
+    this.#entries ??= new Map();
     const entry = this.#entries.get(lower);
     if (entry === undefined) {
       this.#entries.set(lower, { name, set: undefined, added: [value] });
@@ -37,7 +39,7 @@ export class CallHeaders {
   /** The headers as they would go out on a response with none of its own. */
   toHeaders(): ResponseHeaders {
     return Object.fromEntries(
-      [...this.#entries.values()].map(({ name, set, added }) => [
+      [...(this.#entries?.values() ?? [])].map(({ name, set, added }) => [
         name,
         oneOrMany([...list(set), ...added]),
       ]),
@@ -51,6 +53,13 @@ export class CallHeaders {
    * are kept beside the reply's, since each `set-cookie` stands alone.
    */
   applyTo(reply: Reply, response: Pick<HttpExchange, 'header'>): Reply {
+    // As most requests are answered.
+    if (
+      this.#entries === undefined &&
+      Object.keys(reply.headers).length === 0
+    ) {
+      return reply;
+    }
     const own = new Map(
       Object.entries(reply.headers).map(([name, value]) => [
         name.toLowerCase(),
@@ -58,11 +67,11 @@ export class CallHeaders {
       ]),
     );
     const cookies = own.get(COOKIE);
-    if (this.#entries.size === 0 && cookies === undefined) return reply;
+    if (this.#entries === undefined && cookies === undefined) return reply;
     if (cookies !== undefined) {
       cookies.values = [...list(response.header(COOKIE)), ...cookies.values];
     }
-    for (const [lower, { name, set, added }] of this.#entries) {
+    for (const [lower, { name, set, added }] of this.#entries ?? []) {
       const mine = own.get(lower);
       const before = mine?.values ?? list(response.header(lower));
       if (added.length > 0) {

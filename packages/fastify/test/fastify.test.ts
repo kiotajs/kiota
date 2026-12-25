@@ -380,6 +380,57 @@ describe('Errors on Fastify', () => {
     expect(log.lines('error')).toEqual([]);
   });
 
+  it('answers for the URL a hook gave the request, in place of its own', async () => {
+    const { app } = make();
+    app.engine.fastify.addHook('onRequest', (request, _reply, done) => {
+      if (request.raw.url === '/old/7') request.raw.url = '/new/8';
+      done();
+    });
+    app
+      .get('/old/:id', () => 'old')
+      .get(
+        '/new/:id',
+        inject([FastifyRequestKey], (request, { params }) => [
+          params.id,
+          request.params,
+        ]),
+      );
+    await using client = await testClient(app);
+    const response = await client.get('/old/7');
+    expect(await response.json()).toEqual(['8', { id: '8' }]);
+  });
+
+  it('sends through a `send` that a hook put on the reply', async () => {
+    const { app } = make();
+    const { fastify } = app.engine;
+    const sent: string[] = [];
+    const wrap = (name: string, response: FastifyReply): void => {
+      const send = response.send.bind(response);
+      response.send = (...args) => {
+        sent.push(name);
+        return send(...args);
+      };
+    };
+    fastify.addHook('onRequest', (_request, response, done) => {
+      wrap('request', response);
+      done();
+    });
+    fastify.addHook('onError', (_request, response, _error, done) => {
+      wrap('error', response);
+      done();
+    });
+    app
+      .get('/ok', () => 'ok')
+      .get('/error', () => {
+        throw new Error('oops');
+      });
+    await using client = await testClient(app);
+    expect(await (await client.get('/ok')).text()).toBe('ok');
+    expect(sent).toEqual(['request']);
+    expect((await client.get('/error')).status).toBe(500);
+    expect(sent).toContain('error');
+  });
+
   it("answers a plugin's errors through the app", async () => {
     const { app, log } = make();
     const seen: (number | undefined)[] = [];

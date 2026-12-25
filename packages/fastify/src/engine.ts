@@ -23,7 +23,12 @@ import {
   type ListenOptions,
   type StopOptions,
 } from '@kiotajs/core';
-import type { HttpApp, HttpMethod, ListenAddress } from '@kiotajs/core/engine';
+import type {
+  HttpApp,
+  HttpMatch,
+  HttpMethod,
+  ListenAddress,
+} from '@kiotajs/core/engine';
 import { ServerConnections } from '@kiotajs/core/node';
 import { DecodedBody } from './body.js';
 import { FastifyExchange } from './exchange.js';
@@ -166,8 +171,10 @@ export class FastifyEngine implements HttpEngine {
           },
         };
       },
-      deriveConstraint: ({ method = 'GET', url = '/' }: IncomingMessage) =>
-        this.#app?.match(method, url) === undefined ? '' : OURS,
+      deriveConstraint: (request: IncomingMessage) =>
+        this.#app === undefined || findMatch(this.#app, request) === undefined
+          ? ''
+          : OURS,
     };
   }
 
@@ -255,9 +262,11 @@ export class FastifyEngine implements HttpEngine {
         done();
       },
       handler: (request, reply) => {
-        const { method, url = '/' } = request.raw;
-        request.params = app.match(method ?? 'GET', url) ?? {};
-        this.#run(app, request, reply, (exchange) => app.handle(exchange));
+        const match = findMatch(app, request.raw);
+        request.params = match?.params ?? {};
+        this.#run(app, request, reply, (exchange) =>
+          app.handle(exchange, match),
+        );
       },
     });
     try {
@@ -374,6 +383,32 @@ export class FastifyEngine implements HttpEngine {
 const KIOTA_ROUTE = 'kiotaRoute';
 /** Its value for a request that a route of the application's answers. */
 const OURS = 'yes';
+
+const MATCH = Symbol('kiota.match');
+
+/** What `app` matched a request with, and as what: a hook may change either. */
+interface Matched {
+  readonly method: string;
+  readonly url: string;
+  readonly match: HttpMatch | undefined;
+}
+
+/**
+ * The application's route for `request`, looked for once: Fastify's router
+ * asks which requests are the application's, and then its handler for the
+ * route.
+ */
+function findMatch(
+  app: HttpApp,
+  request: IncomingMessage & { [MATCH]?: Matched },
+): HttpMatch | undefined {
+  const { method = 'GET', url = '/' } = request;
+  const last = request[MATCH];
+  if (last?.method === method && last.url === url) return last.match;
+  const match = app.match(method, url);
+  request[MATCH] = { method, url, match };
+  return match;
+}
 
 /** What the engine knows of a request. */
 interface RequestState {

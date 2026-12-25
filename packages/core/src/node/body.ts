@@ -22,7 +22,59 @@ class NodeBody implements BodySource {
 
   get bytes(): AsyncIterable<Uint8Array> | undefined {
     if (this.#request.readableDidRead) return undefined;
-    // Destroying the request closes its connection, before a 413 goes out.
-    return this.#request.iterator({ destroyOnReturn: false });
+    return chunksOf(this.#request);
+  }
+}
+
+/**
+ * The bytes of `request` as they come. Unlike its own iterator, which costs
+ * more than all else that reading a small body takes, this does no more than
+ * that: it leaves the request open when reading stops early, so that a `413`
+ * can go out.
+ */
+async function* chunksOf(request: IncomingMessage): AsyncGenerator<Buffer> {
+  let ended = false as boolean;
+  let failure: Error | undefined;
+  /** Goes on, when it waits for more. */
+  let wake: (() => void) | undefined;
+  const onReadable = (): void => {
+    wake?.();
+  };
+  const onEnd = (): void => {
+    ended = true;
+    wake?.();
+  };
+  const onError = (error: Error): void => {
+    failure ??= error;
+    wake?.();
+  };
+  const onClose = (): void => {
+    if (!ended) onError(new Error('The connection closed.'));
+  };
+  request.on('readable', onReadable);
+  request.on('end', onEnd);
+  request.on('error', onError);
+  request.on('close', onClose);
+  // The client left before anybody listened.
+  if (request.destroyed) onClose();
+  try {
+    for (;;) {
+      const chunk = request.destroyed
+        ? null
+        : (request.read() as Buffer | null);
+      if (chunk !== null) yield chunk;
+      else if (failure !== undefined) throw failure;
+      else if (ended) return;
+      else {
+        await new Promise<void>((resolve) => {
+          wake = resolve;
+        });
+      }
+    }
+  } finally {
+    request.off('readable', onReadable);
+    request.off('end', onEnd);
+    request.off('error', onError);
+    request.off('close', onClose);
   }
 }

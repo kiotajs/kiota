@@ -28,11 +28,8 @@ export interface EncodedResponse {
 }
 
 export interface HttpApp {
-  match(
-    method: string,
-    url: string,
-  ): Readonly<Record<string, string>> | undefined;
-  handle(exchange: HttpExchange): Promise<void>;
+  match(method: string, url: string): HttpMatch | undefined;
+  handle(exchange: HttpExchange, match?: HttpMatch): Promise<void>;
   handleUnmatched(exchange: HttpExchange, error?: unknown): Promise<void>;
   fail(exchange: HttpExchange, error: unknown): Promise<void>;
 }
@@ -51,6 +48,10 @@ export interface HttpExchange extends BodyRequest {
   send(response: EncodedResponse): Promise<void>;
   finished(): Promise<void>;
   cut(): boolean;
+}
+
+export interface HttpMatch {
+  readonly params: Readonly<Record<string, string>>;
 }
 
 export interface ListenAddress {

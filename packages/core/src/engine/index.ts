@@ -2,6 +2,7 @@
 // parts of an engine on a `node:http` server are in @kiotajs/core/node.
 export type {
   HttpApp,
+  HttpMatch,
   HttpEngine,
   HttpExchange,
   ListenAddress,
