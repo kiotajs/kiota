@@ -8,7 +8,7 @@ asking for them, and lifetimes.
 
 ## Keys
 
-A key is what you register a service under and ask for it by. There are four kinds:
+A key is what you register a service under and ask for it by. There are two kinds:
 
 | Key          | Example                       | Typed `get`                       |
 | ------------ | ----------------------------- | --------------------------------- |

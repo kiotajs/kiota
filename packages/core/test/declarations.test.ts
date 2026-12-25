@@ -17,12 +17,12 @@ const entries = ['index.d.ts', 'engine.d.ts'];
 const internal = [
   'di/disposal.d.ts',
   'di/instance-store.d.ts',
-  'di/path-resolver.d.ts',
+  'di/tracking-resolver.d.ts',
   'di/registry.d.ts',
   'di/resolution.d.ts',
   'di/build.d.ts',
   'app/request/pipeline.d.ts',
-  'app/routing/options.d.ts',
+  'app/routing/check-options.d.ts',
   'app/routing/table.d.ts',
 ];
 
@@ -106,6 +106,10 @@ describe('Published declarations', () => {
   }, 60_000);
 
   it('do not reach internal modules', () => {
+    // A renamed file would no longer be guarded.
+    expect(internal.filter((file) => !files.has(join(outDir, file)))).toEqual(
+      [],
+    );
     const reached = reachable();
     expect(reached).toContain('di/scope.d.ts');
     expect(internal.filter((file) => reached.has(file))).toEqual([]);

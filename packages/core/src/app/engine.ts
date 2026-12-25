@@ -87,9 +87,9 @@ export function withUrl(address: ListenAddress): ApplicationAddress {
  * `handle` (or the fallback).
  */
 export interface EngineExchange<Req = unknown, Res = unknown> {
-  /** The server's request object: `call.request`, and the scope's `request` key. */
+  /** The server's request object: `call.request`, which the scope holds under `requestKey`. */
   readonly request: Req;
-  /** The server's response object: `call.response`, and the scope's `response` key. */
+  /** The server's response object: `call.response`, which the scope holds under `responseKey`. */
   readonly response: Res;
   /**
    * The request's method, path, path parameters, query and headers, in
@@ -199,7 +199,7 @@ export type EngineFallback<Req = unknown, Res = unknown> = (
  * and `FastifyEngine` (@kiotajs/fastify) do.
  *
  * `Req` and `Res` are the server's own request and response objects. Each
- * request's scope holds them under the `request` and `response` keys, so
+ * request's scope holds them under `requestKey` and `responseKey`, so
  * scoped services can depend on them.
  */
 export interface HttpEngine<Req = unknown, Res = unknown> {

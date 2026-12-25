@@ -1,4 +1,5 @@
 import { STATUS_CODES } from 'node:http';
+import { ApplicationError } from '../errors.js';
 
 /**
  * Response headers by name, such as `{ location: '/users/7' }`. An array
@@ -29,7 +30,17 @@ export class Reply<
     readonly body: Body,
     /** Headers to set, by name, such as `{ location: '/users/7' }`. */
     readonly headers: ResponseHeaders = {},
-  ) {}
+  ) {
+    if (status !== undefined) assertStatus(status, 200, 'A reply');
+  }
+}
+
+/** Throw unless `status` is one HTTP has for a response, from `from` to 599. */
+export function assertStatus(status: number, from: number, what: string): void {
+  if (Number.isInteger(status) && status >= from && status <= 599) return;
+  throw new ApplicationError(
+    `${what} needs a status from ${String(from)} to 599, not ${String(status)}.`,
+  );
 }
 
 /** Whether `value` is a `Reply`, without narrowing its type parameters to `any`. */
@@ -39,7 +50,8 @@ export function isReply(value: unknown): value is Reply {
 
 /**
  * A response with a status, for any engine: `reply(201, user)`,
- * `reply(204)`, `reply(303, undefined, { location: '/users/7' })`.
+ * `reply(204)`, `reply(303, undefined, { location: '/users/7' })`. Throws an
+ * `ApplicationError` for a status outside 200 to 599.
  */
 export function reply<Status extends number, Body = undefined>(
   status: Status,
@@ -116,7 +128,7 @@ export class HttpError extends Error {
   readonly #hasDetail: boolean;
 
   constructor(
-    /** The HTTP status to answer with, such as `404`. */
+    /** The HTTP status to answer with, from 400 to 599, such as `404`. */
     readonly status: number,
     /** The problem's `detail`, for the client. Leave it out for none. */
     message?: string,
@@ -126,6 +138,7 @@ export class HttpError extends Error {
       message ?? options.title ?? STATUS_CODES[status] ?? String(status),
       options.cause === undefined ? undefined : { cause: options.cause },
     );
+    assertStatus(status, 400, 'An HttpError');
     this.type = options.type ?? 'about:blank';
     this.title = options.title ?? STATUS_CODES[status] ?? 'Error';
     this.extensions = options.extensions ?? {};

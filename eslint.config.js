@@ -91,7 +91,8 @@ export default tseslint.config(
     },
     rules: {
       // `this: void` marks a method that can be called detached, such as
-      // `call.param`, so `({ param }) => ...` passes `unbound-method`.
+      // `call.readBody`, so `({ readBody }) => ...` passes
+      // `unbound-method`.
       '@typescript-eslint/no-invalid-void-type': [
         'error',
         { allowAsThisParameter: true },

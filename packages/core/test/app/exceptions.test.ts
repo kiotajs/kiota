@@ -435,7 +435,7 @@ describe('Errors thrown by exception handlers', () => {
     const app = new Application(new FakeEngine());
     for (const status of [200, 302, 600, 404.5]) {
       expect(() => app.exception(NotFoundError, status)).toThrow(
-        /error status \(400 to 599\)/,
+        /status from 400 to 599/,
       );
     }
   });
