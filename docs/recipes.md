@@ -317,7 +317,8 @@ try {
 }
 ```
 
-`status` is `undefined` when the app left an error to the engine, which answers it with a `500` and logs it itself.
+`status` is `undefined` for an error [nothing in the app answered](errors.md#errors-nothing-answers), which is logged and
+answered with a `500` after the hooks.
 `info.error` holds what was thrown, for a line that names it. `call.path` doesn't include the query string, so query
 parameters such as tokens don't end up in the log.
 
@@ -387,8 +388,7 @@ complete recipe, with the wait that lets a load balancer stop sending traffic be
 
 A payment gateway or a code host signs each webhook with a shared secret: an HMAC of the body's bytes, sent in a header.
 Check it against `call.readRawBody()`, the bytes as they arrived, not the parsed body, which can differ in spacing or key
-order. [Raw request bodies](express.md#raw-request-bodies) says when `ExpressEngine` keeps the bytes: its default app
-does for JSON, as `FastifyEngine` [does](fastify.md#request-bodies). An interceptor on the webhook routes keeps the check in one place, and answers `401` when it fails.
+order. An interceptor on the webhook routes keeps the check in one place, and answers `401` when it fails.
 
 ```ts
 import { createHmac, timingSafeEqual } from 'node:crypto';
@@ -444,5 +444,5 @@ try {
 ```
 
 `call.readRawBody()` works for any content type, such as a gateway's form bodies. If your Express app parses them itself,
-give the parser `verify: keepRawBody` (see [Raw request bodies](express.md#raw-request-bodies)). Answer
+give the parser `verify: keepRawBody` (see [Request bodies](express.md#request-bodies)). Answer
 `2xx` once the event is recorded, since most gateways send it again after any other answer.

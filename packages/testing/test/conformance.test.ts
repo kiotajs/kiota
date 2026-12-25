@@ -1,6 +1,10 @@
 import { describe, expect, it } from 'vitest';
 import type { StopOptions } from '@kiotajs/core';
-import { engineChecks, TestEngine, type EngineHarness } from '../src/index.js';
+import {
+  engineChecks,
+  type EngineHarness,
+} from '../src/engine-checks/index.js';
+import { TestEngine } from '../src/index.js';
 
 describe('TestEngine conformance', () => {
   for (const check of engineChecks({ create: () => new TestEngine() })) {
@@ -10,19 +14,27 @@ describe('TestEngine conformance', () => {
 
 describe('engineChecks', () => {
   it('fails for an engine that breaks the contract', async () => {
-    // An engine whose fallback never answers: unmatched requests hang open.
-    class NoFallback extends TestEngine {
-      override fallback(): void {
-        // Ignores the application's fallback.
+    // An engine that answers without asking the application.
+    class Deaf extends TestEngine {
+      override start(): ReturnType<TestEngine['start']> {
+        return super.start(
+          {
+            match: () => undefined,
+            handle: () => Promise.resolve(),
+            handleUnmatched: () => Promise.resolve(),
+            fail: () => Promise.resolve(),
+          },
+          {},
+        );
       }
     }
     const harness: EngineHarness<unknown, unknown> = {
-      create: () => new NoFallback(),
+      create: () => new Deaf(),
     };
     const check = engineChecks(harness).find((c) =>
-      c.name.startsWith('runs the fallback'),
+      c.name.startsWith('answers a request no route matches'),
     );
-    await expect(check?.run()).rejects.toThrow();
+    await expect(check?.run()).rejects.toThrow(/expected 404/);
   });
 
   it('fails for an engine that stops waiting without ending hung requests', async () => {

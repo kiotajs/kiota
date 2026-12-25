@@ -1,7 +1,8 @@
 import type { AbstractConstructor } from '../../di/index.js';
-import { ApplicationError } from '../errors.js';
-import { HttpError, type ProblemOptions } from '../http/reply.js';
-import type { HttpEngine } from '../engine.js';
+import { ApplicationError } from '../../errors.js';
+import { HttpError, type ProblemOptions } from '../../http/problem.js';
+import { assertStatus } from '../../http/reply.js';
+import type { HttpEngine } from '../../engine/contract.js';
 import type { ExceptionHandler } from './handlers.js';
 
 type Handler<Req, Res> = ExceptionHandler<never, HttpEngine<Req, Res>>;
@@ -57,11 +58,8 @@ export function answerWith(
   status: number,
   { type, title }: ProblemOptions = {},
 ): ExceptionHandler {
-  if (!Number.isInteger(status) || status < 400 || status > 599) {
-    throw new ApplicationError(
-      `An exception can only be answered with an error status (400 to 599), not ${String(status)}.`,
-    );
-  }
+  // Refused here, where it is set, and not when the first error comes.
+  assertStatus(status, 400, 'An exception');
   // A server error's message is about the server, not for the client.
   const shown = status < 500;
   return (error) => {

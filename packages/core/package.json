@@ -27,9 +27,14 @@
       "default": "./dist/index.js"
     },
     "./engine": {
-      "@kiotajs/source": "./src/engine.ts",
-      "types": "./dist/engine.d.ts",
-      "default": "./dist/engine.js"
+      "@kiotajs/source": "./src/engine/index.ts",
+      "types": "./dist/engine/index.d.ts",
+      "default": "./dist/engine/index.js"
+    },
+    "./node": {
+      "@kiotajs/source": "./src/node/index.ts",
+      "types": "./dist/node/index.d.ts",
+      "default": "./dist/node/index.js"
     },
     "./package.json": "./package.json"
   },

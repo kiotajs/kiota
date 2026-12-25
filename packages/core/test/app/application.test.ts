@@ -31,7 +31,7 @@ describe('Application', () => {
     expect(await engine.send('GET', '/hello')).toEqual({
       sent: true,
       status: 200,
-      headers: {},
+      headers: { 'content-type': 'text/plain; charset=utf-8' },
       body: 'Hello, kiota!',
     });
   });
@@ -47,15 +47,16 @@ describe('Application', () => {
       .route('OPTIONS', '/', () => 'options');
     await app.start();
 
-    expect(engine.routes.map((r) => r.method)).toEqual([
+    for (const method of [
       'GET',
       'POST',
       'PUT',
       'PATCH',
       'DELETE',
       'OPTIONS',
-    ]);
-    expect((await engine.send('PATCH', '/')).body).toBe('patch');
+    ] as const) {
+      expect((await engine.send(method, '/')).body).toBe(method.toLowerCase());
+    }
   });
 
   it('gives each request a scope holding the request and response', async () => {
@@ -64,7 +65,7 @@ describe('Application', () => {
     class RequestLog {
       constructor(readonly request: TestRequest) {}
       [Symbol.dispose](): void {
-        disposed.push(this.request.path);
+        disposed.push(this.request.url);
       }
     }
     await using app = new Application(engine);

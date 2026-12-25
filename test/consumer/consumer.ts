@@ -10,6 +10,7 @@ import {
   type ApplicationAddress,
   type Scope,
 } from '@kiotajs/core';
+import { NodeEngine, NodeRequestKey } from '@kiotajs/core/node';
 import {
   ExpressEngine,
   ExpressRequest,
@@ -21,12 +22,12 @@ import {
   type FastifyModule,
 } from '@kiotajs/fastify';
 import {
-  engineChecks,
   testCall,
   testClient,
   TestEngine,
   type TestRequest,
 } from '@kiotajs/testing';
+import { engineChecks } from '@kiotajs/testing/engine';
 import { buildOpenApi, openapi, type OpenApiDocument } from '@kiotajs/openapi';
 
 const Name = new Token<string>('name');
@@ -82,8 +83,16 @@ const addresses: FastifyModule = (fastifyApp) => {
   });
 };
 export const onFastify = new Application(
-  new FastifyEngine({ bodyLimit: 1_000, trustProxy: true }),
+  new FastifyEngine({ trustProxy: true }),
+  { bodyLimit: '10mb' },
 ).install(addresses);
+
+export const onNode = new Application(new NodeEngine()).get(
+  '/ip',
+  ({ request, scope: requestScope }) =>
+    request.socket.remoteAddress ===
+    requestScope.get(NodeRequestKey).socket.remoteAddress,
+);
 
 export async function run(): Promise<void> {
   await using client = await testClient(app);

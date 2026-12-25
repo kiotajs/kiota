@@ -494,7 +494,7 @@ describe('Unknown options', () => {
     expect(() =>
       app().get('/', () => 'x', { middleware: [], docs: { summary: 's' } }),
     ).toThrow(
-      'A route has no option "middleware". The options are interceptors, body, query, params, responses, docs.',
+      'A route has no option "middleware". The options are interceptors, body, query, params, bodyLimit, responses, docs.',
     );
   });
 

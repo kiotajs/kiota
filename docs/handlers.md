@@ -12,8 +12,7 @@ A route takes one of three things as its handler, and which one is always plain 
 
 - a **function**, which is called with the call;
 - a **`Handler` object**, anything with a `handle(call)` method, whose `handle` is called;
-- **`service(key)`**, a `Handler` registered in the container under `key` (a class, a token, a string or a
-  symbol).
+- **`service(key)`**, a `Handler` registered in the container under `key` (a class or a token).
 
 `Handler` has one method, `handle(call)`, that takes the request and returns the response. The call's `params`,
 `query`, `headers` and `readBody` read the request, next to the request's `scope`. So a handler takes the services it
@@ -78,7 +77,7 @@ registered, and fails naming the missing ones, so a forgotten registration fails
 ## A scope per request
 
 Each request gets a new [scope](di/resolution.md#scopes). It holds the engine's request and response as [scope
-values](di/resolution.md#scope-values), under the engine's `request` and `response` keys (`ExpressRequest` and
+values](di/resolution.md#scope-values), under the engine's `requestKey` and `responseKey` (`ExpressRequest` and
 `ExpressResponse` for Express), so scoped services can depend on them. The scope is disposed once the response has been
 sent (or the client went away), or the handler failed, so a scoped transaction or connection is always closed.
 `service(key)` resolves the handler from that scope, which is why any lifetime works for it.

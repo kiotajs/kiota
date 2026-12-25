@@ -10,7 +10,7 @@ with an HTTP status as Problem Details, and exception handlers, which map your o
 Throw an `HttpError` from a handler, an interceptor or a service they use to answer with an HTTP error. The application
 turns it into a [Problem Details](https://www.rfc-editor.org/rfc/rfc9457) response, `application/problem+json`, the same
 on every engine. A request no route matches is a `404` the same way, or a `405` with an `Allow` header when the path has
-routes for other methods.
+routes for other methods. A path with a malformed escape, such as `%E0%A4%A`, is a `400`.
 
 ```ts
 import { Application, HttpError } from '@kiotajs/core';
@@ -53,7 +53,7 @@ await app.start();
 
 const response = await engine.get('/me');
 console.log(response.status, response.headers);
-// 401 { 'www-authenticate': 'Bearer realm="api"', 'content-type': 'application/problem+json' }
+// 401 { 'www-authenticate': 'Bearer realm="api"', 'content-type': 'application/problem+json; charset=utf-8' }
 await app.stop();
 ```
 
@@ -63,8 +63,8 @@ problems with the same status. `options.title` replaces the status text, `option
 replacing the standard ones), `options.cause` keeps the cause, and `options.headers` adds response headers, such as `WWW-Authenticate` on a `401` or `Retry-After` on a `429` or `503`
 (`content-type` stays `application/problem+json`).
 The conversion happens outside every interceptor, so an interceptor can catch an `HttpError` from `next.handle(call)`
-and return something else, such as a custom 404 page. Any other error goes to the engine, which reports it its own way
-(see [Express engine](express.md#errors) and [Fastify engine](fastify.md#errors)).
+and return something else, such as a custom 404 page. Any other error needs an [exception
+handler](#exception-handlers), or is one [nothing answers](#errors-nothing-answers).
 
 ## Exception handlers
 
@@ -188,17 +188,33 @@ try {
 
 [Details](#details) lists what happens when an exception handler throws or returns nothing.
 
+## Errors nothing answers
+
+An error that is neither an `HttpError` nor mapped by an exception handler is a fault: it is written to the app's
+[log](logging.md) with `log.error`, and the client gets Problem Details that say nothing of it:
+`{ type: 'about:blank', title: 'Internal Server Error', status: 500 }`. It is the same on every engine, with one step
+before it on a framework: [Express's error handlers](express.md#errors) and [Fastify's](fastify.md#errors) have their
+turn first, if you added any. `TestEngine` rejects its call with the error instead, so a test sees it.
+
+Errors of other libraries often carry a `status` or `statusCode`, and that is used when it is an error status. One with a
+`4xx` status is the client's mistake, and isn't logged. An error's message is the `detail` only when the error says that
+it may be shown, with `expose: true`, and string `headers` it carries, such as `Retry-After`, are sent.
+
+An error after the response has begun, such as a stream that fails halfway, can't be answered any more: it is logged, and
+the connection is cut, so that the client sees that the response is incomplete. One after the whole response, such as a
+scoped service that fails to dispose, is logged.
+
 ## Details
 
 - A handler, an interceptor or an exception handler that returns an `HttpError` answers as if it had thrown it: the
   interceptors around it see it thrown, and it is answered with its Problem Details, never sent as a body.
-- An error after the response has begun (the handler wrote part of it) can't be answered, not even an `HttpError`: it
-  goes to the engine.
+- An error after the response has begun (the handler wrote part of it) can't be answered, not even an `HttpError`: see
+  [Errors nothing answers](#errors-nothing-answers).
 - An error an exception handler throws is mapped too, by its own handler, so a `DbError` handler can rethrow a
   `NotFoundError` and let that handler answer. Each handler runs at most once per request, so one that rethrows its own
-  error sends it on to an enclosing group's or the app's handler for it, or to the engine when there is none.
+  error sends it on to an enclosing group's or the app's handler for it, if there is one.
 - An exception handler that returns nothing and doesn't respond itself through `call.response` hasn't answered: the
-  error is handled as if it had no handler, so an `HttpError` gets its Problem Details and any other error goes on to
-  the engine. Logging and returning nothing is safe.
+  error is handled as if it had no handler, so an `HttpError` gets its Problem Details and any other error is one
+  [nothing answers](#errors-nothing-answers). Logging and returning nothing is safe.
 - A plain value an exception handler returns for an `HttpError` is sent with the error's status. For any other error it
   is sent like a route handler's value, with the status already set (200 unless something set one).

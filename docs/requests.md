@@ -211,7 +211,7 @@ parameters aren't typed: then it types the handler first, without them. Give suc
 
 Code that doesn't know its route's schemas, such as a handler class or an interceptor, reads the body itself:
 `call.readBody(schema)` reads it, checks it against `schema` (the kinds a route's schemas take), and returns it typed.
-An invalid body answers `400` as above, one whose `content-type` isn't JSON a `415`, and the code doesn't run past `readBody`. The engine reads the body once per
+An invalid body answers `400` as above, and the code doesn't run past `readBody`. The body is read once per
 request, so `readBody` can be called more than once, and alongside a route's `body` schema. For the query string,
 declare a `query` schema on the route, which [OpenAPI](openapi.md) documents too, or read `call.query` as it is.
 
@@ -262,13 +262,54 @@ Code that only uses these members works on any engine, so a module typed `Module
 routes, and a unit test hands it a [`testCall`](testing.md) without faking the engine's request. Reach for
 `call.request` for what they don't cover, such as cookies or the client's address.
 
+### What a body can be
+
+The body is read only when a `body` schema or `readBody` first asks for it. So interceptors run first, and one that
+answers `401` spares the reading. The application reads it the same way on every engine, and refuses these, with an
+`HttpError` that your [exception handlers](errors.md) and response hooks see:
+
+| Status | The body                                                                                                                                                                                                                               |
+| ------ | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `415`  | Its `content-type` isn't JSON: `application/json`, `text/json` or a type that ends in `+json`. Or its `charset` isn't UTF-8, or it is compressed (it has a `content-encoding`).                                                        |
+| `413`  | It is larger than [the limit](#the-body-limit).                                                                                                                                                                                        |
+| `400`  | It is malformed, isn't an object or an array, or has a `__proto__` or `constructor.prototype` key, which could change the prototype of an object it is copied into. Or it couldn't be read, such as when the client went away halfway. |
+
+A request without a body, or with an empty one, gives the schema `undefined`.
+
+To read another type, such as a form, use the parser of your engine's framework: what it makes of the body is what
+`readBody` checks (see [Express](express.md#request-bodies) and [Fastify](fastify.md#request-bodies)). Or read
+[the bytes](#the-raw-bytes) and parse them.
+
+### The body limit
+
+The application reads up to 1 MiB of a body. The `bodyLimit` option of the application changes that, and the same option
+of a route changes it for that route: a number of bytes, or text such as `'10mb'`.
+
+```ts
+import { Application } from '@kiotajs/core';
+import { TestEngine } from '@kiotajs/testing';
+
+const engine = new TestEngine();
+const app = new Application(engine, { bodyLimit: '10kb' })
+  .post('/notes', ({ readBody }) => readBody((body) => body))
+  .post('/imports', async ({ readRawBody }) => (await readRawBody()).length, {
+    bodyLimit: '20mb',
+  });
+await app.start();
+const rawBody = 'x'.repeat(50_000);
+const headers = { 'content-type': 'application/json' };
+console.log((await engine.post('/notes', { rawBody, headers })).status); // 413
+console.log((await engine.post('/imports', { rawBody })).body); // 50000
+await app.stop();
+```
+
 ### The raw bytes
 
-`call.readRawBody()` resolves to the body's bytes exactly as they arrived (a `Uint8Array`, empty when there is no body),
-whether or not the body was read and checked too. A webhook's signature covers those bytes, and not the parsed value,
-which can differ in spacing or key order. It rejects with an `ApplicationError` when the engine didn't keep them: see
-[Raw request bodies](express.md#raw-request-bodies) for Express, [Request bodies](fastify.md#request-bodies) for
-Fastify, and the [webhook recipe](recipes.md#webhooks).
+`call.readRawBody()` resolves to the body's bytes exactly as they arrived (a `Uint8Array`, a `Buffer` at run time, empty
+when there is no body), of any type, whether or not the body was read and checked too. A webhook's signature covers those
+bytes, and not the parsed value, which can differ in spacing or key order: see the [webhook
+recipe](recipes.md#webhooks). It rejects with an `ApplicationError` when middleware or a plugin of the engine's
+framework read them: see [Express](express.md#request-bodies) and [Fastify](fastify.md#request-bodies).
 
 ## When the client goes away
 
@@ -305,14 +346,12 @@ await app.stop();
 ```
 
 When the error that ends the request is the signal's `reason` (what `fetch` and `signal.throwIfAborted()` reject with),
-the app ends the request quietly: there is nobody to answer, so it isn't logged as a failure or left to the engine, and
+the app ends the request quietly: there is nobody to answer, so it isn't logged as a failure, and
 `onResponse` hooks get it as `error` with no `status`. Any other error is handled as usual. The signal never aborts once
-the response is complete, nor on an engine that can't tell (`EngineExchange.signal` is optional; Express, Fastify
-and `TestEngine` have it). In unit tests, `testCall({ signal })` takes the signal to use.
+the response is complete. In unit tests, `testCall({ signal })` takes the signal to use.
 
 ## Details
 
-- The call asks the engine about the request (`readRequest`) the first time `method`, `path`, `params`, `query`,
-  or `headers` is read, once per request; a request that reads none costs nothing. An interceptor that passes on a
-  changed call (`{ ...call, request }`) copies those values as they are then, and the copy's `readBody` still reads
-  the request the engine received: override it in the copy too to change what it reads. The route's schemas check what the copy's members read.
+- `query`, `headers` and `signal` are made when they are first read, once per request, so a request that reads none
+  costs nothing. An interceptor that passes on a changed call (`{ ...call, request }`) copies them as they are then, and
+  the copy's `readBody` still reads the request the engine received: override it in the copy too to change what it reads. The route's schemas check what the copy's members read.

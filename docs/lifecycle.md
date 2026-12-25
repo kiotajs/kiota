@@ -13,9 +13,9 @@ down gracefully, and the hooks a module can run along the way.
 2. **`start(options?)`** reads the [configuration](configuration.md), builds the container (every singleton,
    see [building at startup](di/building.md#building-at-startup), and the scoped services too with
    [`buildScoped`](#build-scoped-services-at-start)), checks that every handler and interceptor service is registered,
-   hands the routes to the engine (which refuses a path it can't serve), runs the start hooks, starts the engine, logs
+   prepares the routes, runs the start hooks, starts the engine, logs
    the address (`Listening on http://...`) and runs the ready hooks. It resolves to the address the engine listens on.
-   If any step fails, the app stops and `start` rethrows, so a bad config, a bad path or a taken port fails at boot, not
+   If any step fails, the app stops and `start` rethrows, so a bad config or a taken port fails at boot, not
    on the first request.
 3. **`stop(options?)`** runs the stopping hooks, aborts `app.stopSignal`, stops the engine, which stops
    accepting connections, lets requests in flight finish and closes keep-alive connections as their requests end, runs
@@ -145,7 +145,7 @@ turn it on when those are cheap and free of side effects, or only in tests. See
 A module can run code as the app starts and stops:
 
 - `app.onStart(hook)` runs once the [configuration](configuration.md) is read, the container built and the routes
-  handed to the engine, and before the engine listens, so no request arrives until it is done: warm a cache, run
+  prepared, and before the engine listens, so no request arrives until it is done: warm a cache, run
   migrations, start a background job, or set the engine up from configuration, such as Express middleware whose
   options come from config ([CORS origins](recipes.md#origins-from-configuration), say; `ExpressEngine` adds the
   routes as it starts listening, so that middleware still runs first; Express error handlers, which must come after the

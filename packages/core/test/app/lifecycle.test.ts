@@ -8,12 +8,7 @@ import {
   StopSignal,
   type Logger,
 } from '../../src/index.js';
-import type { EngineRoute } from '../../src/engine.js';
-import {
-  testLogger,
-  type TestRequest,
-  type TestResponse,
-} from '@kiotajs/testing';
+import { testLogger } from '@kiotajs/testing';
 import { FakeEngine } from './fake-engine.js';
 import { key } from '../keys.js';
 
@@ -29,7 +24,7 @@ function quietLog(): Logger {
 }
 
 describe('Lifecycle hooks', () => {
-  it('runs start hooks after config, validation and the routes going to the engine', async () => {
+  it('runs start hooks after the configuration is read and the container built', async () => {
     const Origins = new ConfigKey('Origins', {
       '~standard': {
         version: 1,
@@ -40,12 +35,7 @@ describe('Lifecycle hooks', () => {
       },
     });
     const events: string[] = [];
-    const engine = new (class extends FakeEngine {
-      override route(route: EngineRoute<TestRequest, TestResponse>): void {
-        events.push(`route ${route.path.text}`);
-        super.route(route);
-      }
-    })();
+    const engine = new FakeEngine();
     const app = new Application(engine, {
       config: { ORIGINS: 'a.example,b.example' },
     })
@@ -62,7 +52,6 @@ describe('Lifecycle hooks', () => {
     await app.stop();
     expect(events).toEqual([
       'db built',
-      'route /',
       'start: a.example b.example',
       'start 2',
     ]);

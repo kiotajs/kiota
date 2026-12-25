@@ -5,8 +5,7 @@
 An app has a logger, `app.log`: an object with `trace`, `debug`, `info`, `warn` and `error`, from the most detailed
 level to the most severe, each taking a message and any data. The app logs the address it listens on and the errors an
 [exception handler](errors.md#exception-handlers) answered with a server error status (`5xx`), such as with
-`app.exception(Error, 500)`, and its engine logs the errors no one else can answer: for Express and Fastify, one no error handler
-answered (the client got a `500`) and one after the response was complete, such as a scoped service failing to dispose.
+`app.exception(Error, 500)`, and those [nothing answered](errors.md#errors-nothing-answers).
 The container holds the logger under the `Log` key, so services can depend on it.
 
 It defaults to `consoleLogger()`, which writes to `console`, in tests too, so a request that fails with a `500` says
@@ -55,17 +54,16 @@ try {
 The fields go through the logger's `child(fields)` when it has one, as pino's does, so they become the library's own
 fields; otherwise they are passed as the last data of each call, after the message's own, as above. `withLogFields(log,
 fields)` does the same for any logger. Adding a field again replaces it, and lines written before a field was added
-don't have it. Errors the engine reports itself, such as one no handler answered, go to the app's logger, without the
-fields.
+don't have it. An error nothing answered is logged without the fields.
 
 ## Tracing
 
 At `trace`, the app also says what it does:
 
 - **For each request:** which route matched (or that none did), what happened to an error (passed to its exception
-  handler, answered by an `HttpError`'s own response, or left to the engine), and the status it answered with and how
+  handler, answered by an `HttpError`'s own response, or not answered), and the status it answered with and how
   long it took. Each line starts with the request's method and path.
-- **Starting and stopping:** reading the configuration, building the container, each route handed to the engine
+- **Starting and stopping:** reading the configuration, building the container, each route
   and its interceptor count, the start, ready, stopping and stopped hooks run, stopping the engine and disposing the
   container.
 

@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { z } from 'zod';
 import { Application, ApplicationError } from '../../src/index.js';
-import type { EngineExchange } from '../../src/engine.js';
+import type { HttpExchange } from '../../src/engine/index.js';
 import {
   TestEngine,
   testCall,
@@ -51,48 +51,32 @@ describe('call.readRawBody', () => {
     expect((await engine.call('POST', '/', {})).body).toBe('');
   });
 
-  it('rejects when the engine kept no bytes, or gives none', async () => {
-    class Forgetful extends TestEngine {
+  it('rejects once something else read the bytes, as readBody does without a parsed value', async () => {
+    const engine = new (class extends TestEngine {
       protected override exchange(
         request: TestRequest,
         response: TestResponse,
-      ): EngineExchange<TestRequest, TestResponse> {
-        return Object.assign(super.exchange(request, response), {
-          readRawBody: () => undefined,
-        });
+      ): HttpExchange<TestRequest, TestResponse> {
+        const { body: parsed } = request;
+        return Object.create(super.exchange(request, response), {
+          body: { value: { parsed, bytes: undefined, decoded: false } },
+        }) as HttpExchange<TestRequest, TestResponse>;
       }
-    }
-    class Without extends TestEngine {
-      protected override exchange(
-        request: TestRequest,
-        response: TestResponse,
-      ): EngineExchange<TestRequest, TestResponse> {
-        return Object.assign(super.exchange(request, response), {
-          readRawBody: undefined,
-        });
-      }
-    }
-    for (const [engine, message] of [
-      [new Forgetful(), "didn't keep"],
-      [new Without(), 'gives no raw request bodies'],
-    ] as const) {
-      let caught: unknown;
-      await using app = new Application(engine).post(
-        '/',
-        async ({ readRawBody }) => {
-          try {
-            await readRawBody();
-          } catch (error) {
-            caught = error;
-          }
-          return 'done';
-        },
-      );
-      await app.start();
-      await engine.call('POST', '/', { body: 'x' });
-      expect(caught).toBeInstanceOf(ApplicationError);
-      expect((caught as Error).message).toContain(message);
-    }
+    })();
+    await using app = new Application(engine)
+      .post('/raw', async ({ readRawBody }) => (await readRawBody()).length)
+      .post('/json', ({ readBody }) => readBody((body) => body));
+    await app.start();
+    const headers = { 'content-type': 'application/json' };
+
+    const raw = engine.post('/raw', { body: { a: 1 } });
+    await expect(raw).rejects.toThrow(ApplicationError);
+    await expect(raw).rejects.toThrow("call.readRawBody: the body's bytes");
+    expect((await engine.post('/json', { body: { a: 1 } })).body).toEqual({
+      a: 1,
+    });
+    const gone = engine.post('/json', { rawBody: '{}', headers });
+    await expect(gone).rejects.toThrow("call.readBody: the body's bytes");
   });
 
   it('works on a testCall', async () => {

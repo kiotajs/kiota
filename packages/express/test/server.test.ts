@@ -164,31 +164,3 @@ describe('The HTTP server', () => {
     await closed;
   });
 });
-
-describe('bodyLimit', () => {
-  const post = async (
-    options: ExpressEngineOptions | undefined,
-    path: string,
-    size: number,
-  ): Promise<number> => {
-    const app = make(options)
-      .post('/json', ({ readBody }) => readBody(() => 'ok'))
-      .post('/raw', async ({ readRawBody }) => (await readRawBody()).length);
-    const { url } = await app.start({ host: '127.0.0.1' });
-    const response = await fetch(url + path, {
-      method: 'POST',
-      headers: {
-        'content-type': path === '/json' ? 'application/json' : 'image/png',
-      },
-      body: JSON.stringify({ text: 'x'.repeat(size) }),
-    });
-    await response.text();
-    return response.status;
-  };
-
-  it.each(['/json', '/raw'])('limits what %s reads', async (path) => {
-    expect(await post(undefined, path, 150_000)).toBe(413);
-    expect(await post({ bodyLimit: '1mb' }, path, 150_000)).toBe(200);
-    expect(await post({ bodyLimit: 10 }, path, 100)).toBe(413);
-  });
-});

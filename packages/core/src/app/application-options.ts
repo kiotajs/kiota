@@ -15,6 +15,13 @@ export interface ApplicationOptions {
    */
   readonly stopTimeout?: number;
   /**
+   * The largest request body the app reads, for `call.readBody`, `body`
+   * schemas and `call.readRawBody`: a number of bytes, or text such as
+   * `'10mb'`. A larger one is answered with a `413`. Defaults to `'1mb'`; a
+   * route's own `bodyLimit` option replaces it.
+   */
+  readonly bodyLimit?: number | string;
+  /**
    * Where `app.config` reads configuration from. Defaults to `process.env`;
    * pass an object in tests, such as `{ DATABASE_URL: 'memory:' }`, or a
    * list, such as `[fileSettings, process.env]`, merged as the app starts

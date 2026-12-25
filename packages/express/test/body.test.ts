@@ -14,7 +14,7 @@ const large = { text: 'x'.repeat(200_000) };
 describe('Request bodies on Express', () => {
   it('answers 401 for a large body an interceptor refuses, and 413 for one it reads', async () => {
     const statuses: (number | undefined)[] = [];
-    const app = new Application(new ExpressEngine())
+    const app = new Application(new ExpressEngine(), { bodyLimit: '100kb' })
       .post('/closed', ({ readBody }) => readBody((body) => body), {
         interceptors: [
           () => {
@@ -76,7 +76,7 @@ describe('Request bodies on Express', () => {
     expect(await response.json()).toBe(200_000);
   });
 
-  it("answers middleware's client errors through the app, and its others itself", async () => {
+  it("answers middleware's errors through the app", async () => {
     const base = express().use(express.json());
     base.use('/denied', (_req, _res, next) => {
       next(new HttpError(403, 'No entry', { extensions: { code: 7 } }));
@@ -107,7 +107,8 @@ describe('Request bodies on Express', () => {
     const broken = await client.get('/broken');
     expect(broken.status).toBe(500);
     expect(await broken.text()).not.toContain('secret');
-    expect(seen).toEqual([400, 403]);
+    // Nothing in the app answered the last one.
+    expect(seen).toEqual([400, 403, undefined]);
   });
 });
 

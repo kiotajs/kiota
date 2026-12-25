@@ -40,7 +40,7 @@ describe('Handlers and interceptors as services', () => {
         built.push(this);
       }
       handle(): string {
-        return this.users.find(this.request.path);
+        return this.users.find(this.request.url);
       }
     }
     await using app = new Application(engine).get('/7', service(UserHandler));
@@ -151,7 +151,7 @@ describe('Route interceptors and groups', () => {
       .get('/', () => 'home');
     await app.start();
 
-    expect(engine.routes.map((r) => r.path.text)).toEqual([
+    expect(app.routes().map((r) => r.path)).toEqual([
       '/api/users',
       '/api/admin',
       '/',
@@ -173,7 +173,7 @@ describe('Route interceptors and groups', () => {
     });
     await app.start();
 
-    expect(engine.routes.map((r) => r.path.text)).toEqual(['/v1', '/v1/items']);
+    expect(app.routes().map((r) => r.path)).toEqual(['/v1', '/v1/items']);
   });
 
   it('refuses groups once started', async () => {
@@ -213,7 +213,10 @@ describe('Replies and HTTP errors', () => {
     expect(await engine.send('POST', '/')).toEqual({
       sent: true,
       status: 201,
-      headers: { location: '/7' },
+      headers: {
+        'content-type': 'application/json; charset=utf-8',
+        location: '/7',
+      },
       body: { id: 7 },
     });
     expect(await engine.send('DELETE', '/')).toEqual({
@@ -240,7 +243,7 @@ describe('Replies and HTTP errors', () => {
     expect(await engine.send('GET', '/')).toEqual({
       sent: true,
       status: 422,
-      headers: { 'content-type': 'application/problem+json' },
+      headers: { 'content-type': 'application/problem+json; charset=utf-8' },
       body: {
         type: 'about:blank',
         title: 'Unprocessable Entity',
@@ -272,19 +275,19 @@ describe('Replies and HTTP errors', () => {
     });
   });
 
-  it.each<[string, () => unknown, unknown]>([
-    ['a Node.js stream', () => Readable.from(['a', 'b']), 'ab'],
-    [
-      'a web stream',
-      () => new Blob(['ab']).stream(),
-      new TextEncoder().encode('ab'),
-    ],
-    ['a reply holding one', () => reply(200, Readable.from(['ab'])), 'ab'],
-  ])('sends %s as what it holds', async (_name, make, body) => {
+  it.each<[string, () => unknown]>([
+    ['a Node.js stream', () => Readable.from(['a', 'b'])],
+    ['a web stream', () => new Blob(['ab']).stream()],
+    ['a Blob', () => new Blob(['ab'])],
+    ['a reply holding one', () => reply(200, Readable.from(['ab']))],
+  ])('sends %s as what it holds', async (_name, make) => {
     const engine = new FakeEngine();
     await using app = new Application(engine).get('/', make);
     await app.start();
-    expect((await engine.send('GET', '/')).body).toEqual(body);
+    expect(await engine.send('GET', '/')).toMatchObject({
+      headers: { 'content-type': 'application/octet-stream' },
+      body: new TextEncoder().encode('ab'),
+    });
   });
 
   it("refuses a stream that can't be read, such as what pipe() returns", async () => {
@@ -339,7 +342,7 @@ describe('Replies and HTTP errors', () => {
     expect(await engine.send('GET', '/api/nope')).toEqual({
       sent: true,
       status: 404,
-      headers: { 'content-type': 'application/problem+json' },
+      headers: { 'content-type': 'application/problem+json; charset=utf-8' },
       body: { type: 'about:blank', title: 'Not Found', status: 404 },
     });
     expect(order).toEqual(['app']);
@@ -409,9 +412,9 @@ describe('Handler and interceptor targets', () => {
     const engine = new FakeEngine();
     await using app = new Application(engine)
       .intercept((call, next) =>
-        next.handle({ ...call, request: { ...call.request, path: '/b' } }),
+        next.handle({ ...call, request: { ...call.request, url: '/b' } }),
       )
-      .get('/a', ({ request }) => request.path);
+      .get('/a', ({ request }) => request.url);
     await app.start();
 
     expect((await engine.send('GET', '/a')).body).toBe('/b');
@@ -456,7 +459,7 @@ describe('Handler and interceptor targets', () => {
     const engine = new FakeEngine();
     await using app = new Application(engine)
       .intercept((_call, next) => (next.handle as () => unknown)())
-      .get('/', ({ request }) => request.path);
+      .get('/', ({ request }) => request.url);
     await app.start();
 
     expect((await engine.send('GET', '/')).body).toBe('/');

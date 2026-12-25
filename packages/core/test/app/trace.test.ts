@@ -65,7 +65,7 @@ describe('Tracing', () => {
     ]);
   });
 
-  it('traces an error no one answered, before the engine reports it', async () => {
+  it('traces an error no one answered, before it is logged', async () => {
     const lines: string[] = [];
     const engine = new FakeEngine();
     await using app = new Application(engine, {
@@ -77,9 +77,7 @@ describe('Tracing', () => {
     lines.length = 0;
 
     await engine.send('GET', '/boom').catch(() => undefined);
-    expect(traced(lines)).toContain(
-      'GET /boom: TypeError not answered; left to the engine',
-    );
+    expect(traced(lines)).toContain('GET /boom: TypeError not answered');
   });
 
   it('traces starting and stopping', async () => {
@@ -108,12 +106,9 @@ describe('Tracing', () => {
       log: recordingLog(lines, false),
     }).post('/', () => 'ok');
     await app.start();
-    engine.readRequests = 0;
 
     await engine.send('POST', '/');
     expect(traced(lines)).toEqual([]);
-    // The request was never read just to name it in a trace line.
-    expect(engine.readRequests).toBe(0);
   });
 
   it('names an error by the name it set, else by its class', async () => {

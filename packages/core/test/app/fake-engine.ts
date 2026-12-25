@@ -1,10 +1,11 @@
 import type {
-  EngineExchange,
-  EngineStartOptions,
+  HttpApp,
+  HttpExchange,
   HttpMethod,
   ListenAddress,
+  ListenOptions,
   StopOptions,
-} from '../../src/engine.js';
+} from '../../src/engine/index.js';
 import {
   TestEngine,
   type TestRequest,
@@ -20,35 +21,42 @@ export class FakeEngine extends TestEngine {
   failStart: Error | undefined;
   failStop: Error | undefined;
   stopOptions: StopOptions | undefined;
-  startOptions: EngineStartOptions | undefined;
+  startOptions: ListenOptions | undefined;
   listening = false;
-  readRequests = 0;
+  /** How often the application asked an exchange for the headers. */
+  headerReads = 0;
+  /** How often it asked one for the body. */
   bodyReads = 0;
 
   protected override exchange(
     request: TestRequest,
     response: TestResponse,
-  ): EngineExchange<TestRequest, TestResponse> {
+  ): HttpExchange<TestRequest, TestResponse> {
     const exchange = super.exchange(request, response);
-    const readRequest = exchange.readRequest.bind(exchange);
-    const readBody = exchange.readBody.bind(exchange);
-    return Object.assign(exchange, {
-      readRequest: () => {
-        this.readRequests += 1;
-        return readRequest();
+    return Object.create(exchange, {
+      headers: {
+        get: () => {
+          this.headerReads += 1;
+          return exchange.headers;
+        },
       },
-      readBody: () => {
-        this.bodyReads += 1;
-        return readBody();
+      body: {
+        get: () => {
+          this.bodyReads += 1;
+          return exchange.body;
+        },
       },
-    });
+    }) as typeof exchange;
   }
 
-  override async start(options: EngineStartOptions): Promise<ListenAddress> {
+  override async start(
+    app: HttpApp<TestRequest, TestResponse>,
+    options: ListenOptions,
+  ): Promise<ListenAddress> {
     this.startOptions = options;
     this.events.push('engine start');
     if (this.failStart !== undefined) throw this.failStart;
-    await super.start(options);
+    await super.start(app, options);
     this.listening = true;
     return { host: '::', port: options.port ?? 1234 };
   }

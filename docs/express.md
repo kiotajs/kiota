@@ -14,27 +14,21 @@ to it: it is a peer dependency). By default it creates an Express app that doesn
 `engine.express` is the Express app either way, for anything the application doesn't cover, such as settings, middleware for
 every request, or an error handler.
 
+An application moves between the engines without a change to its routes: paths, [bodies](requests.md#reading-the-body),
+[responses](responses.md#return-a-value) and [errors](errors.md) behave the same on each. What differs is what this page
+describes, and the middleware you add.
+
 ## Options
 
 | Option         | Type                   | Default                             | Description                                                                   |
 | -------------- | ---------------------- | ----------------------------------- | ----------------------------------------------------------------------------- |
 | `express`      | `Express`              | `express()`, without `X-Powered-By` | The Express app to serve the application on.                                  |
 | `createServer` | `(listener) => Server` | `createServer` of `node:http`       | Makes the [HTTP server](#the-http-server): for HTTPS, timeouts or WebSockets. |
-| `bodyLimit`    | `number \| string`     | `'100kb'`                           | The largest [request body](#request-bodies) the engine reads.                 |
 
 `ExpressRequest` and `ExpressResponse` are the tokens for the current request and response, `ExpressModule` is
 `Module<ExpressEngine>`, a module whose `app.engine` is the `ExpressEngine` (so `app.engine.express.use(...)` adds
 middleware), and `ExpressRoutes<Prefix>` is `Routes<Prefix, ExpressEngine>`, for a function that adds a group's routes
 (see [Split routes across files](routing.md#split-routes-across-files)).
-
-## Responses
-
-Express sends what a handler returns as follows: strings as `text/plain` unless the handler set a type (so a string that
-echoes input is never served as HTML), bytes (a `Buffer`, a `Uint8Array` or another typed array, or an `ArrayBuffer`) as
-they are, as `application/octet-stream` unless the handler set a type, and anything else as JSON, keeping any status or
-headers the handler set. A readable stream (Node.js or web) or a `Blob` is sent as its bytes, a `Blob` with its own type
-and length. The headers go out with the stream's first chunk, so one that fails before it, such as a file that isn't
-there, is answered as an error; one that fails later cuts the connection.
 
 ## The HTTP server
 
@@ -81,28 +75,15 @@ close them in an `onStopping` hook to stop at once.
 
 ## Request bodies
 
-The engine parses a JSON body (up to `bodyLimit`, 100 KB by default) when the app first asks for it, through a route's `body` schema
-or `call.readBody`. So interceptors run first, and one that answers `401` spares the parsing. A malformed body is an
-`HttpError` `400`, one too large a `413` and one of another type a `415`, which your exception handlers and response hooks see. `request.body` stays
-`undefined`: it belongs to Express middleware. When middleware of yours has set it, `call.readBody` checks that instead,
-which is how to read other types, or allow larger bodies on one route:
-[`middleware(express.urlencoded())`](#on-a-group-or-a-route). JSON is `application/json`, `text/json` and any type that
-ends in `+json`.
+The application [reads the body itself](requests.md#reading-the-body), so an app needs no body parser for JSON, and
+`request.body` stays `undefined`: it belongs to Express middleware. When middleware of yours has set it, `call.readBody`
+checks that instead, which is how to read other types on one route, such as forms:
+[`middleware(express.urlencoded())`](#on-a-group-or-a-route).
 
-## Reading the request
-
-`call.path` is Express's `req.path`, `call.params` its `req.params`, with a wildcard parameter (`/files/*rest`), which
-Express gives as an array of segments, joined with `/`. `call.query` is parsed from the URL, not from Express's
-`req.query`, so the `query parser` setting doesn't change it. `call.headers` holds `req.headers`, with a repeated header
-joined by `, ` as `Headers` does.
-
-## Raw request bodies
-
-`call.readRawBody()` gives the body's bytes, typed `Uint8Array` and a `Buffer` at run time. It works for a body of any type, read
-or not, and a request with no body gives an empty `Buffer`. Only a body parser of your own takes the bytes away: add
-`keepRawBody` as its `verify` option (`express.json`, `express.urlencoded`, `express.text`) to keep them, or `readRawBody`
-rejects. A `Buffer` that `express.raw()` left is returned as is. Those two give a compressed body (one with a
-`content-encoding`) decompressed, since Express's parsers do; left to the engine, its bytes are the ones that arrived.
+A body parser of your own takes the body's bytes away. Add `keepRawBody` as its `verify` option (`express.json`,
+`express.urlencoded`, `express.text`) to keep them for [`call.readRawBody()`](requests.md#the-raw-bytes), or that
+rejects. The `Buffer` that `express.raw()` leaves is returned as it is. Express's parsers decompress a body with a
+`content-encoding`, so the bytes they leave are those of the decompressed one.
 
 ```ts
 import express from 'express';
@@ -131,16 +112,13 @@ try {
 
 The bytes are kept as long as the request is, next to the parsed body.
 
-## HEAD and OPTIONS
-
-They have no shortcuts, since Express answers them itself: a `HEAD` request runs the `GET` route and sends no body, and
-an `OPTIONS` request gets an `Allow` header listing the path's methods. Add `app.route('OPTIONS', path, handler)` to
-answer it yourself instead.
-
 ## Middleware
 
-Middleware works whether you add it before or after `start`: the application's 404 runs only once Express has finished
-with a request without answering it, so Express still answers `OPTIONS` requests itself.
+The Express app sees each request first: what you added to it before `start` runs, then the application's route for the
+request, if it has one, and then what you added later. The application answers what is left, with its `404`, its `405` or
+the answer to an `OPTIONS` request, so a route or static files you add to Express at any time still work.
+
+The application finds its route by `request.url` as middleware left it, so middleware can rewrite it.
 
 ### On a group or a route
 
@@ -210,24 +188,21 @@ needs [configuration](configuration.md), which is read as the app starts, can be
 `group.intercept(service(AuthLimit))` with a factory that returns `{ interceptors: middleware(...) }` built from the
 settings. It is a singleton by default, so its counters last as long as the app.
 
-An interceptor runs only for requests a route matched. So keep middleware that must see every request on
-`engine.express`: CORS, whose preflight `OPTIONS` requests match no route, and the app's 404s.
+A group's interceptors run only for its own routes. So keep middleware that must see every request on
+`engine.express`: CORS, whose preflight `OPTIONS` requests match no route, and static files.
 
 ## Errors
 
-An error that is neither an `HttpError` nor mapped by an exception handler goes to Express's error handling. Unless an
-error handler of yours answers it, the engine sends Problem Details, as for an `HttpError`. A client error from Express
-or its middleware (an `HttpError`, or an error with a `4xx` `status` or `statusCode`), such as for a bad `%` escape in a
-path, goes through the app like a request no route matched: its interceptors, exception handlers and response hooks see
-it as an `HttpError`. Any other is a server error: it is answered with its `5xx` status, or
-`500`, and logged. Either way the error's message is the `detail` only when it is marked `expose` (as Express's client
-errors are), so a server error's message and stack never reach the client, and string `headers` it carries (such as
-`Retry-After`) are sent. Add an error handler to `engine.express` to answer errors your own way, after the routes: the
-engine adds them to Express as it starts listening, after the start hooks, so add error handlers in an `onReady` hook or
-once `start` has resolved. One added before then, `onStart` included, comes before the routes and never sees their
-errors. An error after the response has begun can't be answered any more, so Express cuts the connection and the client
-sees the response is incomplete. An error after the response is complete, such as a scoped service failing to dispose,
-and one no error handler answered go to the app's [log](logging.md), with `log.error`.
+An error that is neither an `HttpError` nor mapped by an exception handler goes to Express's error handling, so an error
+handler you add to `engine.express` can answer it. Add it after the routes: the engine adds them to Express as it starts
+listening, after the start hooks, so add error handlers in an `onReady` hook or once `start` has resolved. One added
+before then, `onStart` included, comes before the routes and never sees their errors. When no error handler answers it,
+the application does, with a `500`: see [Errors nothing answers](errors.md#errors-nothing-answers).
+
+An error of Express or its middleware goes through the application like a request no route matched: its interceptors,
+exception handlers and response hooks see it, as an `HttpError` when it is the client's (one with a `4xx` `status` or
+`statusCode`). Its message is the `detail` only when it is marked `expose`, as those of Express's own client errors are,
+and string `headers` it carries are sent.
 
 ```ts
 import express, { type ErrorRequestHandler } from 'express';

@@ -40,23 +40,32 @@ describe('The core package', () => {
 
 describe('The engine entry point', () => {
   it('holds what engines and test tools use, not the app API', async () => {
-    const engine = await import('../src/engine.js');
+    const engine = await import('../src/engine/index.js');
     expect(Object.keys(engine).sort()).toEqual([
-      'ServerConnections',
-      'asBuffer',
-      'asStream',
       'createCall',
-      'discardStream',
-      'hasBody',
-      'isJsonType',
       'logLevels',
-      'matchPath',
       'parsePath',
-      'requestView',
+      'toClientHttpError',
+    ]);
+  });
+});
+
+describe('The node entry point', () => {
+  it('holds NodeEngine and what other node:http engines are made of', async () => {
+    const node = await import('../src/node/index.js');
+    expect(Object.keys(node).sort()).toEqual([
+      'NodeEngine',
+      'NodeExchange',
+      'NodeRequestKey',
+      'NodeResponseKey',
+      'NodeServer',
+      'ServerConnections',
+      'asStream',
+      'discardStream',
+      'requestBody',
+      'requestHeaders',
       'responseFinished',
       'responseSignal',
-      'toClientHttpError',
-      'toHttpError',
     ]);
   });
 });

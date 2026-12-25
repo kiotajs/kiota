@@ -5,7 +5,7 @@ Test tools for [kiota](https://github.com/kiotajs/kiota) applications and engine
 - `testClient(app)` starts an application on a free local port and sends it requests.
 - `testCall()` makes a call to test one handler or interceptor without a server.
 - `TestEngine` is an in-memory engine.
-- `engineChecks()` checks that an `HttpEngine` behaves as applications expect.
+- `engineChecks()`, in `@kiotajs/testing/engine`, checks that an `HttpEngine` behaves as applications expect.
 
 ```sh
 npm install --save-dev @kiotajs/testing

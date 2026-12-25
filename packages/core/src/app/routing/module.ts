@@ -1,8 +1,10 @@
 import type { AbstractConstructor, Container, Key } from '../../di/index.js';
 import type { ConfigKey } from '../config.js';
-import type { ApplicationAddress, HttpEngine, HttpMethod } from '../engine.js';
-import type { ProblemOptions } from '../http/reply.js';
-import type { JoinPath, RouteParams } from '../http/params.js';
+import type { HttpEngine } from '../../engine/contract.js';
+import type { ProblemOptions } from '../../http/problem.js';
+import type { HttpMethod } from '../../http/request.js';
+import type { ApplicationAddress } from '../address.js';
+import type { JoinPath, RouteParams } from '../../http/params.js';
 import type { Logger } from '../log.js';
 import type { InputOf, RouteInputSchemas } from '../request/contract.js';
 import type {
@@ -299,7 +301,7 @@ export interface ApplicationSetup<
    * the status sent and the error thrown, if any. Unlike an interceptor, it
    * sees the response the exception handlers made. It runs before the
    * request's scope is disposed, in the order added; an error it throws
-   * goes to the engine.
+   * is logged.
    */
   onResponse(hook: ResponseHook<E>): this;
 }

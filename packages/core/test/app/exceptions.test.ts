@@ -15,7 +15,7 @@ describe('Exception handlers', () => {
         reply(404, `missing: ${error.message}`),
       )
       .exception(UserNotFoundError, (error, { request }) =>
-        reply(404, `no user: ${error.message} (${request.path})`),
+        reply(404, `no user: ${error.message} (${request.url})`),
       )
       .get('/thing', () => {
         throw new NotFoundError('thing');
@@ -59,7 +59,7 @@ describe('Exception handlers', () => {
     expect(await engine.send('GET', '/missing')).toEqual({
       sent: true,
       status: 404,
-      headers: {},
+      headers: { 'content-type': 'application/json; charset=utf-8' },
       body: { error: 'Not Found' },
     });
   });
@@ -165,7 +165,7 @@ describe('Exception handlers for HttpError', () => {
     expect(await engine.send('GET', '/teapot')).toEqual({
       sent: true,
       status: 418,
-      headers: { 'content-type': 'application/problem+json' },
+      headers: { 'content-type': 'application/problem+json; charset=utf-8' },
       body: {
         type: 'about:blank',
         title: "I'm a Teapot",
@@ -185,7 +185,7 @@ describe('Exception handlers for HttpError', () => {
     expect(await engine.send('GET', '/missing')).toEqual({
       sent: true,
       status: 404,
-      headers: {},
+      headers: { 'content-type': 'text/plain; charset=utf-8' },
       body: 'custom 404',
     });
   });
@@ -234,7 +234,7 @@ describe('Errors thrown by exception handlers', () => {
     expect(await engine.send('GET', '/')).toEqual({
       sent: true,
       status: 404,
-      headers: {},
+      headers: { 'content-type': 'text/plain; charset=utf-8' },
       body: 'gone',
     });
   });
@@ -435,7 +435,7 @@ describe('Errors thrown by exception handlers', () => {
     const app = new Application(new FakeEngine());
     for (const status of [200, 302, 600, 404.5]) {
       expect(() => app.exception(NotFoundError, status)).toThrow(
-        /error status \(400 to 599\)/,
+        /status from 400 to 599/,
       );
     }
   });
@@ -458,7 +458,7 @@ describe('HttpError headers', () => {
     expect(response.status).toBe(401);
     expect(response.headers).toEqual({
       'www-authenticate': 'Bearer realm="api"',
-      'content-type': 'application/problem+json',
+      'content-type': 'application/problem+json; charset=utf-8',
     });
     expect(new HttpError(429).headers).toEqual({});
   });

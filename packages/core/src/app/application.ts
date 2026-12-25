@@ -9,16 +9,17 @@ import {
   type ConfigEntry,
   type ConfigSources,
 } from './config.js';
-import {
-  withUrl,
-  type ApplicationAddress,
-  type HttpEngine,
-  type ListenOptions,
-  type RequestOf,
-  type ResponseOf,
-  type StopOptions,
-} from './engine.js';
-import { ApplicationError } from './errors.js';
+import type {
+  HttpEngine,
+  ListenOptions,
+  RequestOf,
+  ResponseOf,
+  StopOptions,
+} from '../engine/contract.js';
+import { ApplicationError } from '../errors.js';
+import { BODY_LIMIT, parseBodyLimit } from '../http/body.js';
+import { HttpError } from '../http/problem.js';
+import { withUrl, type ApplicationAddress } from './address.js';
 import {
   Log,
   RequestLog,
@@ -26,11 +27,9 @@ import {
   levelEnabled,
   type Logger,
 } from './log.js';
-import { HttpError } from './http/reply.js';
 import type { ApplicationOptions } from './application-options.js';
-import type { Call } from './request/call.js';
+import { Dispatcher } from './request/dispatcher.js';
 import type { ResponseHook } from './request/handlers.js';
-import { RequestPipeline } from './request/pipeline.js';
 import { ResponseChecker, type ResponseMismatch } from './request/responses.js';
 import { StopSignal } from './stop-signal.js';
 import type { RouteInfo } from './routing/route.js';
@@ -57,8 +56,7 @@ type State = 'configuring' | 'starting' | 'started' | 'stopped';
  * engine such as `ExpressEngine` (@kiotajs/express).
  *
  * Build it with modules (`install`), then `start` it: it builds the
- * container, hands the routes to the engine and starts listening. Each
- * request gets its own scope, which holds the engine's request and response
+ * container and starts listening. Each request gets its own scope, which holds the engine's request and response
  * and is disposed after the response. `stop` stops the engine, then disposes
  * the container.
  *
@@ -87,6 +85,7 @@ export class Application<E extends HttpEngine = HttpEngine>
   readonly #onStopping: LifecycleHook[] = [];
   readonly #onResponse: ResponseHook<Engine<E>>[] = [];
   readonly #stopTimeout: number;
+  readonly #bodyLimit: number;
   readonly #stopController = new AbortController();
   readonly #configSource: ConfigSources;
   readonly #config: ConfigEntry[] = [];
@@ -125,6 +124,7 @@ export class Application<E extends HttpEngine = HttpEngine>
     this.#stopTimeout = options.stopTimeout ?? STOP_TIMEOUT;
     const invalid = timeoutError(this.#stopTimeout);
     if (invalid !== undefined) throw invalid;
+    this.#bodyLimit = parseBodyLimit(options.bodyLimit ?? BODY_LIMIT);
     this.#buildScoped = options.buildScoped === true;
     this.#onMismatch = checkMismatch(options.onResponseMismatch ?? 'throw');
     this.#configSource = options.config ?? process.env;
@@ -197,8 +197,7 @@ export class Application<E extends HttpEngine = HttpEngine>
    * Read the configuration, build the container (with the engine's
    * request and response keys and the declared keys as scope values, and
    * the scoped services too with `buildScoped`), check that every handler
-   * and interceptor key is registered, hand the routes to the engine, run
-   * the start hooks, start listening, log the address and run the ready
+   * and interceptor key is registered, run the start hooks, start listening, log the address and run the ready
    * hooks. If any step fails, the app is stopped (its container disposed),
    * waiting at most `stopTimeout` for requests in flight, and the error is
    * rethrown; an error while stopping it is logged. An app starts once.
@@ -266,63 +265,11 @@ export class Application<E extends HttpEngine = HttpEngine>
       this.container,
       scopeKeys,
     );
-    const responses = new ResponseChecker(this.#onMismatch, this.log);
-    const pipeline = new RequestPipeline(
-      this.#engine,
-      this.container,
-      this.#onResponse,
-      this.log,
-      responses,
-    );
-    for (const route of this.#table.routes) {
-      const interceptors = route.interceptors.flat();
-      this.#trace(() => {
-        const count = interceptors.length;
-        return `Route ${route.method} ${route.path.text}${count === 0 ? '' : `, with ${String(count)} interceptor${count === 1 ? '' : 's'}`}`;
-      });
-      const prepared = pipeline.prepare({
-        handler: route.handler,
-        interceptors,
-        input: route.info,
-        exceptions: route.exceptions,
-      });
-      this.#engine.route({
-        method: route.method,
-        path: route.path,
-        handle: (exchange) => pipeline.handle(prepared, exchange),
-      });
-    }
-    // Unmatched requests go through the app's own interceptors and
-    // exception handlers to a 404, or a 405 where another method has a route; so do those the engine refused, to the
-    // engine's error.
-    const unmatched = (handler: (call: Call) => never) =>
-      pipeline.prepare({
-        handler,
-        interceptors: appInterceptors,
-        input: {},
-        exceptions: this.#routeScope.exceptions,
-      });
-    const missing = unmatched(({ method, path }) => {
-      throw notFound(method, this.#table.methodsFor(path));
-    });
-    this.#engine.fallback((exchange, error) =>
-      pipeline.handle(
-        error === undefined
-          ? missing
-          : unmatched(() => {
-              throw error;
-            }),
-        exchange,
-      ),
-    );
-    // Start hooks run once the engine has accepted every route, so a path it
-    // refuses fails `start` before they have any effect; nothing listens yet.
+    const dispatcher = this.#dispatcher();
     this.#hooksStarted = true;
     this.#traceHooks('start', this.#onStart);
     for (const hook of this.#onStart) await this.#runHook('start', hook);
-    const address = withUrl(
-      await this.#engine.start({ ...options, log: this.log }),
-    );
+    const address = withUrl(await this.#engine.start(dispatcher, options));
     this.#state = 'started';
     this.log.info(`Listening on ${address.url}`);
     this.#traceHooks('ready', this.#onReady);
@@ -330,6 +277,42 @@ export class Application<E extends HttpEngine = HttpEngine>
       await this.#runHook('start', () => hook(address));
     }
     return address;
+  }
+
+  /** The routes, ready to answer requests. */
+  #dispatcher(): Dispatcher<RequestOf<E>, ResponseOf<E>> {
+    const routes = this.#table.routes.map((route) => {
+      const interceptors = route.interceptors.flat();
+      this.#trace(() => {
+        const count = interceptors.length;
+        return `Route ${route.method} ${route.path.text}${count === 0 ? '' : `, with ${String(count)} interceptor${count === 1 ? '' : 's'}`}`;
+      });
+      return {
+        method: route.method,
+        path: route.path,
+        handler: route.handler,
+        interceptors,
+        input: route.info,
+        bodyLimit: route.bodyLimit ?? this.#bodyLimit,
+        exceptions: route.exceptions,
+      };
+    });
+    return new Dispatcher(
+      {
+        engine: this.#engine,
+        container: this.container,
+        onResponse: this.#onResponse,
+        log: this.log,
+        responses: new ResponseChecker(this.#onMismatch, this.log),
+      },
+      routes,
+      {
+        interceptors: this.#routeScope.interceptors.flat(),
+        input: {},
+        bodyLimit: this.#bodyLimit,
+        exceptions: this.#routeScope.exceptions,
+      },
+    );
   }
 
   /**
@@ -486,17 +469,6 @@ export class Application<E extends HttpEngine = HttpEngine>
       );
     }
   }
-}
-
-/** The error for a request no route matched, on a path whose routes answer `allowed`. */
-function notFound(method: string, allowed: readonly string[]): HttpError {
-  // Nothing has the path, or the engine passed on what its route left.
-  if (allowed.length === 0 || allowed.includes(method)) {
-    return new HttpError(404);
-  }
-  return new HttpError(405, undefined, {
-    headers: { allow: allowed.join(', ') },
-  });
 }
 
 /** How long `stop` waits for requests in flight, unless told otherwise. */

@@ -1,7 +1,11 @@
 import { lookup } from 'node:dns/promises';
-import type { ServerOptions as HttpServerOptions } from 'node:http';
+import type {
+  IncomingMessage,
+  ServerOptions as HttpServerOptions,
+} from 'node:http';
 import type { ServerOptions as HttpsServerOptions } from 'node:https';
 import type { AddressInfo } from 'node:net';
+import type { Readable } from 'node:stream';
 import { Server as TlsServer } from 'node:tls';
 import {
   fastify,
@@ -14,27 +18,17 @@ import {
   type RawServerDefault,
 } from 'fastify';
 import {
-  HttpError,
   Token,
   type HttpEngine,
-  type Logger,
+  type ListenOptions,
   type Module,
   type Routes,
   type StopOptions,
 } from '@kiotajs/core';
-import {
-  ServerConnections,
-  toHttpError,
-  type EngineExchange,
-  type EngineFallback,
-  type EngineStartOptions,
-  type ListenAddress,
-} from '@kiotajs/core/engine';
-import { refusal } from './errors.js';
-import { FastifyExchange, type BodyOptions } from './exchange.js';
-import { Payload } from './payload.js';
-import { pathOf, Router, type Match, type Route } from './router.js';
-import { send } from './send.js';
+import type { HttpApp, HttpMethod, ListenAddress } from '@kiotajs/core/engine';
+import { ServerConnections } from '@kiotajs/core/node';
+import { DecodedBody } from './body.js';
+import { FastifyExchange } from './exchange.js';
 
 /** The key of the current request, in each request's scope. */
 export const FastifyRequestKey: Token<FastifyRequest> =
@@ -61,24 +55,23 @@ export type FastifyRoutes<Prefix extends string = ''> = Routes<
   FastifyEngine
 >;
 
-/** The router's options that kiota's paths decide: they ignore case and a trailing slash. */
-type PathOption = 'caseSensitive' | 'ignoreTrailingSlash';
-
-/** Fastify's options that the engine sets itself, and the old places of the router's. */
+/** Fastify's options that the engine sets itself, or leaves to the application, and the old places of the router's. */
 type EngineOption =
-  | PathOption
   | 'allowUnsafeRegex'
+  | 'bodyLimit'
+  | 'caseSensitive'
   | 'frameworkErrors'
   | 'ignoreDuplicateSlashes'
+  | 'ignoreTrailingSlash'
   | 'maxParamLength'
   | 'querystringParser'
-  | 'routerOptions'
   | 'useSemicolonDelimiter';
 
 /**
  * Options for `new FastifyEngine(options)`: Fastify's own server options,
- * such as `trustProxy`, `bodyLimit` (1 MiB by default), `keepAliveTimeout`
- * or `logger`, without the few the engine sets itself.
+ * such as `trustProxy`, `keepAliveTimeout` or `logger`, without the few the
+ * engine sets itself. `routerOptions` are for the routes you add to
+ * `fastify`: the application matches its own.
  */
 export interface FastifyEngineOptions extends Omit<
   FastifyServerOptions,
@@ -88,58 +81,57 @@ export interface FastifyEngineOptions extends Omit<
   readonly http?: HttpServerOptions | null;
   /** Serve HTTPS, with these options for `node:https`'s server, such as `key` and `cert`. */
   readonly https?: HttpsServerOptions | null;
-  /** Fastify's router options, except the ones kiota's paths decide. */
-  readonly routerOptions?: Omit<
-    FastifyRouterOptions<RawServerDefault>,
-    PathOption
-  >;
 }
 
-type Handle = (
-  exchange: EngineExchange<FastifyRequest, FastifyReply>,
-) => Promise<void>;
+/** The application, as the engine hands it Fastify's requests. */
+type App = HttpApp<FastifyRequest, FastifyReply>;
+
+type Constraint = NonNullable<
+  FastifyRouterOptions<RawServerDefault>['constraints']
+>[string];
+type Handler = NonNullable<
+  ReturnType<ReturnType<Constraint['storage']>['get']>
+>;
+
+/** The methods the application's routes can have. */
+const METHODS: readonly HttpMethod[] = [
+  'GET',
+  'HEAD',
+  'POST',
+  'PUT',
+  'PATCH',
+  'DELETE',
+  'OPTIONS',
+];
 
 /**
  * Serves an `Application` with Fastify 5.
  *
  * `fastify` is the Fastify instance: register plugins and hooks on it
  * before the application starts, or in an `onStart` hook. They apply to the
- * application's routes and its `404`s too.
+ * application's routes and its `404`s too. A route you add to it answers
+ * before the application's.
  *
- * A handler's return value is sent as text (strings, as `text/plain` unless
- * the handler set a type), as is (bytes: buffers, typed arrays and
- * `ArrayBuffer`s; readable streams and `Blob`s) or as JSON (anything else),
- * with whatever status the handler set (or `reply` gives). A handler that
- * returns `respondsItself` responds itself.
+ * The application reads the body itself, when a handler or a schema first
+ * asks for it. A content type parser you add to `fastify` runs before the
+ * application, as Fastify runs it, and what it gives is what the
+ * application reads.
  *
- * A JSON body is parsed when the application first asks for it, so after
- * the interceptors and not at all for a request they refuse; a malformed
- * one is an `HttpError` like any other. A content type parser you add to
- * `fastify` runs before them, as Fastify runs it, and what it gives is what
- * the application reads.
- *
- * The application answers `HttpError`s and unmatched requests itself, and
- * the client errors (`4xx`) of Fastify and its plugins. Other errors go to
- * the error handler you set on `fastify`. Without one, they are sent as
- * Problem Details too: with their own error status or `500`, and their
- * message as `detail` only when they are marked `expose`. Server errors,
- * and errors after a response was complete (such as a request scope failing
- * to dispose), go to the application's `log`.
+ * An error the application has no answer for goes to the error handler you
+ * set on `fastify`. Without one it is sent as Problem Details, a `500`
+ * unless the error says otherwise, and logged to the application's `log`.
  */
 export class FastifyEngine implements HttpEngine<FastifyRequest, FastifyReply> {
   readonly requestKey: Token<FastifyRequest> = FastifyRequestKey;
   readonly responseKey: Token<FastifyReply> = FastifyReplyKey;
   /** The Fastify instance, for anything the application doesn't cover. */
   readonly fastify: FastifyInstance;
-  #log: Logger | undefined;
-  #started = false;
+  /** The application, once started. */
+  #app: App | undefined;
   /** Whether Fastify began to load plugins, so has some to close. */
   #loading = false;
   #closed = false;
-  #fallback: EngineFallback<FastifyRequest, FastifyReply> | undefined;
-  readonly #routes: Route[] = [];
   readonly #connections: ServerConnections;
-  readonly #bodies: BodyOptions;
   /** The error handler Fastify begins with, to tell whether you set another. */
   readonly #defaultErrorHandler: FastifyInstance['errorHandler'];
 
@@ -154,23 +146,18 @@ export class FastifyEngine implements HttpEngine<FastifyRequest, FastifyReply> {
         // Any length a URL has room for: the parameters are the app's to check.
         maxParamLength: 1_000_000,
         ...options.routerOptions,
-        caseSensitive: false,
-        ignoreTrailingSlash: true,
+        constraints: {
+          ...options.routerOptions?.constraints,
+          [KIOTA_ROUTE]: this.#routeConstraint(),
+        },
       },
       // What Fastify refuses before any route or hook, such as a malformed path.
       frameworkErrors: (error, request, reply) => {
         this.#refusedAtOnce(error, request, reply);
       },
     });
-    const { server, initialConfig } = this.fastify;
+    const { server } = this.fastify;
     this.#defaultErrorHandler = this.fastify.errorHandler;
-    this.#bodies = {
-      limit: initialConfig.bodyLimit ?? 1_048_576,
-      parse: this.fastify.getDefaultJsonParser(
-        options.onProtoPoisoning ?? 'error',
-        options.onConstructorPoisoning ?? 'error',
-      ),
-    };
     // The first plugin, so loaded before any of yours: they all wait for
     // the start, or for an `onStart` hook that awaits one.
     void this.fastify.register((_scope, _options, done) => {
@@ -184,32 +171,39 @@ export class FastifyEngine implements HttpEngine<FastifyRequest, FastifyReply> {
     });
   }
 
-  /** Keep the route, and add it to `fastify` as the engine starts, after your plugins. */
-  route(route: Route): void {
-    this.#routes.push(route);
-  }
-
   /**
-   * Runs `handle` for a request no route answers, those you add to
-   * `fastify` included, and for one that Fastify or a plugin refuses with a
-   * client error before its route runs, such as for a malformed path.
+   * Has Fastify's router ask the application which requests its routes
+   * answer. One route of Fastify's stands for them all, so that a request
+   * they don't answer is still matched with the plugins' routes and `404`s.
    */
-  fallback(handle: EngineFallback<FastifyRequest, FastifyReply>): void {
-    this.#fallback = handle;
+  #routeConstraint(): Constraint {
+    return {
+      name: KIOTA_ROUTE,
+      storage: () => {
+        const handlers = new Map<unknown, Handler>();
+        return {
+          get: (value) => handlers.get(value) ?? null,
+          set: (value, handler) => {
+            handlers.set(value, handler);
+          },
+        };
+      },
+      deriveConstraint: ({ method = 'GET', url = '/' }: IncomingMessage) =>
+        this.#app?.match(method, url) === undefined ? '' : OURS,
+    };
   }
 
-  async start(options: EngineStartOptions): Promise<ListenAddress> {
-    if (this.#started) {
+  async start(app: App, options: ListenOptions): Promise<ListenAddress> {
+    if (this.#app !== undefined) {
       throw new Error('The Fastify engine already started.');
     }
-    this.#started = true;
-    this.#log = options.log;
+    this.#app = app;
     // As a promise, so that an error fails `start`: Fastify doesn't catch a
     // plugin's own.
     void this.fastify.register(
       (scope) =>
         new Promise<void>((resolve) => {
-          this.#addTo(scope);
+          this.#addTo(scope, app);
           resolve();
         }),
     );
@@ -221,7 +215,7 @@ export class FastifyEngine implements HttpEngine<FastifyRequest, FastifyReply> {
   }
 
   /** Listen where `options` say: on every interface by default, where Fastify's default is `localhost`. */
-  async #listen({ host, port = 0 }: EngineStartOptions): Promise<void> {
+  async #listen({ host, port = 0 }: ListenOptions): Promise<void> {
     if (host !== undefined) {
       // For the name, Fastify listens on each of its addresses, with a
       // server for each, and only waits for the first one's requests.
@@ -257,51 +251,43 @@ export class FastifyEngine implements HttpEngine<FastifyRequest, FastifyReply> {
   }
 
   /** Add the application's routes and `404` to `scope`, a Fastify plugin's, once your plugins are loaded. */
-  #addTo(scope: FastifyInstance): void {
+  #addTo(scope: FastifyInstance, app: App): void {
     this.#keepBodies(scope);
     if (this.fastify.errorHandler === this.#defaultErrorHandler) {
       this.fastify.setErrorHandler((error, request, reply) => {
-        this.#answer(error, request, reply);
+        this.#fail(app, error, request, reply);
       });
     }
     scope.setErrorHandler((error, request, reply) => {
-      this.#refused(error, request, reply);
+      // The application's turn, unless the error is one it left.
+      if (stateOf(request).handled) throw error;
+      this.#run(app, request, reply, (exchange) =>
+        app.handleUnmatched(exchange, error),
+      );
     });
-    const router = new Router(this.#routes);
-    const answer = (
-      request: FastifyRequest,
-      reply: FastifyReply,
-      matched: Match | undefined,
-    ): void => {
-      if (matched === undefined) this.#unmatched(request, reply);
-      else {
-        const { route, params } = matched;
-        this.#run(request, reply, params, (exchange) => route.handle(exchange));
-      }
-    };
-    for (const route of router.fastifyRoutes()) {
-      scope.route({
-        method: route.method,
-        url: route.url,
-        exposeHeadRoute: false,
-        // After the hooks that plugins add to each route, such as
-        // `@fastify/compress`'s decoder.
-        preParsing: (request, _reply, stream, done) => {
-          stateOf(request).payload?.from(stream);
-          done();
-        },
-        handler: (request, reply) => {
-          answer(request, reply, router.match(route, pathOf(request.raw)));
-        },
-      });
-    }
+    scope.route({
+      method: [...METHODS],
+      url: '/*',
+      constraints: { [KIOTA_ROUTE]: OURS },
+      exposeHeadRoute: false,
+      // After the hooks that plugins add to each route, such as
+      // `@fastify/compress`'s decoder.
+      preParsing: (request, reply, stream, done) => {
+        keepStream(request, reply, stream);
+        done();
+      },
+      handler: (request, reply) => {
+        const { method, url = '/' } = request.raw;
+        request.params = app.match(method ?? 'GET', url) ?? {};
+        this.#run(app, request, reply, (exchange) => app.handle(exchange));
+      },
+    });
     try {
+      // `reply.callNotFound()` comes here too, of a route or a hook.
       scope.setNotFoundHandler((request, reply) => {
-        const { method, raw } = request;
-        // A route's own `reply.callNotFound()` comes here too.
-        const passedOn = stateOf(request).handled;
-        const matched = passedOn ? undefined : router.find(method, pathOf(raw));
-        answer(request, reply, matched);
+        this.#run(app, request, reply, (exchange) =>
+          app.handleUnmatched(exchange),
+        );
       });
     } catch (cause) {
       throw new Error(
@@ -318,9 +304,7 @@ export class FastifyEngine implements HttpEngine<FastifyRequest, FastifyReply> {
    */
   #keepBodies(scope: FastifyInstance): void {
     scope.addHook('preParsing', (request, reply, stream, done) => {
-      const payload = new Payload(request.raw, reply.raw);
-      payload.from(stream);
-      stateOf(request).payload = payload;
+      keepStream(request, reply, stream);
       // Fastify would refuse a type it can't read, such as an empty one,
       // even without a body: the application only looks at one it reads.
       const type = request.raw.headers['content-type'];
@@ -342,41 +326,27 @@ export class FastifyEngine implements HttpEngine<FastifyRequest, FastifyReply> {
     }
   }
 
-  /** Have the application answer a request no route matches. */
-  #unmatched(request: FastifyRequest, reply: FastifyReply): void {
-    const fallback = this.#fallback;
-    if (fallback === undefined) throw new HttpError(404);
-    this.#run(request, reply, {}, (exchange) => fallback(exchange));
-  }
-
   /**
-   * An error of a request on its way through Fastify. The client's, before
-   * the application had the request, is the application's to answer, as a
-   * request no route matched; the rest go to `fastify`'s error handler.
+   * What Fastify refuses before it has a route or an error handler for the
+   * request, such as a malformed path, which the application tells itself.
    */
-  #refused(error: unknown, request: FastifyRequest, reply: FastifyReply): void {
-    const fallback = this.#fallback;
-    const refused = stateOf(request).handled ? undefined : refusal(error);
-    if (fallback === undefined || refused === undefined) throw error;
-    this.#run(request, reply, {}, (exchange) => fallback(exchange, refused));
-  }
-
-  /** As `#refused`, before Fastify has a route or an error handler for the request. */
   #refusedAtOnce(
-    error: unknown,
+    error: FastifyError,
     request: FastifyRequest,
     reply: FastifyReply,
   ): void {
-    const fallback = this.#fallback;
-    const refused = refusal(error);
-    const answer = (left: unknown): void => {
-      this.#answer(left, request, reply);
-    };
-    if (fallback === undefined || refused === undefined) answer(error);
-    else {
-      const handle: Handle = (exchange) => fallback(exchange, refused);
-      this.#run(request, reply, {}, handle, answer);
-    }
+    const app = this.#app;
+    if (app === undefined) throw error;
+    const reason = error.code === 'FST_ERR_BAD_URL' ? undefined : error;
+    this.#run(
+      app,
+      request,
+      reply,
+      (exchange) => app.handleUnmatched(exchange, reason),
+      (left) => {
+        this.#fail(app, left, request, reply);
+      },
+    );
   }
 
   /**
@@ -384,10 +354,10 @@ export class FastifyEngine implements HttpEngine<FastifyRequest, FastifyReply> {
    * by default to Fastify's error handling, `onError` hooks included.
    */
   #run(
+    app: App,
     request: FastifyRequest,
     reply: FastifyReply,
-    params: Readonly<Record<string, string>>,
-    handle: Handle,
+    handle: (exchange: FastifyExchange) => Promise<void>,
     leave: (error: unknown) => void = (error) => {
       // Fastify sends any other value as the body.
       reply.send(
@@ -399,69 +369,42 @@ export class FastifyEngine implements HttpEngine<FastifyRequest, FastifyReply> {
   ): void {
     const state = stateOf(request);
     state.handled = true;
-    const payload = state.payload ?? new Payload(request.raw, reply.raw);
-    const exchange = new FastifyExchange(
-      request,
-      reply,
-      params,
-      payload,
-      this.#bodies,
-    );
+    const exchange = new FastifyExchange(request, reply, state.decoded);
     handle(exchange).catch((error: unknown) => {
-      if (this.#tooLate(error, exchange)) return;
-      leave(error);
+      // Fastify had it too, as of a stream that failed as it was sent.
+      if (state.failed?.error === error) return;
+      if (exchange.headersSent) void app.fail(exchange, error);
+      else leave(error);
     });
   }
 
-  /**
-   * Whether `error`, which the application left to the engine, comes too
-   * late to be answered. One after the response began is logged and the
-   * connection cut, so the client sees the response is incomplete.
-   */
-  #tooLate(error: unknown, exchange: FastifyExchange): boolean {
-    const { request, response } = exchange;
-    const { raw } = response;
-    const { answered } = stateOf(request);
-    if (answered !== undefined && answered.error === error) return true;
-    if (raw.writableEnded) {
-      this.#report('An error came after the response was sent:', error);
-      return true;
-    }
-    if (!exchange.headersSent()) return false;
-    this.#report('A request failed after its response began:', error);
-    // Otherwise it is still on its way, through `onSend` hooks.
-    if (raw.headersSent || response.sent) raw.destroy();
-    return true;
-  }
-
-  /**
-   * Answer an error nothing else did, as Problem Details: with the error
-   * status it has, or `500`. A server error is logged.
-   */
-  #answer(error: unknown, request: FastifyRequest, reply: FastifyReply): void {
-    stateOf(request).answered = { error };
-    const answer = toHttpError(error);
-    if (answer.status >= 500) this.#report('A request failed:', error);
-    send(reply, answer.toReply()).catch((failure: unknown) => {
-      this.#report('Answering a failed request failed:', failure);
-      reply.raw.destroy();
-    });
-  }
-
-  /** Report `error` to the application's log (set on `start`, before any request). */
-  #report(message: string, error: unknown): void {
-    (this.#log ?? console).error(message, error);
+  /** Have the application answer an error nothing else did. */
+  #fail(
+    app: App,
+    error: unknown,
+    request: FastifyRequest,
+    reply: FastifyReply,
+  ): void {
+    const state = stateOf(request);
+    state.failed = { error };
+    // A new one: what the application sent first may have failed in a hook.
+    void app.fail(new FastifyExchange(request, reply, state.decoded), error);
   }
 }
 
+/** The name of the constraint that Fastify's router asks the application by. */
+const KIOTA_ROUTE = 'kiotaRoute';
+/** Its value for a request that a route of the application's answers. */
+const OURS = 'yes';
+
 /** What the engine knows of a request. */
 interface RequestState {
-  /** Its body, unread: see `#keepBodies`. */
-  payload: Payload | undefined;
-  /** Whether the application handles or handled it: its errors are the engine's to answer. */
+  /** Its body, when a `preParsing` hook replaced it. */
+  decoded: DecodedBody | undefined;
+  /** Whether the application handles or handled it: it had its turn with the errors. */
   handled: boolean;
-  /** The error it was answered for here, which may come from the application as well. */
-  answered: { readonly error: unknown } | undefined;
+  /** The error it was answered for as failed, which may come from the application as well. */
+  failed: { readonly error: unknown } | undefined;
 }
 
 const STATE = Symbol('kiota.requestState');
@@ -473,23 +416,34 @@ const STATE = Symbol('kiota.requestState');
 function stateOf(request: FastifyRequest): RequestState {
   const holder = request as { [STATE]?: RequestState | undefined };
   return (holder[STATE] ??= {
-    payload: undefined,
+    decoded: undefined,
     handled: false,
-    answered: undefined,
+    failed: undefined,
   });
+}
+
+/** Remember `stream`, the body as `preParsing` hooks made it, when it isn't the request itself. */
+function keepStream(
+  request: FastifyRequest,
+  reply: FastifyReply,
+  stream: Readable,
+): void {
+  const state = stateOf(request);
+  if (stream === request.raw || state.decoded?.stream === stream) return;
+  state.decoded = new DecodedBody(request.raw, reply.raw, stream);
 }
 
 /** Throw for an option that would break what the engine promises, as an untyped caller may pass. */
 function checkOptions(options: FastifyEngineOptions): void {
   const given = options as Record<string, unknown>;
-  const router = (given.routerOptions ?? {}) as Record<string, unknown>;
   const refuse = (name: string, why: string): never => {
     throw new TypeError(`FastifyEngine doesn't take \`${name}\`: ${why}`);
   };
-  for (const name of ['caseSensitive', 'ignoreTrailingSlash']) {
-    if (name in given || name in router) {
-      refuse(name, "kiota's routes ignore case and a trailing slash.");
-    }
+  if (given.bodyLimit !== undefined) {
+    refuse(
+      'bodyLimit',
+      "the application's own `bodyLimit` option, or a route's, limits what it reads.",
+    );
   }
   if (given.http2 !== undefined && given.http2 !== false) {
     refuse('http2', 'it serves HTTP/1.1, over TLS with `https`.');

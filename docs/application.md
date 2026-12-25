@@ -4,10 +4,11 @@
 
 `Application` turns the [DI container](di/README.md) into an HTTP server: it owns a container, gives each request its
 own scope, runs your routes through interceptors, and closes everything again on shutdown. It doesn't serve HTTP
-itself. An engine does that: `ExpressEngine` serves an application with Express 5, `FastifyEngine` with Fastify 5, and
-any server can take their place by implementing `HttpEngine` (see [Writing an engine](engines.md)).
+itself. An engine does that: `ExpressEngine` serves an application with Express 5, `FastifyEngine` with Fastify 5,
+`NodeEngine` with the server of Node.js alone, and any server can take their place by implementing `HttpEngine` (see
+[Writing an engine](engines.md)).
 
-The core has no dependencies and never imports an engine, so an app on another engine doesn't install Express.
+The core has no dependencies and imports no framework, so an app on another engine doesn't install Express.
 `packages/core/test/entry-points.test.ts` keeps it that way.
 
 ## Create and start an application
@@ -56,8 +57,9 @@ gracefully.
 | -------------------- | ------------------- | ----------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | `container`          | `Container`         | a new container   | The container to use. The application disposes it on stop.                                                                                                                                                    |
 | `stopTimeout`        | `number`            | `10_000`          | Milliseconds `stop` waits for requests in flight before closing their connections; `Infinity` for no limit.                                                                                                   |
+| `bodyLimit`          | `number \| string`  | `'1mb'`           | The largest [request body](requests.md#the-body-limit) the application reads; a route's own `bodyLimit` replaces it.                                                                                          |
 | `config`             | `ConfigSources`     | `process.env`     | Where `app.config` reads configuration from: one source, or a list merged in order.                                                                                                                           |
-| `log`                | `Logger`            | `consoleLogger()` | Where the app and engine report; `app.log`, and `Log` in the container.                                                                                                                                       |
+| `log`                | `Logger`            | `consoleLogger()` | Where the app reports; `app.log`, and `Log` in the container.                                                                                                                                                 |
 | `buildScoped`        | `boolean`           | `false`           | Also build each scoped service once on start (see [Build scoped services at start](lifecycle.md#build-scoped-services-at-start)).                                                                             |
 | `onResponseMismatch` | `'throw' \| 'warn'` | `'throw'`         | What a response that doesn't match its schema does: fail the request, or log a warning and go out as it is (see [Check responses against their schemas](responses.md#check-responses-against-their-schemas)). |
 
@@ -65,11 +67,12 @@ Settings of your own, such as a database URL, come from [Configuration](configur
 
 ## Choose an engine
 
-| Engine          | Package            | Serves the app with                                                                        |
-| --------------- | ------------------ | ------------------------------------------------------------------------------------------ |
-| `ExpressEngine` | `@kiotajs/express` | Express 5, over real HTTP. See [Express engine](express.md).                               |
-| `FastifyEngine` | `@kiotajs/fastify` | Fastify 5, over real HTTP. See [Fastify engine](fastify.md).                               |
-| `TestEngine`    | `@kiotajs/testing` | Nothing: requests are calls in memory. See [Testing](testing.md#testing-without-a-server). |
+| Engine          | Package              | Serves the app with                                                                        |
+| --------------- | -------------------- | ------------------------------------------------------------------------------------------ |
+| `ExpressEngine` | `@kiotajs/express`   | Express 5, over real HTTP. See [Express engine](express.md).                               |
+| `FastifyEngine` | `@kiotajs/fastify`   | Fastify 5, over real HTTP. See [Fastify engine](fastify.md).                               |
+| `NodeEngine`    | `@kiotajs/core/node` | The HTTP server of Node.js, and nothing else. See [Node engine](node.md).                  |
+| `TestEngine`    | `@kiotajs/testing`   | Nothing: requests are calls in memory. See [Testing](testing.md#testing-without-a-server). |
 
 Code written against `Call`, `Module` and the other core types with no engine named runs on any engine. Code that
 needs the engine's own request or response names the engine, such as `Call<ExpressEngine>` or `ExpressModule`, and
@@ -77,8 +80,8 @@ needs the engine's own request or response names the engine, such as `Call<Expre
 
 Choose Express for its middleware and the code you already have, and Fastify for its plugins, such as
 [`@fastify/websocket`](https://github.com/fastify/fastify-websocket) or
-[`@fastify/multipart`](https://github.com/fastify/fastify-multipart). The routes are the same on both, so you can change
-your mind.
+[`@fastify/multipart`](https://github.com/fastify/fastify-multipart). `NodeEngine` suits an application that needs
+neither. An application behaves the same on each, so you can change your mind.
 
 ## What's next
 

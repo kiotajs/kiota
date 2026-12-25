@@ -1,5 +1,9 @@
-import type { HttpEngine, RequestOf, ResponseOf } from '../engine.js';
-import type { Params } from '../http/params.js';
+import type {
+  HttpEngine,
+  RequestOf,
+  ResponseOf,
+} from '../../engine/contract.js';
+import type { Params } from '../../http/params.js';
 import type { Call, CallInput, CallOf } from './call.js';
 import type { ServiceRef } from './service.js';
 
@@ -107,9 +111,10 @@ export type ExceptionHandler<
 /** How a request ended, for `onResponse` hooks. */
 export interface ResponseInfo {
   /**
-   * The status sent, or `undefined` when the app couldn't answer an error
-   * and left it to the engine (which usually sends a `500`, or cuts a
-   * response already begun).
+   * The status sent, or `undefined` when nothing in the app answered an
+   * error. The server's own error handling has its turn after the hooks,
+   * and without any it is a `500`, or a cut connection when the response
+   * had begun.
    */
   readonly status: number | undefined;
   /**

@@ -37,7 +37,7 @@ describe('TestEngine', () => {
     expect(await engine.get('/users/7?full')).toEqual({
       sent: true,
       status: 200,
-      headers: {},
+      headers: { 'content-type': 'application/json; charset=utf-8' },
       body: { id: 7, full: true },
     });
     expect(
@@ -53,7 +53,10 @@ describe('TestEngine', () => {
     expect(await engine.post('/users', { body: { name: 'Ada' } })).toEqual({
       sent: true,
       status: 201,
-      headers: { location: '/users/1' },
+      headers: {
+        'content-type': 'application/json; charset=utf-8',
+        location: '/users/1',
+      },
       body: { name: 'Ada' },
     });
     expect((await engine.post('/users', { body: {} })).status).toBe(400);
@@ -111,11 +114,11 @@ describe('TestEngine', () => {
 
   it('holds the request in the scope under TestEngineRequest', async () => {
     await using ctx = await started((app) => {
-      app.get('/', ({ scope }) => scope.get(TestEngineRequest).path);
+      app.get('/', ({ scope }) => scope.get(TestEngineRequest).url);
     });
     const { engine } = ctx;
 
-    expect((await engine.get('/?x=1')).body).toBe('/');
+    expect((await engine.get('/?x=1')).body).toBe('/?x=1');
   });
 
   it('rejects with an error the app left to the engine', async () => {
@@ -170,15 +173,18 @@ describe('TestEngine', () => {
 
   it('starts once, reporting the address asked for', async () => {
     const engine = new TestEngine();
-    expect(await engine.start({ port: 8080 })).toEqual({
+    const app = new Application(engine);
+    expect(await app.start({ port: 8080 })).toMatchObject({
       host: '127.0.0.1',
       port: 8080,
     });
-    await expect(engine.start({})).rejects.toThrow('already started');
+    await expect(new Application(engine).start()).rejects.toThrow(
+      'already started',
+    );
   });
 });
 
-describe('TestEngine routing like Express', () => {
+describe('Routing on TestEngine', () => {
   it('ignores one trailing slash', async () => {
     await using ctx = await started();
     const { engine } = ctx;
@@ -195,12 +201,17 @@ describe('TestEngine routing like Express', () => {
     expect(await engine.get('/users/%E0%A4%A')).toEqual({
       sent: true,
       status: 400,
-      headers: { 'content-type': 'application/problem+json' },
-      body: { type: 'about:blank', title: 'Bad Request', status: 400 },
+      headers: { 'content-type': 'application/problem+json; charset=utf-8' },
+      body: {
+        type: 'about:blank',
+        title: 'Bad Request',
+        status: 400,
+        detail: 'The path has a malformed escape.',
+      },
     });
   });
 
-  it('ignores case in literal segments, as Express does by default', async () => {
+  it('ignores case in literal segments', async () => {
     const engine = new TestEngine();
     await using app = new Application(engine).get(
       '/Users/:id',

@@ -1,22 +1,21 @@
 import type { Scope } from '../../di/index.js';
 import type {
-  EngineExchange,
   HttpEngine,
   RequestOf,
   ResponseOf,
-} from '../engine.js';
-import type { Params } from '../http/params.js';
-import { ApplicationError } from '../errors.js';
+} from '../../engine/contract.js';
+import type { Params } from '../../http/params.js';
 import { CallHeaders } from './headers.js';
-import type { ResponseHeaders } from '../http/reply.js';
+import type { CallSource } from './source.js';
+import type { ResponseHeaders } from '../../http/reply.js';
 import {
   RequestLog,
   RequestLogger,
   type LogFields,
   type Logger,
 } from '../log.js';
-import type { RequestView } from '../http/request.js';
-import { validate, type Schema } from '../http/schema.js';
+import type { RequestView } from '../../http/request.js';
+import { validate, type Schema } from '../../http/schema.js';
 
 /**
  * The checked input of a request, as `call.input` holds it: `body`,
@@ -100,8 +99,8 @@ export interface CallOf<
    * webhook's signature, which covers them and not the parsed value: an
    * empty array when there is no body. It works whether or not the body
    * was read and checked too. It rejects with an `ApplicationError` when
-   * the engine doesn't have the bytes, such as on Express when middleware
-   * of your own parsed the body without `keepRawBody`.
+   * the bytes are gone, such as on Express when middleware of your own
+   * parsed the body without `keepRawBody`.
    */
   readRawBody(this: void): Promise<Uint8Array>;
   /**
@@ -112,8 +111,7 @@ export interface CallOf<
    * `reason` is a `DOMException` named `AbortError`. An error that is that
    * reason, as `fetch` and `signal.throwIfAborted()` reject with, ends the
    * request quietly: nobody is there to answer, so it isn't logged as a
-   * failure or left to the engine. It never aborts on an engine that
-   * can't tell (see `EngineExchange.signal`).
+   * failure.
    */
   readonly signal: AbortSignal;
   /**
@@ -152,15 +150,6 @@ export interface CallOf<
   addLogFields(this: void, fields: LogFields): void;
 }
 
-/**
- * What a call reads of its request: the part of an `EngineExchange` that
- * `createCall` uses. A test tool can give one without an engine.
- */
-export type CallSource<Req = unknown, Res = unknown> = Pick<
-  EngineExchange<Req, Res>,
-  'request' | 'response' | 'readRequest' | 'readBody' | 'readRawBody' | 'signal'
->;
-
 /** Options for `createCall`. */
 export interface CreateCallOptions<In extends CallInput = CallInput> {
   /**
@@ -180,14 +169,6 @@ export interface EngineCall<C> {
   readonly call: C;
   /** The headers `call.setHeader` and `call.appendHeader` gave so far, by name as last given. */
   headers(): ResponseHeaders;
-}
-
-/** What a call's getters read its request through, and what they read so far. */
-export interface CallState {
-  readonly source: CallSource;
-  view?: RequestView;
-  /** Once read: the pipeline tells by it whether an error is the client leaving. */
-  signal?: AbortSignal;
 }
 
 /** What `call.input` holds before the route's schemas are checked. */
@@ -226,7 +207,7 @@ export function createCall<
   };
 }
 
-/** The call for one request, with the state the pipeline reads back. */
+/** The call for one request, with the headers it gives the response. */
 export function makeCall<Req, Res>(
   source: CallSource<Req, Res>,
   scope: Scope,
@@ -235,13 +216,11 @@ export function makeCall<Req, Res>(
 ): {
   readonly call: CallOf<Req, Res>;
   readonly headers: CallHeaders;
-  readonly state: CallState;
 } {
   const headers = new CallHeaders();
-  const state: CallState = { source };
   let body: Promise<unknown> | undefined;
   let raw: Promise<Uint8Array> | undefined;
-  const call: Omit<CallOf<Req, Res>, Getter> = {
+  const call: Omit<CallOf<Req, Res>, ReadLater> = {
     request: source.request,
     response: source.response,
     scope,
@@ -260,19 +239,19 @@ export function makeCall<Req, Res>(
       body ??= Promise.resolve(source.readBody());
       return validate(await body, schema, 'The request body is invalid.', []);
     },
-    readRawBody: () => (raw ??= readRawBody(source)),
+    readRawBody: () => (raw ??= Promise.resolve(source.readRawBody())),
   };
-  Object.defineProperty(call, STATE, { value: state });
+  Object.defineProperty(call, SOURCE, { value: source });
   for (const [name, getter] of GETTERS) {
     Object.defineProperty(call, name, getter);
   }
-  return { call: call as CallOf<Req, Res>, headers, state };
+  return { call: call as CallOf<Req, Res>, headers };
 }
 
-/** Where a call keeps its `CallState`, for its getters. */
-const STATE = Symbol('kiota.callState');
+/** Where a call keeps its `CallSource`, for its getters. */
+const SOURCE = Symbol('kiota.callSource');
 
-type Getter = 'method' | 'path' | 'params' | 'query' | 'headers' | 'signal';
+type ReadLater = 'method' | 'path' | 'params' | 'query' | 'headers' | 'signal';
 
 /**
  * The members of a call that are only read from the request when asked for.
@@ -282,43 +261,20 @@ type Getter = 'method' | 'path' | 'params' | 'query' | 'headers' | 'signal';
  * (and the whole request with it) until its next full garbage collection.
  */
 const GETTERS = Object.entries({
-  method: getter((state) => viewOf(state).method),
-  path: getter((state) => viewOf(state).path),
-  params: getter((state) => viewOf(state).params),
-  query: getter((state) => viewOf(state).query),
-  headers: getter((state) => viewOf(state).headers),
-  signal: getter(
-    (state) =>
-      (state.signal ??=
-        state.source.signal?.() ?? new AbortController().signal),
-  ),
-} satisfies Record<Getter, PropertyDescriptor>);
+  method: getter((source) => source.method),
+  path: getter((source) => source.path),
+  params: getter((source) => source.params),
+  query: getter((source) => source.query),
+  headers: getter((source) => source.headers),
+  signal: getter((source) => source.signal),
+} satisfies Record<ReadLater, PropertyDescriptor>);
 
-function getter(read: (state: CallState) => unknown): PropertyDescriptor {
+function getter(read: (source: CallSource) => unknown): PropertyDescriptor {
   return {
-    get(this: { readonly [STATE]: CallState }) {
-      return read(this[STATE]);
+    get(this: { readonly [SOURCE]: CallSource }) {
+      return read(this[SOURCE]);
     },
     enumerable: true,
     configurable: true,
   };
-}
-
-function viewOf(state: CallState): RequestView {
-  return (state.view ??= state.source.readRequest());
-}
-
-/** `call.readRawBody`: the engine's bytes, or an `ApplicationError` when it kept none. */
-async function readRawBody<Req, Res>(
-  source: CallSource<Req, Res>,
-): Promise<Uint8Array> {
-  const bytes = await source.readRawBody?.();
-  if (bytes === undefined) {
-    throw new ApplicationError(
-      source.readRawBody === undefined
-        ? 'call.readRawBody: this engine gives no raw request bodies.'
-        : "call.readRawBody: the engine didn't keep this request's body bytes (see its docs on raw bodies).",
-    );
-  }
-  return bytes;
 }
