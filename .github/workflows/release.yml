@@ -3,6 +3,10 @@ name: Release
 # On main, keeps a "Version packages" pull request open while there are
 # changesets. Merging it publishes the new versions to npm, by trusted
 # publishing (OIDC): no npm token is stored anywhere.
+#
+# Only the last job may publish, and all it runs is Changesets: not the
+# tests, not the build, and no package's install script. So the many other
+# development dependencies never run where they could publish.
 
 on:
   push:
@@ -15,15 +19,20 @@ concurrency:
   cancel-in-progress: false
 
 jobs:
-  release:
+  check:
     if: github.repository == 'kiotajs/kiota'
     runs-on: ubuntu-latest
     permissions:
-      contents: write # version commit, tags and GitHub releases
-      pull-requests: write # the "Version packages" pull request
-      id-token: write # npm trusted publishing and provenance
+      contents: read
+    outputs:
+      # `version` while there are changesets, `publish` when npm lacks a
+      # version, or `none`.
+      mode: ${{ steps.mode.outputs.mode }}
+      publish-plan: ${{ steps.mode.outputs.publish-plan-artifact-id }}
     steps:
       - uses: actions/checkout@v6
+        with:
+          persist-credentials: false
       - uses: actions/setup-node@v6
         with:
           node-version: '26'
@@ -35,8 +44,72 @@ jobs:
       # The same checks as CI (typecheck, lint, format, tests, package
       # checks), so nothing is published from a red main.
       - run: pnpm run check
-      - uses: changesets/action@v2
+      - uses: changesets/action/select-mode@v2
+        id: mode
+
+  version:
+    needs: check
+    if: needs.check.outputs.mode == 'version'
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write # the version commit
+      pull-requests: write # the "Version packages" pull request
+    steps:
+      - uses: actions/checkout@v6
         with:
-          publish-script: pnpm changeset publish
+          persist-credentials: false
+      - uses: actions/setup-node@v6
+        with:
+          node-version: '26'
+          package-manager-cache: false
+      - uses: pnpm/action-setup@v6
+      - run: pnpm install --frozen-lockfile --ignore-scripts
+      - uses: changesets/action/version@v2
+        with:
           commit-message: 'Version packages'
           pr-title: 'Version packages'
+
+  pack:
+    needs: check
+    if: needs.check.outputs.mode == 'publish'
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+    outputs:
+      tarballs: ${{ steps.pack.outputs.pack-dir-artifact-id }}
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v6
+        with:
+          node-version: '26'
+          package-manager-cache: false
+      - uses: pnpm/action-setup@v6
+      - run: pnpm install --frozen-lockfile
+      - run: pnpm run build
+      - uses: changesets/action/pack@v2
+        id: pack
+        with:
+          publish-plan-artifact-id: ${{ needs.check.outputs.publish-plan }}
+
+  publish:
+    needs: pack
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write # tags and GitHub releases
+      id-token: write # npm trusted publishing and provenance
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v6
+        with:
+          node-version: '26'
+          package-manager-cache: false
+      - uses: pnpm/action-setup@v6
+      # For Changesets alone, which publishes the tarballs as they are.
+      - run: pnpm install --frozen-lockfile --ignore-scripts
+      - uses: changesets/action/publish@v2
+        with:
+          pack-dir-artifact-id: ${{ needs.pack.outputs.tarballs }}
