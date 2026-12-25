@@ -21,13 +21,19 @@ pnpm run check
 | `pnpm run format:check`   | Check formatting without writing                                                  |
 | `pnpm test`               | Run every package's tests once with Vitest                                        |
 | `pnpm run test:watch`     | Run tests in watch mode                                                           |
-| `pnpm run test:node`      | Build, then run the docs examples on plain Node.js, without Vitest                |
-| `pnpm run check:packages` | Build, then check each package as it would be published (publint and attw)        |
+| `pnpm run test:node`      | Build, then run the docs examples on plain Node.js, and test the example app      |
+| `pnpm run check:packages` | Build, then check each package as it would be published, and its public API       |
+| `pnpm run api`            | Build, then record the public API in `test/api/`, after a change that you meant   |
 | `pnpm run check`          | Everything above, as CI runs it                                                   |
 | `pnpm changeset`          | Describe your change for the changelog (see [`.changeset`](.changeset/README.md)) |
 
 Tests and the type check read the packages' source through the `@kiotajs/source` export condition, so they need no
-build. Only `check:packages` and publishing use `dist/`.
+build. Only `check:packages`, `test:node`, `api` and publishing use `dist/`.
+
+`test/api/` records what each entry exports, with its types. A change to it fails `check:packages` until you run
+`pnpm run api` and commit the new record, so a reviewer sees each change to the public API, and a breaking one isn't made
+by accident. CI also runs the tests with coverage (`pnpm test --coverage`), which fails under the floors in
+`vitest.config.ts`.
 
 Every pull request that changes a published package adds a changeset: see [`.changeset`](.changeset/README.md).
 Examples in `docs/` and the README are type-checked, and run unless marked `no-run`, by `test/docs.test.ts`, so update
@@ -88,7 +94,10 @@ with `await using`.
   JSON Schema conversion and components (`schemas.ts`); its tests check each document with
   an OpenAPI 3.1 validator
 - `codemods/`: scripts that change an app's code for a release, which its changelog names; tested in `test/`
-- `docs/`: the documentation, one page per topic, with the container's pages in `docs/di/`; `test/docs.test.ts`
+- `examples/library/`: a complete application, which `docs/` points to. Its tests run against the built packages, as an
+  app has them, and it is type-checked and linted with the rest
+- `docs/`: the documentation, one page per topic, with the container's pages in `docs/di/`; `test/docs-links.test.ts`
+  checks its links, and `test/docs.test.ts`
   type-checks and runs every example in it and in the README, and `test/docs-node.mjs` runs them on plain Node.js
   (both find them with `test/docs-examples.mjs`)
 - `benchmarks/`: `pnpm run bench` times requests through `TestEngine` and lookups in the container; run it before and
@@ -96,8 +105,10 @@ with `await using`.
 - `.changeset/`: pending changelog entries, for [Changesets](https://github.com/changesets/changesets)
 - `.github/workflows/ci.yml` runs on every pull request and push to `main`: typecheck, lint, format and package checks
   once, the tests and the docs examples on plain Node (`test:node`) on Node 22.13, 24 and 26, on Bun (`bun --bun run test` locally) and on Deno
-  (`deno run -A ./node_modules/vitest/vitest.mjs run`); `release.yml` keeps a "Version packages" pull request open on
-  `main` and publishes to npm when it is merged
+  (`deno run -A ./node_modules/vitest/vitest.mjs run`)
+- `.github/workflows/release.yml` keeps a "Version packages" pull request open on `main` and publishes to npm when it is
+  merged. The checks and the build run in jobs that can only read; the job that may publish only sends the tarballs they
+  made
 - `renovate.json`: dependency updates with [Renovate](https://docs.renovatebot.com), weekly, holding back the versions
   the packages support on purpose (peer ranges, Node, `@types/node`)
 - `SECURITY.md`: how to report a vulnerability privately

@@ -133,10 +133,23 @@ The packages are ESM only and need Node.js 22.13 or later. They share one versio
 ## Documentation
 
 - [Creating a project](docs/getting-started.md) takes you from an empty folder to a running, tested application.
-- [Overview](docs/overview.md) explains the few ideas kiota is built from, and the path of a request.
-- [Why kiota?](docs/why-kiota.md) says when kiota fits, and when another framework fits better.
+- [How kiota works](docs/concepts.md) explains the few ideas it is built from, and the path of a request.
+- [The library example](examples/library/README.md) is a whole application, with a database, sign-in and tests.
 - [The documentation](docs/README.md) covers routing, requests and responses, errors, OpenAPI, configuration, the
   lifecycle, testing, the container and writing an engine. Every example in it is type-checked and run by the test suite.
+
+## When to choose something else
+
+kiota is for applications past a handful of routes: they have services with dependencies, state that belongs to one
+request, such as a transaction or the current user, and tests that swap a service for a fake. It has no authentication,
+sessions, CORS, compression, static files or templates of its own: use Express middleware or Fastify plugins. Something
+else serves you better when you need:
+
+- **A few routes.** Express, Fastify or Hono alone are less to learn, and a container gains you little.
+- **The most requests per second.** Fastify alone is built for throughput. kiota's scope, interceptors and schema checks
+  run for each request on any engine.
+- **Edge runtimes.** Hono runs on them. kiota is built for Node.js.
+- **An API that won't change.** Choose a framework past 1.0.
 
 ## Status
 

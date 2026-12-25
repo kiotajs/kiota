@@ -43,32 +43,18 @@ engine](engines.md) covers `HttpEngine` and the types around it.
 | `stop(options?)`                         | `Promise<void>`               | Run stopping hooks, stop the engine, then dispose the container. `options.timeout` overrides `stopTimeout`. Idempotent; retries if the engine failed.                                               |
 | `[Symbol.asyncDispose]()`                | `Promise<void>`               | Same as `stop()`, for `await using`.                                                                                                                                                                |
 
-## `new ExpressEngine(options?)`
+## Engines
 
-| Option         | Type                   | Default                             | Description                                                                             |
-| -------------- | ---------------------- | ----------------------------------- | --------------------------------------------------------------------------------------- |
-| `express`      | `Express`              | `express()`, without `X-Powered-By` | The Express app to serve the application on.                                            |
-| `createServer` | `(listener) => Server` | `createServer` of `node:http`       | Makes the [HTTP server](express.md#the-http-server): for HTTPS, timeouts or WebSockets. |
+| Engine                        | Options                                                                       | Members                                                  | Keys in each request's scope              |
+| ----------------------------- | ----------------------------------------------------------------------------- | -------------------------------------------------------- | ----------------------------------------- |
+| `new NodeEngine(options?)`    | `createServer`, which makes the [HTTP server](application.md#the-http-server) | `server`, while it listens                               | `NodeRequestKey`, `NodeResponseKey`       |
+| `new ExpressEngine(options?)` | `express`, `createServer`: see [Options](express.md#options)                  | `express`, the Express app; `server`, while it listens   | `ExpressRequestKey`, `ExpressResponseKey` |
+| `new FastifyEngine(options?)` | Fastify's own: see [Options](fastify.md#options)                              | `fastify`, the Fastify instance, for plugins and hooks   | `FastifyRequestKey`, `FastifyReplyKey`    |
+| `new TestEngine()`            | None                                                                          | `call(method, path, options?)`, `get`, `post`... (below) | `TestRequestKey`, `TestResponseKey`       |
 
-`ExpressEngine` also has `express`, the Express app, and `server`, the HTTP server while it listens. `ExpressRequestKey` and `ExpressResponseKey` are the keys of the current
-request and response in each request's scope. `middleware(...handlers)` makes Express middleware an
-interceptor, for a group or a route (see [On a group or a route](express.md#on-a-group-or-a-route)). `keepRawBody` is a
-body parser's `verify` option that keeps the bytes for `call.readRawBody` (see [Request
-bodies](express.md#request-bodies)).
-
-## `new FastifyEngine(options?)`
-
-`options` are Fastify's server options, such as `https`, `keepAliveTimeout`, `trustProxy` and `logger`, without the few
-the engine sets itself (see [Options](fastify.md#options)).
-
-`FastifyEngine` also has `fastify`, the Fastify instance, for plugins and hooks. `FastifyRequestKey` and
-`FastifyReplyKey` are the keys of the current request and reply in each request's scope.
-
-## `new NodeEngine(options?)`
-
-From `@kiotajs/core/node`. `options.createServer` makes the [HTTP server](node.md#the-http-server), as `ExpressEngine`'s
-does, and `server` is that server while it listens. `NodeRequestKey` and `NodeResponseKey` are the keys of the current
-request and response in each request's scope.
+`NodeEngine` and its keys are in `@kiotajs/core/node`. `@kiotajs/express` also has `middleware(...handlers)`, which makes
+Express middleware an interceptor, [for a group or a route](express.md#on-a-group-or-a-route), and `keepRawBody`, a body
+parser's `verify` option that [keeps the bytes](express.md#request-bodies) for `call.readRawBody`.
 
 ## `@kiotajs/openapi`
 

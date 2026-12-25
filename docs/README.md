@@ -9,17 +9,16 @@ so the examples stay true to the code.
 
 ## Getting started
 
-- [Overview](overview.md): the ideas kiota is built from, and the path of a request.
-- [Why kiota?](why-kiota.md): what kiota is for, what it leaves out, and when to choose something else.
 - [Creating a project](getting-started.md): install the packages, write a first application, run it and test it.
-- [Application structure](application-structure.md): a complete feature, laid out in files, from repository to test.
+- [How kiota works](concepts.md): the ideas it is built from, the path of a request, and where the code goes.
+- [The library example](../examples/library/README.md): a whole application, with a database, sign-in and tests.
 
 ## Developing applications
 
-- [Creating a server](application.md): `Application`, its options, and the engine that serves it.
-- [Express engine](express.md): serving an application with Express 5.
-- [Fastify engine](fastify.md): serving an application with Fastify 5.
-- [Node engine](node.md): serving an application with the HTTP server of Node.js alone.
+- [Creating a server](application.md): `Application`, the engine that serves it, and the HTTP server under it.
+  - [Node engine](node.md): the HTTP server of Node.js alone.
+  - [Express engine](express.md): its middleware, bodies and error handlers.
+  - [Fastify engine](fastify.md): its plugins, hooks and content types.
 - [Modules and plugins](modules.md): splitting an application into features.
 - [Configuration](configuration.md): typed, validated settings from the environment.
 - [Lifecycle](lifecycle.md): starting, stopping, graceful shutdown and lifecycle hooks.
@@ -30,7 +29,6 @@ so the examples stay true to the code.
   - [Disposal](di/disposal.md)
   - [Building and errors](di/building.md)
   - [Testing with the container](di/testing.md)
-  - [Patterns and pitfalls](di/patterns.md)
 
 ## Routing
 

@@ -34,14 +34,8 @@ try {
 }
 ```
 
-A handler is one of three things:
-
-- a **function**, called with the request's [`Call`](requests.md), as above;
-- a **`Handler`** object, anything with a `handle(call)` method;
-- **`service(key)`**, a `Handler` resolved from the container for each request (see [Handlers as
-  services](handlers.md)).
-
-What the handler returns is the response (see [Responses](responses.md)), and what it throws can answer with an error
+A handler is a function called with the request's [`Call`](requests.md), as above, or [a service](handlers.md) from the
+container. What it returns is the response (see [Responses](responses.md)), and what it throws can answer with an error
 (see [Handling errors](errors.md)).
 
 ## Path patterns

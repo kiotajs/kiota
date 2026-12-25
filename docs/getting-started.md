@@ -26,16 +26,6 @@ npm pkg set type=module
 
 ## Add dependencies
 
-kiota comes as five packages, so an application installs only what it uses:
-
-| Package            | What it has                                                                                              |
-| ------------------ | -------------------------------------------------------------------------------------------------------- |
-| `@kiotajs/core`    | The DI container, `Application`, and [`NodeEngine`](node.md), which needs no framework. No dependencies. |
-| `@kiotajs/express` | `ExpressEngine`, which serves an application with Express 5 (a peer dependency).                         |
-| `@kiotajs/fastify` | `FastifyEngine`, which serves one with [Fastify 5](fastify.md) instead.                                  |
-| `@kiotajs/testing` | `testClient`, `testCall` and the in-memory `TestEngine`, for tests.                                      |
-| `@kiotajs/openapi` | An [OpenAPI](openapi.md) document from the routes, when the API needs one.                               |
-
 Install the core and the Express engine, then the tools for development:
 
 ```sh
@@ -43,7 +33,8 @@ npm install @kiotajs/core @kiotajs/express express
 npm install --save-dev @kiotajs/testing typescript @types/node @types/express vitest
 ```
 
-The `@kiotajs` packages share one version and are released together, so keep them on the same version.
+The `@kiotajs` packages share one version and are released together, so keep them on the same version. [The
+README](../README.md#install) lists them all.
 
 ## Configure TypeScript
 
@@ -148,29 +139,10 @@ it('greets by name', async () => {
 later, `await using client = await testClient(...)` does the same; see [Testing](testing.md#stopping-the-app).) Run the
 tests with `npx vitest run`.
 
-The same test, inline, as it runs in these pages:
-
-```ts
-import { Application } from '@kiotajs/core';
-import { ExpressEngine } from '@kiotajs/express';
-import { testClient } from '@kiotajs/testing';
-
-const app = new Application(new ExpressEngine()).get(
-  '/hello/:name',
-  ({ params }) => ({ greeting: `Hello, ${params.name}!` }),
-);
-
-const client = await testClient(app);
-try {
-  console.log(await (await client.get('/hello/ada')).json()); // { greeting: 'Hello, ada!' }
-} finally {
-  await client.close();
-}
-```
-
 ## Next steps
 
-- [Application structure](application-structure.md) builds a whole feature: a repository, handlers as services, an
-  interceptor, error mapping and a test.
+- [How kiota works](concepts.md) names the ideas the other pages build on.
+- [The library example](../examples/library/README.md) is a whole application: a database, configuration, members who sign
+  in, an OpenAPI document and tests.
 - [Routing](routing.md), [Requests](requests.md) and [Responses](responses.md) cover handling requests in depth.
 - [Dependency injection](di/README.md) covers the container that holds your services.

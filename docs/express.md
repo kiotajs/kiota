@@ -7,23 +7,21 @@ npm install @kiotajs/core @kiotajs/express express
 npm install --save-dev @types/express # for TypeScript
 ```
 
-`new ExpressEngine(options?)`, from `@kiotajs/express`, serves the application with Express 5 (install `express` 5 next
-to it: it is a peer dependency). By default it creates an Express app that doesn't send
-`X-Powered-By`. Pass your own as `express` to set it up as you like (it is used as it is, so it sends `X-Powered-By` unless you
-`app.disable('x-powered-by')`); the application's routes are added to it on `start`, after whatever you added.
-`engine.express` is the Express app either way, for anything the application doesn't cover, such as settings, middleware for
-every request, or an error handler.
+`new ExpressEngine(options?)`, from `@kiotajs/express`, serves the application with Express 5. By default it creates an
+Express app that doesn't send `X-Powered-By`. Pass your own as `express` to set it up as you like: it is used as it is, so
+it sends `X-Powered-By` unless you `app.disable('x-powered-by')`. `engine.express` is the Express app either way, for what
+the application doesn't cover, such as settings, middleware for every request, or an error handler. The application's routes
+are added to it on `start`, after whatever you added.
 
-An application moves between the engines without a change to its routes: paths, [bodies](requests.md#reading-the-body),
-[responses](responses.md#return-a-value) and [errors](errors.md) behave the same on each. What differs is what this page
-describes, and the middleware you add.
+This page covers what only an application on Express has. The rest [is the same on every
+engine](application.md#choose-an-engine).
 
 ## Options
 
-| Option         | Type                   | Default                             | Description                                                                   |
-| -------------- | ---------------------- | ----------------------------------- | ----------------------------------------------------------------------------- |
-| `express`      | `Express`              | `express()`, without `X-Powered-By` | The Express app to serve the application on.                                  |
-| `createServer` | `(listener) => Server` | `createServer` of `node:http`       | Makes the [HTTP server](#the-http-server): for HTTPS, timeouts or WebSockets. |
+| Option         | Type                   | Default                             | Description                                                                 |
+| -------------- | ---------------------- | ----------------------------------- | --------------------------------------------------------------------------- |
+| `express`      | `Express`              | `express()`, without `X-Powered-By` | The Express app to serve the application on.                                |
+| `createServer` | `(listener) => Server` | `createServer` of `node:http`       | Makes the [HTTP server](application.md#the-http-server), such as for HTTPS. |
 
 ## Express's request and response
 
@@ -60,49 +58,6 @@ try {
   await client.close();
 }
 ```
-
-## The HTTP server
-
-`engine.server` is the Node.js server, from when it listens (so in [`onReady`](lifecycle.md#lifecycle-hooks) hooks) until
-the engine stops. Set its timeouts there: behind a load balancer, `keepAliveTimeout` should be longer than the
-balancer's own idle timeout, or it may send a request on a connection Node.js is closing.
-
-```ts
-import { Application } from '@kiotajs/core';
-import { ExpressEngine } from '@kiotajs/express';
-
-const app = new Application(new ExpressEngine());
-app.onReady(() => {
-  const { server } = app.engine;
-  if (server !== undefined) server.keepAliveTimeout = 65_000;
-});
-await app.start();
-console.log(app.engine.server?.keepAliveTimeout); // 65000
-await app.stop();
-```
-
-To make the server yourself, such as for HTTPS, pass `createServer`. The engine calls it once as it starts, with the
-listener for the app's requests, and listens on what it returns:
-
-```ts no-run
-import { readFileSync } from 'node:fs';
-import { createServer } from 'node:https';
-import { Application } from '@kiotajs/core';
-import { ExpressEngine } from '@kiotajs/express';
-
-const engine = new ExpressEngine({
-  createServer: (listener) =>
-    createServer(
-      { key: readFileSync('key.pem'), cert: readFileSync('cert.pem') },
-      listener,
-    ),
-});
-await new Application(engine).start({ port: 443 });
-```
-
-A WebSocket library attaches to `engine.server` in an `onReady` hook, or handles its `upgrade` events. Those connections
-are the library's: no interceptor or route sees them. `stop` waits for them until its timeout, then closes them, so
-close them in an `onStopping` hook to stop at once.
 
 ## Request bodies
 
