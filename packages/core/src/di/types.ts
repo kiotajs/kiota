@@ -1,4 +1,4 @@
-import type { Key } from './token.js';
+import type { Key, Token } from './token.js';
 
 /**
  * How long an instance made by a factory or class registration lives.
@@ -35,6 +35,18 @@ export interface Resolver {
  */
 export type DependencyKeys<A extends readonly unknown[]> = {
   readonly [I in keyof A]: Key<A[I]>;
+};
+
+/**
+ * The services the keys `K` name, in order, as the function given with them
+ * to `factory` or `inject` takes them.
+ */
+export type Injected<K extends readonly Key[]> = {
+  -readonly [I in keyof K]: K[I] extends Token<infer T>
+    ? T
+    : K[I] extends abstract new (...args: never[]) => infer T
+      ? T
+      : unknown;
 };
 
 /** Builds a service. Resolve dependencies through `resolver`, never through a captured container. */
@@ -89,17 +101,10 @@ export type RegistrationOptions<T = unknown> = ValueOptions &
 export interface BuildOptions {
   /**
    * Keys that every scope provides with `scope.value`, such as the current
-   * request. An alias whose chain ends at one of them counts as resolving,
-   * since it does in a scope that has the value.
+   * request. A scoped or transient service may name one as a dependency, and
+   * an alias may point at one, without a registration for it.
    */
   readonly scopeKeys?: Iterable<Key>;
-  /**
-   * Also build every scoped service once, in a throwaway scope that is
-   * disposed afterwards, with a stand-in for each key in `scopeKeys`.
-   * A service that uses a stand-in while it is built (reads the request,
-   * say) is skipped, since only a real scope can build it. Off by default.
-   */
-  readonly buildScoped?: boolean;
 }
 
 /** One registration that `build` could not build or follow. */

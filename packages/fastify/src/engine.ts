@@ -21,8 +21,6 @@ import {
   Token,
   type HttpEngine,
   type ListenOptions,
-  type Module,
-  type Routes,
   type StopOptions,
 } from '@kiotajs/core';
 import type { HttpApp, HttpMethod, ListenAddress } from '@kiotajs/core/engine';
@@ -37,23 +35,6 @@ export const FastifyRequestKey: Token<FastifyRequest> =
 export const FastifyReplyKey: Token<FastifyReply> = new Token<FastifyReply>(
   'fastify.Reply',
 );
-
-/**
- * `Module<FastifyEngine>`: a module that uses Fastify's request and reply
- * types, and the `FastifyEngine` itself as `app.engine`, such as to
- * register a plugin on `app.engine.fastify`.
- */
-export type FastifyModule = Module<FastifyEngine>;
-
-/**
- * `Routes<Prefix, FastifyEngine>`: routes under `Prefix`, with Fastify's
- * request and reply types, such as the argument of a function that adds a
- * group's routes from a file of its own, `FastifyRoutes<'/admin'>`.
- */
-export type FastifyRoutes<Prefix extends string = ''> = Routes<
-  Prefix,
-  FastifyEngine
->;
 
 /** Fastify's options that the engine sets itself, or leaves to the application, and the old places of the router's. */
 type EngineOption =
@@ -82,9 +63,6 @@ export interface FastifyEngineOptions extends Omit<
   /** Serve HTTPS, with these options for `node:https`'s server, such as `key` and `cert`. */
   readonly https?: HttpsServerOptions | null;
 }
-
-/** The application, as the engine hands it Fastify's requests. */
-type App = HttpApp<FastifyRequest, FastifyReply>;
 
 type Constraint = NonNullable<
   FastifyRouterOptions<RawServerDefault>['constraints']
@@ -121,13 +99,13 @@ const METHODS: readonly HttpMethod[] = [
  * set on `fastify`. Without one it is sent as Problem Details, a `500`
  * unless the error says otherwise, and logged to the application's `log`.
  */
-export class FastifyEngine implements HttpEngine<FastifyRequest, FastifyReply> {
+export class FastifyEngine implements HttpEngine {
   readonly requestKey: Token<FastifyRequest> = FastifyRequestKey;
   readonly responseKey: Token<FastifyReply> = FastifyReplyKey;
   /** The Fastify instance, for anything the application doesn't cover. */
   readonly fastify: FastifyInstance;
   /** The application, once started. */
-  #app: App | undefined;
+  #app: HttpApp | undefined;
   /** Whether Fastify began to load plugins, so has some to close. */
   #loading = false;
   #closed = false;
@@ -193,7 +171,7 @@ export class FastifyEngine implements HttpEngine<FastifyRequest, FastifyReply> {
     };
   }
 
-  async start(app: App, options: ListenOptions): Promise<ListenAddress> {
+  async start(app: HttpApp, options: ListenOptions): Promise<ListenAddress> {
     if (this.#app !== undefined) {
       throw new Error('The Fastify engine already started.');
     }
@@ -251,7 +229,7 @@ export class FastifyEngine implements HttpEngine<FastifyRequest, FastifyReply> {
   }
 
   /** Add the application's routes and `404` to `scope`, a Fastify plugin's, once your plugins are loaded. */
-  #addTo(scope: FastifyInstance, app: App): void {
+  #addTo(scope: FastifyInstance, app: HttpApp): void {
     this.#keepBodies(scope);
     if (this.fastify.errorHandler === this.#defaultErrorHandler) {
       this.fastify.setErrorHandler((error, request, reply) => {
@@ -354,7 +332,7 @@ export class FastifyEngine implements HttpEngine<FastifyRequest, FastifyReply> {
    * by default to Fastify's error handling, `onError` hooks included.
    */
   #run(
-    app: App,
+    app: HttpApp,
     request: FastifyRequest,
     reply: FastifyReply,
     handle: (exchange: FastifyExchange) => Promise<void>,
@@ -380,7 +358,7 @@ export class FastifyEngine implements HttpEngine<FastifyRequest, FastifyReply> {
 
   /** Have the application answer an error nothing else did. */
   #fail(
-    app: App,
+    app: HttpApp,
     error: unknown,
     request: FastifyRequest,
     reply: FastifyReply,

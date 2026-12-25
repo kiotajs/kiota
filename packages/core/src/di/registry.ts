@@ -1,9 +1,5 @@
 import type { Ownership } from './disposal.js';
-import {
-  CircularDependencyError,
-  NotRegisteredError,
-  RegistrationError,
-} from './errors.js';
+import { RegistrationError } from './errors.js';
 import type { InstanceStore } from './instance-store.js';
 import { checkKey } from './check-options.js';
 import type { Registration, SingleRegistration } from './registration.js';
@@ -158,33 +154,5 @@ export class Registry {
       registration = this.lookup(registration.target, scope);
     }
     return { registration, loops: false };
-  }
-
-  /**
-   * Throws unless the container's alias chain from `key` ends at a
-   * registration, or at one of `scopeKeys`, keys that scopes provide.
-   */
-  assertAliasResolves(key: Key, scopeKeys: ReadonlySet<Key>): void {
-    const path: Key[] = [key];
-    let registration = this.#registrations.get(key);
-    while (registration?.kind === 'alias') {
-      const target = registration.target;
-      if (path.includes(target)) {
-        throw new CircularDependencyError(
-          [...path, target],
-          this.sitesOf(path, undefined),
-        );
-      }
-      registration = this.#registrations.get(target);
-      if (registration === undefined && scopeKeys.has(target)) return;
-      if (registration === undefined) {
-        throw new NotRegisteredError(
-          target,
-          path,
-          this.sitesOf(path, undefined),
-        );
-      }
-      path.push(target);
-    }
   }
 }

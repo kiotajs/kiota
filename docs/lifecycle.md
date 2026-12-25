@@ -10,10 +10,9 @@ down gracefully, and the hooks a module can run along the way.
 1. **Configuring.** `install`, `route`, `group`, `intercept`, `exception`, `onResponse`, `config`,
    `declareScopeValue`, `onStart`, `onReady`, `onStopping` and `onStopped` are allowed only now;
    afterwards they throw `ApplicationError`.
-2. **`start(options?)`** reads the [configuration](configuration.md), builds the container (every singleton,
-   see [building at startup](di/building.md#building-at-startup), and the scoped services too with
-   [`buildScoped`](#build-scoped-services-at-start)), checks that every handler and interceptor service is registered,
-   prepares the routes, runs the start hooks, starts the engine, logs
+2. **`start(options?)`** reads the [configuration](configuration.md), checks that every key a route, an interceptor or a service names is
+   registered, builds the container (every singleton, see [building at
+   startup](di/building.md#building-at-startup)), prepares the routes, runs the start hooks, starts the engine, logs
    the address (`Listening on http://...`) and runs the ready hooks. It resolves to the address the engine listens on.
    If any step fails, the app stops and `start` rethrows, so a bad config or a taken port fails at boot, not
    on the first request.
@@ -49,7 +48,7 @@ process.once('SIGTERM', () => {
 
 A stream of events or a long poll doesn't end by itself, so it holds `stop` until the timeout. `app.stopSignal` is an
 `AbortSignal` that aborts as the engine begins to wait, after the `onStopping` hooks: end such a response then. Services
-and handler classes get the same signal from the container, under `StopSignal`.
+and handler classes get the same signal from the container, under `StopSignalKey`.
 
 ```ts
 import { Application } from '@kiotajs/core';
@@ -74,10 +73,10 @@ async function* ticks(signal: AbortSignal): AsyncGenerator<string> {
 
 app.get(
   '/events',
+  { responses: { 200: { contentType: 'text/event-stream' } } },
   ({ signal }) =>
     // Ends when the client goes away or the app stops.
     ReadableStream.from(ticks(AbortSignal.any([signal, app.stopSignal]))),
-  { responses: { 200: { contentType: 'text/event-stream' } } },
 );
 
 await app.start();
@@ -88,57 +87,6 @@ console.log((await events).body); // data: 1
 
 Work that takes the signal, such as `fetch(url, { signal: app.stopSignal })`, rejects with its `reason`, an `HttpError`
 `503`, which answers the request.
-
-## Build scoped services at start
-
-`start` builds every singleton, but scoped services only exist inside a request, so a broken scoped factory fails on the
-first request that needs it. Services that join a [unit of work](recipes.md#one-transaction-across-several-services) or
-take the signed-in user are scoped, so the more an app relies on them, the less `start` checks. Turn on
-`buildScoped` to build each scoped service once as the app starts, in a throwaway scope disposed right after:
-
-```ts
-import { Application, Token, ContainerBuildError } from '@kiotajs/core';
-import { TestEngine } from '@kiotajs/testing';
-
-interface User {
-  readonly name: string;
-}
-const CurrentUser = new Token<User>('CurrentUser');
-const Avatars = new Token<unknown>('Avatars');
-
-class Profile {
-  constructor(
-    readonly user: User,
-    readonly avatars: unknown,
-  ) {}
-}
-
-const app = new Application(new TestEngine(), { buildScoped: true })
-  // An interceptor puts the user in each request's scope (see Interceptors).
-  .declareScopeValue(CurrentUser);
-app.container.factory(
-  Profile,
-  (r) => new Profile(r.get(CurrentUser), r.get(Avatars)),
-  { lifetime: 'scoped' },
-);
-
-try {
-  await app.start();
-} catch (error) {
-  if (!(error instanceof ContainerBuildError)) throw error;
-  console.log(error.message.split('\n')[1]);
-  // - Profile: No service is registered for Token(Avatars) (while resolving Profile).
-}
-```
-
-No request exists yet, so the engine's request and response, and each key named with `app.declareScopeValue(key)`, get
-a stand-in. A service that only stores a stand-in is checked; one that reads it while it is built (a header, say) is
-skipped, since only a real request can build it. Without `declareScopeValue`, a key that an interceptor puts in the
-scope looks unregistered, and is reported. Declare it in the module that adds the interceptor, which knows the key.
-
-Building a scoped service runs its factory, and disposing the throwaway scope runs its dispose hook, so this is opt-in:
-turn it on when those are cheap and free of side effects, or only in tests. See
-[building scoped services](di/building.md#building-scoped-services) for the details.
 
 ## Lifecycle hooks
 

@@ -1,12 +1,13 @@
-import type { NextFunction, RequestHandler } from 'express';
+import type { NextFunction, Request, RequestHandler, Response } from 'express';
 import {
+  inject,
   respondsItself,
   type Call,
   type InterceptorFunction,
   type Handler as KiotaHandler,
 } from '@kiotajs/core';
 import { toClientHttpError } from '@kiotajs/core/engine';
-import type { ExpressEngine } from './engine.js';
+import { ExpressRequestKey, ExpressResponseKey } from './engine.js';
 
 /**
  * Express middleware as an interceptor, to put it on a group or a route
@@ -33,7 +34,7 @@ import type { ExpressEngine } from './engine.js';
  */
 export function middleware(
   ...handlers: readonly RequestHandler[]
-): InterceptorFunction<ExpressEngine> {
+): InterceptorFunction {
   if (handlers.length === 0) {
     throw new TypeError('middleware() needs at least one middleware.');
   }
@@ -42,18 +43,22 @@ export function middleware(
       throw new TypeError('middleware() takes Express middleware functions.');
     }
   }
-  return (call, next) => run(handlers, 0, call, next);
+  return inject(
+    [ExpressRequestKey, ExpressResponseKey],
+    (request, response, call: Call, next: KiotaHandler) =>
+      run(handlers, 0, request, response, () => next.handle(call)),
+  );
 }
 
 function run(
   handlers: readonly RequestHandler[],
   index: number,
-  call: Call<ExpressEngine>,
-  next: KiotaHandler<ExpressEngine>,
+  request: Request,
+  response: Response,
+  next: () => unknown,
 ): Promise<unknown> {
   const handler = handlers[index];
-  if (handler === undefined) return Promise.resolve(next.handle(call));
-  const { request, response } = call;
+  if (handler === undefined) return Promise.resolve(next());
   // The client left, or the request is answered: a middleware that answers
   // it would never be seen to.
   if (response.destroyed || response.writableFinished) {
@@ -87,7 +92,10 @@ function run(
           // eslint-disable-next-line @typescript-eslint/prefer-promise-reject-errors
           reject(toClientHttpError(error) ?? error);
         } else {
-          run(handlers, index + 1, call, next).then(resolve, reject);
+          run(handlers, index + 1, request, response, next).then(
+            resolve,
+            reject,
+          );
         }
       });
     };

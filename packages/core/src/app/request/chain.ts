@@ -1,41 +1,34 @@
-import type { HttpEngine } from '../../engine/contract.js';
 import { ApplicationError } from '../../errors.js';
 import { readQuery } from '../../http/request.js';
 import { validate } from '../../http/schema.js';
 import type { Call } from './call.js';
-import type { RouteContract, RouteInputSchemas } from './contract.js';
+import type { RouteInfo, RouteInputSchemas } from './contract.js';
 import type { ExceptionHandlers } from './exceptions.js';
 import type { Handler, HandlerLike, InterceptorLike } from './handlers.js';
 import type { RequestRun } from './run.js';
 import { ServiceRef } from './service.js';
 
-/** A call on an engine whose request and response are `Req` and `Res`. */
-export type AnyCall<Req, Res> = Call<HttpEngine<Req, Res>>;
-
 /** What a route (or the 404) is made of, as the app gives it to `prepareRoute`. */
-export interface RouteSetup<Req, Res> {
-  readonly handler: HandlerLike<HttpEngine<Req, Res>>;
-  readonly interceptors: readonly InterceptorLike<HttpEngine<Req, Res>>[];
-  /** The route's contract; empty for the 404. */
-  readonly input: RouteInputSchemas | RouteContract;
+export interface RouteSetup {
+  readonly handler: HandlerLike;
+  readonly interceptors: readonly InterceptorLike[];
+  /** What `app.routes()` lists for it; `undefined` for the 404. */
+  readonly info: RouteInfo | undefined;
   /** The largest body it reads, in bytes. */
   readonly bodyLimit: number;
   /** The exception handlers that apply, nearest (the route's innermost group) first, the app's last. */
-  readonly exceptions: readonly ExceptionHandlers<Req, Res>[];
+  readonly exceptions: readonly ExceptionHandlers[];
 }
 
 /** Runs the interceptors and the handler for one call: what is to be sent. */
-export type Chain<Req, Res> = (
-  call: AnyCall<Req, Res>,
-  run: RequestRun<Req, Res>,
-) => Promise<unknown>;
+export type Chain = (call: Call, run: RequestRun) => Promise<unknown>;
 
 /** A route (or the 404) as requests run it, its chain built once. */
-export interface PreparedRoute<Req, Res> {
-  readonly chain: Chain<Req, Res>;
-  readonly input: RouteInputSchemas | RouteContract;
+export interface PreparedRoute {
+  readonly chain: Chain;
+  readonly info: RouteInfo | undefined;
   readonly bodyLimit: number;
-  readonly exceptions: readonly ExceptionHandlers<Req, Res>[];
+  readonly exceptions: readonly ExceptionHandlers[];
 }
 
 /**
@@ -43,35 +36,37 @@ export interface PreparedRoute<Req, Res> {
  * into one chain now, so a request only runs it: the shape of each (a
  * function, an object, `service(key)`) is told apart once.
  */
-export function prepareRoute<Req, Res>({
+export function prepareRoute({
   handler,
   interceptors,
-  input,
+  info,
   bodyLimit,
   exceptions,
-}: RouteSetup<Req, Res>): PreparedRoute<Req, Res> {
+}: RouteSetup): PreparedRoute {
   const handle = asHandler(handler);
-  const last: Chain<Req, Res> = async (call, run) =>
-    run.handled(await handle(await checkInput(call, input)));
-  const chain = interceptors.reduceRight<Chain<Req, Res>>(
+  const checks = info !== undefined && hasInput(info) ? info : undefined;
+  const last: Chain = async (call, run) =>
+    run.handled(
+      await handle(
+        checks === undefined ? call : await checkInput(call, checks),
+      ),
+    );
+  const chain = interceptors.reduceRight<Chain>(
     (inner, interceptor) => around(asInterceptor(interceptor), inner),
     last,
   );
-  return { chain, input, bodyLimit, exceptions };
+  return { chain, info, bodyLimit, exceptions };
 }
 
 /** `inner` with `intercept` around it. */
-function around<Req, Res>(
-  intercept: (
-    call: AnyCall<Req, Res>,
-    next: Handler<HttpEngine<Req, Res>>,
-  ) => unknown,
-  inner: Chain<Req, Res>,
-): Chain<Req, Res> {
+function around(
+  intercept: (call: Call, next: Handler) => unknown,
+  inner: Chain,
+): Chain {
   return async (call, run) => {
     let called = false;
-    const next: Handler<HttpEngine<Req, Res>> = {
-      handle: (passed: AnyCall<Req, Res> | undefined) => {
+    const next: Handler = {
+      handle: (passed: Call | undefined) => {
         if (called) {
           return Promise.reject(
             new ApplicationError('An interceptor called next.handle() twice.'),
@@ -86,22 +81,17 @@ function around<Req, Res>(
   };
 }
 
+/** Whether a route declares a schema for any of its input. */
+function hasInput({ params, query, body }: RouteInputSchemas): boolean {
+  return params !== undefined || query !== undefined || body !== undefined;
+}
+
 /**
  * Check the input the route declares, path parameters first, then the
  * query, then the body, and return the call the handler gets: `call`, with
  * what the schemas returned as `input`.
  */
-async function checkInput<Req, Res>(
-  call: AnyCall<Req, Res>,
-  input: RouteInputSchemas,
-): Promise<AnyCall<Req, Res>> {
-  if (
-    input.params === undefined &&
-    input.query === undefined &&
-    input.body === undefined
-  ) {
-    return call;
-  }
+async function checkInput(call: Call, input: RouteInputSchemas): Promise<Call> {
   const checked: Record<string, unknown> = {};
   if (input.params !== undefined) {
     checked.params = await validate(
@@ -124,13 +114,11 @@ async function checkInput<Req, Res>(
       ...Object.getOwnPropertyDescriptors(call),
       input: { value: Object.freeze(checked), enumerable: true },
     },
-  ) as AnyCall<Req, Res>;
+  ) as Call;
 }
 
 /** `handler` as a function of the call, whatever its shape. */
-function asHandler<Req, Res>(
-  handler: HandlerLike<HttpEngine<Req, Res>>,
-): (call: AnyCall<Req, Res>) => unknown {
+function asHandler(handler: HandlerLike): (call: Call) => unknown {
   if (handler instanceof ServiceRef) {
     const { key } = handler;
     return (call) => call.scope.get(key).handle(call);
@@ -140,9 +128,9 @@ function asHandler<Req, Res>(
 }
 
 /** `interceptor` as a function of the call and `next`, whatever its shape. */
-function asInterceptor<Req, Res>(
-  interceptor: InterceptorLike<HttpEngine<Req, Res>>,
-): (call: AnyCall<Req, Res>, next: Handler<HttpEngine<Req, Res>>) => unknown {
+function asInterceptor(
+  interceptor: InterceptorLike,
+): (call: Call, next: Handler) => unknown {
   if (interceptor instanceof ServiceRef) {
     const { key } = interceptor;
     return (call, next) => call.scope.get(key).intercept(call, next);

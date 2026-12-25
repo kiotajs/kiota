@@ -61,7 +61,7 @@ export function reply<Status extends number, Body = undefined>(
 }
 
 /**
- * Return it from a handler that responds itself through `call.response`
+ * Return it from a handler that responds itself through the engine's response
  * after it returns, such as with Express's `response.sendFile(...)` or in a
  * callback: the engine then sends nothing, and the app waits for that
  * response to finish. A handler that has already responded when it returns
@@ -69,9 +69,9 @@ export function reply<Status extends number, Body = undefined>(
  * with `204 No Content`.
  *
  * @example
- * app.get('/report', ({ response }) => {
+ * app.get('/report', inject([ExpressResponseKey], (response) => {
  *   response.sendFile('/srv/report.pdf');
  *   return respondsItself;
- * });
+ * }));
  */
 export const respondsItself: unique symbol = Symbol('kiota.respondsItself');

@@ -21,8 +21,8 @@ The call has these members for reading the request, in web-standard types:
 
 A function handler's `params` is typed from its route's path, and its group's prefixes: on `/users/:id`, `params.id`
 is a `string`, and a name the path doesn't declare doesn't compile. A handler class doesn't know its path, so it types the parameters it reads itself, with
-`Call<HttpEngine, { readonly id: string }>`; a route that takes it as `service(Handler)` must then have them, or it
-doesn't compile. Typed as plain `Call`, it gets `Readonly<Record<string, string>>`, whose values may be missing.
+`Call<{ params: { id: string } }>`; a route that takes it as `service(Handler)` must then have them, or it doesn't
+compile. Typed as plain `Call`, it gets `Readonly<Record<string, string>>`, whose values may be missing.
 
 ## Declare the input
 
@@ -48,6 +48,11 @@ import { testClient } from '@kiotajs/testing';
 
 const app = new Application(new ExpressEngine()).post(
   '/users/:id/posts',
+  {
+    params: z.object({ id: z.coerce.number().int().positive() }),
+    query: z.object({ page: z.coerce.number().int().min(1).default(1) }),
+    body: z.object({ title: z.string().min(1) }),
+  },
   ({ input, headers }) => {
     const { id } = input.params; // a number
     const { page } = input.query; // a number, 1 by default
@@ -58,11 +63,6 @@ const app = new Application(new ExpressEngine()).post(
       title: post.title,
       lang: headers.get('accept-language'),
     });
-  },
-  {
-    params: z.object({ id: z.coerce.number().int().positive() }),
-    query: z.object({ page: z.coerce.number().int().min(1).default(1) }),
-    body: z.object({ title: z.string().min(1) }),
   },
 );
 
@@ -108,12 +108,12 @@ import { TestEngine } from '@kiotajs/testing';
 const engine = new TestEngine();
 const app = new Application(engine).get(
   '/posts',
-  ({ input }) => input.query.tag, // string[]
   {
     query: z.object({
       tag: z.preprocess(toList, z.array(z.string()).default([])),
     }),
-  },
+  }, // string[]
+  ({ input }) => input.query.tag,
 );
 await app.start();
 console.log((await engine.get('/posts?tag=a')).body); // ['a']
@@ -143,8 +143,8 @@ const parseNote = (body: unknown): { text: string } => {
 
 const app = new Application(new ExpressEngine()).post(
   '/notes',
-  ({ input }) => ({ saved: input.body.text }),
   { body: parseNote },
+  ({ input }) => ({ saved: input.body.text }),
 );
 
 const client = await testClient(app);
@@ -160,36 +160,31 @@ try {
 }
 ```
 
+### In a handler class
+
 A handler written for a plain `Call`, such as a `service()` class, fits any route, whatever it declares. To read the
-checked input, give its `Call` the input as its third type argument, after the engine and the parameters:
+checked input, name it in its `Call`, as it names `params`. The class then fits only a route whose schemas return that:
 
 ```ts
 import { z } from 'zod';
-import {
-  Application,
-  reply,
-  service,
-  type Call,
-  type HttpEngine,
-  type Params,
-} from '@kiotajs/core';
+import { Application, reply, service, type Call } from '@kiotajs/core';
 import { TestEngine } from '@kiotajs/testing';
 
 const NewNote = z.object({ text: z.string().min(1) });
-interface NewNoteInput {
-  readonly body: z.output<typeof NewNote>;
-}
+type NewNoteCall = Call<{ input: { body: z.output<typeof NewNote> } }>;
 
 class CreateNote {
-  handle({ input }: Call<HttpEngine, Params, NewNoteInput>): unknown {
+  handle({ input }: NewNoteCall) {
     return reply(201, { text: input.body.text });
   }
 }
 
 const engine = new TestEngine();
-const app = new Application(engine).post('/notes', service(CreateNote), {
-  body: NewNote,
-});
+const app = new Application(engine).post(
+  '/notes',
+  { body: NewNote },
+  service(CreateNote),
+);
 app.container.class(CreateNote);
 try {
   await app.start();
@@ -200,8 +195,8 @@ try {
 }
 ```
 
-`HttpEngine` stands for any engine, as it does when the engine is left out; name yours, such as `ExpressEngine`, to
-type `call.request` and `call.response` too.
+Leave the return type to TypeScript, as here, and what the class returns is checked against the route's [response
+schemas](responses.md#check-responses-against-their-schemas) too.
 
 TypeScript reads the schemas before it types the handler, except when the options hold an inline interceptor whose
 parameters aren't typed: then it types the handler first, without them. Give such an interceptor typed parameters
@@ -209,7 +204,7 @@ parameters aren't typed: then it types the handler first, without them. Give suc
 
 ## Reading the body
 
-Code that doesn't know its route's schemas, such as a handler class or an interceptor, reads the body itself:
+Code that doesn't know its route's schemas, such as an interceptor, reads the body itself:
 `call.readBody(schema)` reads it, checks it against `schema` (the kinds a route's schemas take), and returns it typed.
 An invalid body answers `400` as above, and the code doesn't run past `readBody`. The body is read once per
 request, so `readBody` can be called more than once, and alongside a route's `body` schema. For the query string,
@@ -217,50 +212,47 @@ declare a `query` schema on the route, which [OpenAPI](openapi.md) documents too
 
 ```ts
 import { z } from 'zod';
-import {
-  Application,
-  reply,
-  service,
-  type Call,
-  type Handler,
-} from '@kiotajs/core';
+import { Application, HttpError, type Interceptor } from '@kiotajs/core';
 import { ExpressEngine } from '@kiotajs/express';
 import { testClient } from '@kiotajs/testing';
 
-const NewUser = z.object({ name: z.string().min(1), email: z.email() });
+const Signed = z.object({ token: z.string().min(1) });
 
-class CreateUser implements Handler {
-  async handle({ readBody }: Call): Promise<unknown> {
-    const user = await readBody(NewUser); // { name: string; email: string }
-    return reply(201, { id: 7, ...user });
-  }
-}
+// Works on any route that takes a JSON object, whatever else is in it.
+const requireToken: Interceptor = {
+  async intercept(call, next) {
+    const { token } = await call.readBody(Signed); // { token: string }
+    if (token !== 'secret') throw new HttpError(403);
+    return next.handle(call);
+  },
+};
 
 const app = new Application(new ExpressEngine()).post(
   '/users',
-  service(CreateUser),
+  {
+    interceptors: [requireToken],
+    body: z.object({ name: z.string() }),
+  },
+  ({ input }) => ({ created: input.body.name }),
 );
-app.container.class(CreateUser);
 
 const client = await testClient(app);
 try {
   const created = await client.post('/users', {
-    json: { name: 'Ada', email: 'ada@example.com' },
+    json: { name: 'Ada', token: 'secret' },
   });
-  console.log(await created.json()); // { id: 7, name: 'Ada', email: 'ada@example.com' }
-  const invalid = await client.post('/users', {
-    json: { name: '', email: 'nope' },
-  });
+  console.log(await created.json()); // { created: 'Ada' }
+  const invalid = await client.post('/users', { json: { name: 'Ada' } });
   console.log(invalid.status, await invalid.json());
-  // 400 { errors: [{ message: '...', path: ['name'] }, { message: 'Invalid email address', path: ['email'] }], title: 'Bad Request', ... }
+  // 400 { errors: [{ message: '...', path: ['token'] }], title: 'Bad Request', ... }
 } finally {
   await client.close();
 }
 ```
 
-Code that only uses these members works on any engine, so a module typed `Module` (for any engine) can serve real
-routes, and a unit test hands it a [`testCall`](testing.md) without faking the engine's request. Reach for
-`call.request` for what they don't cover, such as cookies or the client's address.
+Code that only uses these members works on any engine, and a unit test hands it a [`testCall`](testing.md) without
+faking a server's request. For what they don't cover, such as cookies or the client's address, take [the engine's own
+request](handlers.md#the-engines-own-objects).
 
 ### What a body can be
 
@@ -292,9 +284,13 @@ import { TestEngine } from '@kiotajs/testing';
 const engine = new TestEngine();
 const app = new Application(engine, { bodyLimit: '10kb' })
   .post('/notes', ({ readBody }) => readBody((body) => body))
-  .post('/imports', async ({ readRawBody }) => (await readRawBody()).length, {
-    bodyLimit: '20mb',
-  });
+  .post(
+    '/imports',
+    {
+      bodyLimit: '20mb',
+    },
+    async ({ readRawBody }) => (await readRawBody()).length,
+  );
 await app.start();
 const rawBody = 'x'.repeat(50_000);
 const headers = { 'content-type': 'application/json' };
@@ -353,5 +349,5 @@ the response is complete. In unit tests, `testCall({ signal })` takes the signal
 ## Details
 
 - `query`, `headers` and `signal` are made when they are first read, once per request, so a request that reads none
-  costs nothing. An interceptor that passes on a changed call (`{ ...call, request }`) copies them as they are then, and
+  costs nothing. An interceptor that passes on a changed call (`{ ...call, params }`) copies them as they are then, and
   the copy's `readBody` still reads the request the engine received: override it in the copy too to change what it reads. The route's schemas check what the copy's members read.

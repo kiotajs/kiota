@@ -1,6 +1,7 @@
 import { Readable, Writable } from 'node:stream';
 import { describe, expect, it } from 'vitest';
 import {
+  inject,
   Application,
   ApplicationError,
   HttpError,
@@ -15,6 +16,7 @@ import {
 import type { TestRequest } from '@kiotajs/testing';
 import { FakeEngine } from './fake-engine.js';
 import { key } from '../keys.js';
+import { TestRequestKey } from '@kiotajs/testing';
 
 class PassThroughOnly extends Writable {
   override _write(_chunk: unknown, _encoding: string, done: () => void): void {
@@ -32,7 +34,7 @@ describe('Handlers and interceptors as services', () => {
   it('resolves a handler class from the request scope', async () => {
     const engine = new FakeEngine();
     const built: unknown[] = [];
-    class UserHandler implements Handler<FakeEngine> {
+    class UserHandler implements Handler {
       constructor(
         private readonly users: Repository,
         private readonly request: TestRequest,
@@ -62,9 +64,11 @@ describe('Handlers and interceptors as services', () => {
     const engine = new FakeEngine();
     const HelloHandler = new Token<Handler>('HelloHandler');
     const Shout = new Token<Interceptor>('Shout');
-    await using app = new Application(engine).get('/', service(HelloHandler), {
-      interceptors: [service(Shout)],
-    });
+    await using app = new Application(engine).get(
+      '/',
+      { interceptors: [service(Shout)] },
+      service(HelloHandler),
+    );
     app.container.value(HelloHandler, { handle: () => 'hello' }).value(Shout, {
       intercept: async (call, next) =>
         String(await next.handle(call)).toUpperCase(),
@@ -89,7 +93,7 @@ describe('Handlers and interceptors as services', () => {
     await using app = new Application(engine)
       .intercept(service(Auth))
       .get('/open', () => 'ok')
-      .get('/closed', () => 'secret', { interceptors: [service(Deny)] });
+      .get('/closed', { interceptors: [service(Deny)] }, () => 'secret');
     app.container
       .class(Auth, { lifetime: 'scoped' })
       .class(Deny, { lifetime: 'scoped' });
@@ -113,9 +117,11 @@ describe('Handlers and interceptors as services', () => {
     }
     const app = new Application(engine)
       .get('/', service(Missing))
-      .get('/token', service(key<Handler>('missing-handler')), {
-        interceptors: [service(AlsoMissing)],
-      });
+      .get(
+        '/token',
+        { interceptors: [service(AlsoMissing)] },
+        service(key<Handler>('missing-handler')),
+      );
 
     await expect(app.start()).rejects.toThrow(
       new ApplicationError(
@@ -141,7 +147,7 @@ describe('Route interceptors and groups', () => {
       .intercept(tag('app', order))
       .group('/api', (api) => {
         api
-          .get('/users', () => 'users', { interceptors: [tag('route', order)] })
+          .get('/users', { interceptors: [tag('route', order)] }, () => 'users')
           .group('/admin', (admin) => {
             admin.intercept(tag('admin', order)).get('/', () => 'admin');
           })
@@ -369,9 +375,11 @@ describe('Handler and interceptor targets', () => {
       intercept = async (call: Call, next: Handler): Promise<unknown> =>
         `<${String(await next.handle(call))}>`;
     }
-    await using app = new Application(engine).get('/', service(FieldHandler), {
-      interceptors: [service(FieldInterceptor)],
-    });
+    await using app = new Application(engine).get(
+      '/',
+      { interceptors: [service(FieldInterceptor)] },
+      service(FieldHandler),
+    );
     app.container
       .class(FieldHandler, { lifetime: 'scoped' })
       .class(FieldInterceptor, { lifetime: 'scoped' });
@@ -411,13 +419,11 @@ describe('Handler and interceptor targets', () => {
   it('passes the call given to next.handle on to the handler', async () => {
     const engine = new FakeEngine();
     await using app = new Application(engine)
-      .intercept((call, next) =>
-        next.handle({ ...call, request: { ...call.request, url: '/b' } }),
-      )
-      .get('/a', ({ request }) => request.url);
+      .intercept((call, next) => next.handle({ ...call, method: 'READ' }))
+      .get('/a', ({ method, path }) => `${method} ${path}`);
     await app.start();
 
-    expect((await engine.send('GET', '/a')).body).toBe('/b');
+    expect((await engine.send('GET', '/a')).body).toBe('READ /a');
   });
 
   it('lets a test call an interceptor with a stub next', async () => {
@@ -459,7 +465,10 @@ describe('Handler and interceptor targets', () => {
     const engine = new FakeEngine();
     await using app = new Application(engine)
       .intercept((_call, next) => (next.handle as () => unknown)())
-      .get('/', ({ request }) => request.url);
+      .get(
+        '/',
+        inject([TestRequestKey], (request) => request.url),
+      );
     await app.start();
 
     expect((await engine.send('GET', '/')).body).toBe('/');

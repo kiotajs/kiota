@@ -1,18 +1,13 @@
 import { isPromiseLike } from '../../di/guards.js';
 import type { AbstractConstructor, Container, Key } from '../../di/index.js';
 import type { ConfigKey } from '../config.js';
-import type {
-  HttpEngine,
-  RequestOf,
-  ResponseOf,
-} from '../../engine/contract.js';
 import { ApplicationError } from '../../errors.js';
 import { parseBodyLimit } from '../../http/body.js';
-import type { JoinPath } from '../../http/params.js';
 import { joinPath, parsePath } from '../../http/path.js';
 import type { ProblemOptions } from '../../http/problem.js';
 import type { HttpMethod } from '../../http/request.js';
 import type { Logger } from '../log.js';
+import type { RouteInfo } from '../request/contract.js';
 import { answerWith } from '../request/exceptions.js';
 import type {
   ExceptionHandler,
@@ -32,220 +27,143 @@ import {
   assertProblem,
   assertResponses,
   assertTarget,
+  isTarget,
   mergeDocs,
   mergeResponses,
   pick,
 } from './check-options.js';
-import type { GroupOptions, RouteInfo, RouteOptions } from './route.js';
+import type { GroupOptions, RouteOptions } from './route.js';
 import type {
   ApplicationSetup,
   LifecycleHook,
   Module,
   ReadyHook,
-  RouteHandler,
-  Routes,
 } from './module.js';
-import { newRouteScope, type Host, type RouteScope } from './table.js';
+import type { RouteGroup } from './route-group.js';
+import { newGroupState, type GroupState, type Host } from './table.js';
 
-/** `E` as routes are kept: by its request and response objects. */
-type Engine<E> = HttpEngine<RequestOf<E>, ResponseOf<E>>;
+/** What a builder is made of. */
+export interface BuilderParts {
+  // Internal members, so that the published types don't need table.ts.
+  /** @internal */
+  readonly state: GroupState;
+  /** @internal */
+  readonly host: Host;
+}
 
 /**
- * Adds routes, interceptors and exception handlers to one `RouteScope`: a group,
- * or the app, which extends it. Its members are documented on `Routes`,
- * which editors show for them too.
+ * Adds routes, interceptors and exception handlers to one `GroupState`: a
+ * group's, or the app's. Its methods take whatever the overloads of
+ * `RouteGroup` do, where they are typed and documented.
  */
-export class RouteBuilder<
-  Prefix extends string,
-  E extends HttpEngine,
-> implements Routes<Prefix, E> {
-  readonly prefix: Routes<Prefix, E>['prefix'];
-  readonly #routeScope: RouteScope<RequestOf<E>, ResponseOf<E>>;
-  readonly #host: Host<E>;
+class Builder implements RouteGroup<string> {
+  readonly prefix: string;
+  readonly #state: GroupState;
+  readonly #host: Host;
 
-  /** @internal */
-  constructor(
-    routeScope: RouteScope<RequestOf<E>, ResponseOf<E>>,
-    host: Host<E>,
-  ) {
-    this.prefix = routeScope.prefix as Routes<Prefix, E>['prefix'];
-    this.#routeScope = routeScope;
+  constructor({ state, host }: BuilderParts) {
+    this.prefix = state.prefix;
+    this.#state = state;
     this.#host = host;
   }
 
-  install(module: Module<E>): this {
+  install(module: Module): this {
     this.#host.assertConfiguring('install a module');
     if (typeof module !== 'function') {
       throw new ApplicationError('install needs a module: a function.');
     }
     const app = this.#host.app();
-    const inApp = this.#routeScope.interceptors.length === 1;
-    const setup = inApp
-      ? app
-      : new GroupSetup(this.#routeScope, this.#host, app);
-    refuseAsync(
-      (module as (app: ApplicationSetup<E>) => unknown)(setup),
-      'A module',
-    );
+    const inApp = this.#state.interceptors.length === 1;
+    const setup = inApp ? app : new GroupSetup(this.#state, this.#host, app);
+    const run: (app: ApplicationSetup) => unknown = module;
+    refuseAsync(run(setup), 'A module');
     return this;
   }
 
-  intercept(interceptor: InterceptorLike<E>): this {
+  intercept(interceptor: InterceptorLike): this {
     this.#host.assertConfiguring('add an interceptor');
     assertTarget(interceptor, 'intercept');
-    this.#routeScope.interceptors
-      .at(-1)
-      ?.push(interceptor as InterceptorLike<Engine<E>>);
+    this.#state.interceptors.at(-1)?.push(interceptor);
     return this;
   }
 
-  exception<Err>(
-    type: AbstractConstructor<Err>,
-    handler: ExceptionHandler<Err, E>,
-  ): this;
   exception(
     type: AbstractConstructor<unknown>,
-    status: number,
-    options?: ProblemOptions,
-  ): this;
-  exception<Err>(
-    type: AbstractConstructor<Err>,
-    handler: ExceptionHandler<Err, E> | number,
+    handler: ExceptionHandler<never> | number,
     options?: ProblemOptions,
   ): this {
     this.#host.assertConfiguring('add an exception handler');
     if (options !== undefined) assertProblem(options, typeof handler);
-    this.#routeScope.exceptions[0]?.add(
+    this.#state.exceptions[0]?.add(
       type,
-      typeof handler === 'number'
-        ? answerWith(handler, options)
-        : (handler as ExceptionHandler<Err, Engine<E>>),
+      typeof handler === 'number' ? answerWith(handler, options) : handler,
     );
     return this;
   }
 
-  route<
-    Path extends string,
-    const O extends RouteOptions<E> = RouteOptions<E>,
-    R = unknown,
-  >(
-    method: HttpMethod,
-    path: Path,
-    handler: RouteHandler<E, Prefix, Path, O, R>,
-    given?: O,
-  ): this {
-    const options = (given ?? {}) as RouteOptions<Engine<E>>;
+  route(method: HttpMethod, path: string, ...rest: readonly unknown[]): this {
     this.#host.assertConfiguring('add a route');
+    const [options = {}, handler] = rest.length > 1 ? rest : [{}, rest[0]];
+    assertOptions(options);
     assertTarget(handler, 'handle');
-    assertKnown(options, ROUTE_OPTIONS, 'A route');
     const own = [...(options.interceptors ?? [])];
     for (const interceptor of own) assertTarget(interceptor, 'intercept');
     assertInput(options);
     assertResponses(options.responses, "A route's");
     assertDocs(options.docs, DOC_OPTIONS, "A route's");
     const { bodyLimit } = options;
-    const routeScope = this.#routeScope;
-    const full = parsePath(joinPath(routeScope.prefix, path));
+    const state = this.#state;
+    const full = parsePath(joinPath(state.prefix, path));
     const info: RouteInfo = Object.freeze({
       method,
       path: full.text,
+      segments: full.segments,
       ...pick(options, INPUTS),
-      ...mergeResponses(routeScope.options, options),
-      docs: mergeDocs(routeScope.options.docs, options.docs),
+      ...mergeResponses(state.options, options),
+      docs: mergeDocs(state.options.docs, options.docs),
     });
     this.#host.add({
       method,
       path: full,
-      handler: handler as HandlerLike<Engine<E>>,
+      handler: handler as HandlerLike,
       info,
-      interceptors: [...routeScope.interceptors, own],
-      exceptions: routeScope.exceptions,
+      interceptors: [...state.interceptors, own],
+      exceptions: state.exceptions,
       bodyLimit:
         bodyLimit === undefined ? undefined : parseBodyLimit(bodyLimit),
     });
     return this;
   }
 
-  get<
-    Path extends string,
-    const O extends RouteOptions<E> = RouteOptions<E>,
-    R = unknown,
-  >(
-    path: Path,
-    handler: RouteHandler<E, Prefix, Path, O, R>,
-    options?: O,
-  ): this {
-    return this.route('GET', path, handler, options);
+  get(path: string, ...rest: readonly unknown[]): this {
+    return this.route('GET', path, ...rest);
   }
 
-  post<
-    Path extends string,
-    const O extends RouteOptions<E> = RouteOptions<E>,
-    R = unknown,
-  >(
-    path: Path,
-    handler: RouteHandler<E, Prefix, Path, O, R>,
-    options?: O,
-  ): this {
-    return this.route('POST', path, handler, options);
+  post(path: string, ...rest: readonly unknown[]): this {
+    return this.route('POST', path, ...rest);
   }
 
-  put<
-    Path extends string,
-    const O extends RouteOptions<E> = RouteOptions<E>,
-    R = unknown,
-  >(
-    path: Path,
-    handler: RouteHandler<E, Prefix, Path, O, R>,
-    options?: O,
-  ): this {
-    return this.route('PUT', path, handler, options);
+  put(path: string, ...rest: readonly unknown[]): this {
+    return this.route('PUT', path, ...rest);
   }
 
-  patch<
-    Path extends string,
-    const O extends RouteOptions<E> = RouteOptions<E>,
-    R = unknown,
-  >(
-    path: Path,
-    handler: RouteHandler<E, Prefix, Path, O, R>,
-    options?: O,
-  ): this {
-    return this.route('PATCH', path, handler, options);
+  patch(path: string, ...rest: readonly unknown[]): this {
+    return this.route('PATCH', path, ...rest);
   }
 
-  delete<
-    Path extends string,
-    const O extends RouteOptions<E> = RouteOptions<E>,
-    R = unknown,
-  >(
-    path: Path,
-    handler: RouteHandler<E, Prefix, Path, O, R>,
-    options?: O,
-  ): this {
-    return this.route('DELETE', path, handler, options);
+  delete(path: string, ...rest: readonly unknown[]): this {
+    return this.route('DELETE', path, ...rest);
   }
 
-  group<Path extends string>(
-    prefix: Path,
-    define: (group: Routes<JoinPath<Prefix, NoInfer<Path>>, E>) => void,
-  ): this;
-  group<Path extends string>(
-    prefix: Path,
-    options: GroupOptions,
-    define: (group: Routes<JoinPath<Prefix, NoInfer<Path>>, E>) => void,
-  ): this;
   group(
     prefix: string,
-    // `never`: each overload's callback takes its own prefix's routes.
-    optionsOrDefine: GroupOptions | ((group: never) => void),
-    maybeDefine?: (group: never) => void,
+    // `never`: each overload's callback takes its own prefix's group.
+    ...rest:
+      | [define: (group: never) => void]
+      | [options: GroupOptions, define: (group: never) => void]
   ): this {
     this.#host.assertConfiguring('add a group');
-    const [options, define] =
-      typeof optionsOrDefine === 'function'
-        ? [{}, optionsOrDefine]
-        : [optionsOrDefine, maybeDefine];
+    const [options, define] = rest.length === 2 ? rest : [{}, rest[0]];
     if (typeof define !== 'function') {
       throw new ApplicationError(
         'A group needs a function to define its routes.',
@@ -254,8 +172,8 @@ export class RouteBuilder<
     assertKnown(options, GROUP_OPTIONS, 'A group');
     assertResponses(options.responses, "A group's");
     assertDocs(options.docs, GROUP_DOC_OPTIONS, "A group's");
-    const outer = this.#routeScope;
-    const routeScope = newRouteScope(
+    const outer = this.#state;
+    const state = newGroupState(
       joinPath(outer.prefix, prefix),
       {
         ...mergeResponses(outer.options, options),
@@ -263,13 +181,29 @@ export class RouteBuilder<
       },
       outer,
     );
-    const group = new RouteBuilder<string, E>(routeScope, this.#host);
+    const group = new Builder({ state, host: this.#host });
     refuseAsync(
-      (define as (group: Routes<string, E>) => unknown)(group),
+      (define as (group: Builder) => unknown)(group),
       "A group's function",
     );
     return this;
   }
+}
+
+/** `Builder`, for the app to extend, with the overloads of `RouteGroup`. */
+export const RouteBuilder: new (parts: BuilderParts) => RouteGroup = Builder;
+
+/** Throw unless `options` are a route's, such as a handler given before them. */
+function assertOptions(options: unknown): asserts options is RouteOptions {
+  if (isTarget(options, 'handle')) {
+    throw new ApplicationError(
+      "A route's options go before its handler: get(path, options, handler).",
+    );
+  }
+  if (typeof options !== 'object' || options === null) {
+    throw new ApplicationError("A route's options must be an object.");
+  }
+  assertKnown(options, ROUTE_OPTIONS, 'A route');
 }
 
 /**
@@ -289,26 +223,17 @@ function refuseAsync(returned: unknown, what: string): void {
 
 /**
  * The app as a module installed in a group sees it: what it adds to
- * `Routes` goes into the group, and everything else to the app.
+ * `RouteGroup` goes into the group, and everything else to the app.
  */
-class GroupSetup<E extends HttpEngine>
-  extends RouteBuilder<'', E>
-  implements ApplicationSetup<E>
-{
+class GroupSetup extends RouteBuilder implements ApplicationSetup {
   readonly container: Container;
-  readonly engine: E;
   readonly log: Logger;
   readonly stopSignal: AbortSignal;
-  readonly #app: ApplicationSetup<E>;
+  readonly #app: ApplicationSetup;
 
-  constructor(
-    routeScope: RouteScope<RequestOf<E>, ResponseOf<E>>,
-    host: Host<E>,
-    app: ApplicationSetup<E>,
-  ) {
-    super(routeScope, host);
+  constructor(state: GroupState, host: Host, app: ApplicationSetup) {
+    super({ state, host });
     this.container = app.container;
-    this.engine = app.engine;
     this.log = app.log;
     this.stopSignal = app.stopSignal;
     this.#app = app;
@@ -348,7 +273,7 @@ class GroupSetup<E extends HttpEngine>
     return this;
   }
 
-  onResponse(hook: ResponseHook<E>): this {
+  onResponse(hook: ResponseHook): this {
     this.#app.onResponse(hook);
     return this;
   }

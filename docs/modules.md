@@ -10,10 +10,9 @@ A module, like a group's function, can't be `async`: nothing waits for it, so a 
 `await` would be missed. `install` and `group` throw for one. Do async work in an [`onStart`
 hook](lifecycle.md#lifecycle-hooks), or before you set the application up.
 
-A plugin is a module with settings, so it is a function that takes the settings and returns a module. A module typed
-`Module` works on any engine; one typed `ExpressModule` (`Module<ExpressEngine>`) can use Express's request and response
-types, and the `ExpressEngine` itself as `app.engine`, such as to add Express middleware to
-`app.engine.express`. `FastifyModule` is the same for the [Fastify engine](fastify.md#plugins-and-hooks).
+A plugin is a module with settings, so it is a function that takes the settings and returns a module. A module works on
+any engine, and doesn't know which one it is on: one that adds Express middleware takes the Express app as a setting (see
+[the CORS recipe](recipes.md#origins-from-configuration)).
 
 ```ts
 import { Application, Token, type Module } from '@kiotajs/core';

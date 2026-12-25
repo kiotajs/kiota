@@ -47,29 +47,33 @@ describe('buildOpenApi', () => {
           docs: { tags: ['admin'] },
         },
         (admin) => {
-          admin.post('/shops/:shopId/orders', () => 'x', {
-            params: z.object({ shopId: z.string().describe('The shop') }),
-            query: z.object({
-              dryRun: z.coerce.boolean().optional(),
-              source: z.string(),
-            }),
-            body: z.object({ cartId: z.string() }),
-            responses: {
-              201: {
-                description: 'Created',
-                schema: Order,
-                headers: { Location: { description: 'The order' } },
+          admin.post(
+            '/shops/:shopId/orders',
+            {
+              params: z.object({ shopId: z.string().describe('The shop') }),
+              query: z.object({
+                dryRun: z.coerce.boolean().optional(),
+                source: z.string(),
+              }),
+              body: z.object({ cartId: z.string() }),
+              responses: {
+                201: {
+                  description: 'Created',
+                  schema: Order,
+                  headers: { Location: { description: 'The order' } },
+                },
+                409: { description: 'Cart already completed' },
               },
-              409: { description: 'Cart already completed' },
+              docs: {
+                summary: 'Create an order',
+                description: 'Creates an order from a cart.',
+                operationId: 'createOrder',
+                tags: ['orders'],
+                extensions: { 'x-audience': 'staff', ignored: true },
+              },
             },
-            docs: {
-              summary: 'Create an order',
-              description: 'Creates an order from a cart.',
-              operationId: 'createOrder',
-              tags: ['orders'],
-              extensions: { 'x-audience': 'staff', ignored: true },
-            },
-          });
+            () => 'x',
+          );
         },
       ),
     );
@@ -175,11 +179,13 @@ describe('buildOpenApi', () => {
   it('describes routes with no documentation, and leaves hidden ones out', async () => {
     const { document } = build((app) =>
       app
-        .get('/health', () => 'ok', { docs: { hidden: true } })
+        .get('/health', { docs: { hidden: true } }, () => 'ok')
         .get('/users/:id', () => 'user')
-        .delete('/users/:id', () => undefined, {
-          responses: { 204: { description: 'Deleted' } },
-        }),
+        .delete(
+          '/users/:id',
+          { responses: { 204: { description: 'Deleted' } } },
+          () => undefined,
+        ),
     );
 
     expect(document.paths).toEqual({
@@ -230,10 +236,14 @@ describe('buildOpenApi', () => {
 
   it('documents numbers in params and schemas as JSON Schema says', async () => {
     const { document } = build((app) =>
-      app.get('/orders/:id', (): unknown => 'order', {
-        params: z.object({ id: z.coerce.number().int() }),
-        responses: { 200: Order },
-      }),
+      app.get(
+        '/orders/:id',
+        {
+          params: z.object({ id: z.coerce.number().int() }),
+          responses: { 200: Order },
+        },
+        (): unknown => 'order',
+      ),
     );
 
     expect(document.paths['/orders/{id}']).toMatchObject({
@@ -258,8 +268,8 @@ describe('buildOpenApi', () => {
     const parse = (body: unknown): { text: string } => body as { text: string };
     const { document, warnings } = build((app) =>
       app
-        .post('/notes', () => 'note', { body: parse })
-        .post('/dates', () => 'date', { body: z.object({ at: z.date() }) }),
+        .post('/notes', { body: parse }, () => 'note')
+        .post('/dates', { body: z.object({ at: z.date() }) }, () => 'date'),
     );
 
     expect(warnings).toEqual([
@@ -277,7 +287,7 @@ describe('buildOpenApi', () => {
   it('converts other schemas with toJsonSchema', () => {
     const parse = (body: unknown): string => String(body);
     const { document, warnings } = build(
-      (app) => app.post('/text', () => 'x', { body: parse }),
+      (app) => app.post('/text', { body: parse }, () => 'x'),
       {
         toJsonSchema: (schema, io) =>
           schema === parse && io === 'input' ? { type: 'string' } : undefined,
@@ -299,8 +309,8 @@ describe('buildOpenApi', () => {
     const OtherItem = z.object({ sku: z.string() }).meta({ id: 'Item' });
     const { document } = build((app) =>
       app
-        .get('/a', (): unknown => 'a', { responses: { 200: Item } })
-        .get('/b', (): unknown => 'b', { responses: { 200: OtherItem } }),
+        .get('/a', { responses: { 200: Item } }, (): unknown => 'a')
+        .get('/b', { responses: { 200: OtherItem } }, (): unknown => 'b'),
     );
 
     const schemas = (
@@ -330,9 +340,13 @@ describe('buildOpenApi', () => {
       (app) =>
         app
           .get('/store/products', () => [])
-          .get('/admin/products', () => [], {
-            docs: { extensions: { openapi: { security: [{ staff: [] }] } } },
-          }),
+          .get(
+            '/admin/products',
+            {
+              docs: { extensions: { openapi: { security: [{ staff: [] }] } } },
+            },
+            () => [],
+          ),
       {
         include: (route: RouteInfo) => route.path.startsWith('/admin'),
         servers: [{ url: 'https://api.example.com' }],
@@ -363,8 +377,8 @@ describe('buildOpenApi', () => {
     const { document, warnings } = build((app) =>
       app
         .route('PROPFIND' as never, '/dav', () => 'x')
-        .get('/c', () => 'c', { docs: { operationId: 'same' } })
-        .get('/d', () => 'd', { docs: { operationId: 'same' } }),
+        .get('/c', { docs: { operationId: 'same' } }, () => 'c')
+        .get('/d', { docs: { operationId: 'same' } }, () => 'd'),
     );
 
     expect(warnings).toEqual([
@@ -372,20 +386,6 @@ describe('buildOpenApi', () => {
       'GET /d: the operationId same is used twice; left out here.',
     ]);
     expect(Object.keys(document.paths)).toEqual(['/c', '/d']);
-  });
-
-  it('warns about a path that is not from app.routes()', () => {
-    const warnings: string[] = [];
-    const document = buildOpenApi(
-      [{ method: 'GET', path: '/users{/:id}', docs: {} }],
-      { info, onWarning: (message) => warnings.push(message) },
-    );
-    expect(document.paths).toEqual({});
-    expect(warnings).toEqual([
-      expect.stringMatching(
-        /^The route path "\/users\{\/:id\}" .* Left out\.$/,
-      ),
-    ]);
   });
 
   it('makes a schema that refers to itself a component', async () => {
@@ -400,7 +400,7 @@ describe('buildOpenApi', () => {
       },
     });
     const { document, warnings } = build((app) =>
-      app.get('/categories', () => [], { responses: { 200: Category } }),
+      app.get('/categories', { responses: { 200: Category } }, () => []),
     );
 
     expect(warnings).toEqual([]);
@@ -439,8 +439,8 @@ describe('buildOpenApi', () => {
     const Prices = z.array(Price).meta({ id: 'Prices' });
     const { document } = build((app) =>
       app
-        .get('/prices', () => [], { responses: { 200: Prices } })
-        .put('/prices', () => [], { body: Prices }),
+        .get('/prices', { responses: { 200: Prices } }, () => [])
+        .put('/prices', { body: Prices }, () => []),
     );
 
     const schemas = document.components?.schemas ?? {};
@@ -474,11 +474,13 @@ describe('buildOpenApi', () => {
       z.object({ [`field${String(n)}`]: z.string() }).meta({ id: 'Same' }),
     );
     const { document, warnings } = build((app) => {
-      app.get('/odd', (): unknown => 'x', { responses: { 200: odd } });
+      app.get('/odd', { responses: { 200: odd } }, (): unknown => 'x');
       for (const [n, schema] of many.entries()) {
-        app.get(`/many/${String(n)}`, (): unknown => 'x', {
-          responses: { 200: schema },
-        });
+        app.get(
+          `/many/${String(n)}`,
+          { responses: { 200: schema } },
+          (): unknown => 'x',
+        );
       }
     });
 
@@ -508,12 +510,16 @@ describe('buildOpenApi', () => {
   it('checks an operationId from extensions.openapi like the route option', async () => {
     const { document, warnings } = build((app) =>
       app
-        .get('/users/:id', () => 'x', {
-          docs: { extensions: { openapi: { operationId: 'getUsers' } } },
-        })
-        .get('/people', () => 'x', {
-          docs: { extensions: { openapi: { operationId: 'getUsers' } } },
-        }),
+        .get(
+          '/users/:id',
+          { docs: { extensions: { openapi: { operationId: 'getUsers' } } } },
+          () => 'x',
+        )
+        .get(
+          '/people',
+          { docs: { extensions: { openapi: { operationId: 'getUsers' } } } },
+          () => 'x',
+        ),
     );
 
     expect(document.paths['/users/{id}']).toMatchObject({
@@ -549,15 +555,17 @@ describe('buildOpenApi', () => {
     const { document } = build(
       (app) =>
         app.group('/admin', (admin) => {
-          admin.post('/login', () => 'x', { docs: { security: [] } });
+          admin.post('/login', { docs: { security: [] } }, () => 'x');
           admin.group(
             '',
             { docs: { security: [{ adminKey: [] }, { oauth: ['admin'] }] } },
             (signedIn) => {
               signedIn.get('/orders', () => 'x');
-              signedIn.get('/me', () => 'x', {
-                docs: { security: [{ session: [] }] },
-              });
+              signedIn.get(
+                '/me',
+                { docs: { security: [{ session: [] }] } },
+                () => 'x',
+              );
             },
           );
         }),
@@ -598,7 +606,7 @@ describe('buildOpenApi', () => {
   it('refuses security that is not a list of requirements', () => {
     const app = new Application(new TestEngine());
     expect(() =>
-      app.get('/', () => 'x', { docs: { security: [{ key: 'x' }] as never } }),
+      app.get('/', { docs: { security: [{ key: 'x' }] as never } }, () => 'x'),
     ).toThrow(/security must be an array of objects/);
     expect(() =>
       app.group('/g', { docs: { security: {} as never } }, () => undefined),
@@ -609,8 +617,8 @@ describe('buildOpenApi', () => {
     const Note = z.object({ text: z.string() });
     const { document } = build((app) =>
       app
-        .post('/required', () => 'x', { body: Note })
-        .post('/optional', () => 'x', { body: Note.optional() }),
+        .post('/required', { body: Note }, () => 'x')
+        .post('/optional', { body: Note.optional() }, () => 'x'),
     );
 
     expect(document.paths['/required']).toMatchObject({
@@ -628,10 +636,14 @@ describe('buildOpenApi', () => {
   it("keeps an app's own schema named as one of kiota's", async () => {
     const Mine = z.object({ code: z.string() }).meta({ id: 'ProblemDetails' });
     const { document } = build((app) =>
-      app.get('/a', () => 'x', {
-        query: z.object({ q: z.string() }),
-        responses: { 404: {}, 409: Mine },
-      }),
+      app.get(
+        '/a',
+        {
+          query: z.object({ q: z.string() }),
+          responses: { 404: {}, 409: Mine },
+        },
+        () => 'x',
+      ),
     );
     const schemas = document.components?.schemas;
     expect(schemas?.ProblemDetails?.properties).toHaveProperty('code');
@@ -658,13 +670,17 @@ describe('buildOpenApi', () => {
 
   it('documents a string as the text it is sent as, unless a type is given', () => {
     const { document } = build((app) =>
-      app.get('/a', () => 'x', {
-        responses: {
-          200: z.string(),
-          202: { schema: z.string(), contentType: 'application/json' },
-          409: z.string(),
+      app.get(
+        '/a',
+        {
+          responses: {
+            200: z.string(),
+            202: { schema: z.string(), contentType: 'application/json' },
+            409: z.string(),
+          },
         },
-      }),
+        () => 'x',
+      ),
     );
     const content = (type: string) => ({
       content: { [type]: { schema: { type: 'string' } } },
@@ -680,9 +696,11 @@ describe('buildOpenApi', () => {
 
   it('documents a query list read with toList as a list', () => {
     const { document, warnings } = build((app) =>
-      app.get('/a', () => 'x', {
-        query: z.object({ tag: z.preprocess(toList, z.array(z.string())) }),
-      }),
+      app.get(
+        '/a',
+        { query: z.object({ tag: z.preprocess(toList, z.array(z.string())) }) },
+        () => 'x',
+      ),
     );
     expect(warnings).toEqual([]);
     expect(document.paths['/a']?.get).toMatchObject({

@@ -3,6 +3,7 @@ import { connect } from 'node:net';
 import express, { type RequestHandler } from 'express';
 import { describe, expect, expectTypeOf, it } from 'vitest';
 import {
+  inject,
   Application,
   HttpError,
   service,
@@ -11,7 +12,12 @@ import {
   type InterceptorFunction,
 } from '@kiotajs/core';
 import { testClient } from '@kiotajs/testing';
-import { ExpressEngine, middleware } from '../src/index.js';
+import {
+  ExpressResponseKey,
+  ExpressRequestKey,
+  ExpressEngine,
+  middleware,
+} from '../src/index.js';
 
 class Limited extends Error {}
 
@@ -51,14 +57,10 @@ describe('middleware', () => {
       res.json({ limited: true });
     };
     await using client = await testClient(
-      app().get(
-        '/checkout',
-        () => {
-          handled = true;
-          return 'ok';
-        },
-        { interceptors: [middleware(limiter)] },
-      ),
+      app().get('/checkout', { interceptors: [middleware(limiter)] }, () => {
+        handled = true;
+        return 'ok';
+      }),
     );
 
     const response = await client.get('/checkout');
@@ -78,7 +80,7 @@ describe('middleware', () => {
         .onResponse((_request, { status }) => {
           statuses.push(status);
         })
-        .get('/', () => 'ok', { interceptors: [middleware(limiter)] }),
+        .get('/', { interceptors: [middleware(limiter)] }, () => 'ok'),
     );
     expect((await client.get('/')).status).toBe(429);
     await new Promise((resolve) => setTimeout(resolve, 20));
@@ -90,9 +92,11 @@ describe('middleware', () => {
       setTimeout(() => res.status(202).send('later'), 10);
     };
     await using client = await testClient(
-      app().get('/later', () => 'handler', {
-        interceptors: [middleware(later)],
-      }),
+      app().get(
+        '/later',
+        { interceptors: [middleware(later)] },
+        () => 'handler',
+      ),
     );
     const response = await client.get('/later');
     expect(response.status).toBe(202);
@@ -133,9 +137,11 @@ describe('middleware', () => {
   it('answers an Express client error with its status, past a catch-all handler', async () => {
     await using client = await testClient(
       new Application(new ExpressEngine({ express: express() }))
-        .post('/notes', ({ request }) => request.body as unknown, {
-          interceptors: [middleware(express.json())],
-        })
+        .post(
+          '/notes',
+          { interceptors: [middleware(express.json())] },
+          inject([ExpressRequestKey], (request) => request.body as unknown),
+        )
         .exception(Error, 500),
     );
     const response = await client.post('/notes', {
@@ -158,10 +164,12 @@ describe('middleware', () => {
     };
     await using client = await testClient(
       app()
-        .get('/throws', () => 'never', { interceptors: [middleware(throws)] })
-        .get('/rejects', () => 'never', {
-          interceptors: [middleware(rejects)],
-        }),
+        .get('/throws', { interceptors: [middleware(throws)] }, () => 'never')
+        .get(
+          '/rejects',
+          { interceptors: [middleware(rejects)] },
+          () => 'never',
+        ),
     );
     expect((await client.get('/throws')).status).toBe(403);
     expect((await client.get('/rejects')).status).toBe(401);
@@ -176,9 +184,9 @@ describe('middleware', () => {
         next();
       };
     await using client = await testClient(
-      app().get('/', () => order.join(','), {
-        interceptors: [middleware(step('a'), step('b'))],
-      }),
+      app().get('/', { interceptors: [middleware(step('a'), step('b'))] }, () =>
+        order.join(','),
+      ),
     );
     expect(await (await client.get('/')).text()).toBe('a,b');
   });
@@ -189,7 +197,7 @@ describe('middleware', () => {
     };
     await using client = await testClient(
       app()
-        .get('/', () => 'never', { interceptors: [middleware(skip)] })
+        .get('/', { interceptors: [middleware(skip)] }, () => 'never')
         .exception(TypeError, (error) => ({ message: error.message })),
     );
     expect(await (await client.get('/')).json()).toEqual({
@@ -228,12 +236,12 @@ describe('middleware', () => {
     expect(() => middleware('x' as never)).toThrow(TypeError);
   });
 
-  it('is an interceptor for Express requests', () => {
+  it('is an interceptor', () => {
     expectTypeOf(
       middleware((_q, _s, next) => {
         next();
       }),
-    ).toEqualTypeOf<InterceptorFunction<ExpressEngine>>();
+    ).toEqualTypeOf<InterceptorFunction>();
   });
 
   it('ends the request when the client left before the middleware ran', async () => {
@@ -247,19 +255,23 @@ describe('middleware', () => {
         .onResponse(() => {
           end();
         })
-        .get('/', () => 'x', {
-          interceptors: [
-            async (call, next) => {
-              socket.destroy();
-              await once(call.response, 'close');
-              return next.handle(call);
-            },
-            middleware((_req, res) => {
-              ran = true;
-              res.status(429).send('no');
-            }),
-          ],
-        }),
+        .get(
+          '/',
+          {
+            interceptors: [
+              async (call, next) => {
+                socket.destroy();
+                await once(call.scope.get(ExpressResponseKey), 'close');
+                return next.handle(call);
+              },
+              middleware((_req, res) => {
+                ran = true;
+                res.status(429).send('no');
+              }),
+            ],
+          },
+          () => 'x',
+        ),
     );
     const socket = connect(Number(new URL(client.url).port), '127.0.0.1');
     socket.write('GET / HTTP/1.1\r\nhost: a\r\n\r\n');

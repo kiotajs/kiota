@@ -56,11 +56,11 @@ describe('call.readRawBody', () => {
       protected override exchange(
         request: TestRequest,
         response: TestResponse,
-      ): HttpExchange<TestRequest, TestResponse> {
+      ): HttpExchange {
         const { body: parsed } = request;
         return Object.create(super.exchange(request, response), {
           body: { value: { parsed, bytes: undefined, decoded: false } },
-        }) as HttpExchange<TestRequest, TestResponse>;
+        }) as HttpExchange;
       }
     })();
     await using app = new Application(engine)

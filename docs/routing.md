@@ -8,7 +8,9 @@ before it starts.
 
 ## Define a route
 
-`app.route(method, path, handler)` adds a route, and `get`, `post`, `put`, `patch` and `delete` are shortcuts for it.
+`app.route(method, path, handler)` adds a route, and `get`, `post`, `put`, `patch` and `delete` are shortcuts for it. A
+route's options, such as the [schemas of its input](requests.md#declare-the-input), go before the handler: `app.get(path,
+options, handler)`.
 Routes match in the order they were added, so add the more specific one first, such as `/users/me` before `/users/:id`
 (see [Route order](#route-order)).
 
@@ -99,16 +101,20 @@ const app = new Application(new ExpressEngine())
     api
       .intercept(requireUser)
       .get('/me', ({ headers }) => ({ user: headers.get('x-user') }))
-      .delete('/cache', () => 'cleared', {
-        interceptors: [
-          (call, next) => {
-            if (call.headers.get('x-user') !== 'admin') {
-              throw new HttpError(403);
-            }
-            return next.handle(call);
-          },
-        ],
-      });
+      .delete(
+        '/cache',
+        {
+          interceptors: [
+            (call, next) => {
+              if (call.headers.get('x-user') !== 'admin') {
+                throw new HttpError(403);
+              }
+              return next.handle(call);
+            },
+          ],
+        },
+        () => 'cleared',
+      );
   });
 
 const client = await testClient(app);
@@ -129,32 +135,30 @@ try {
 ## Split routes across files
 
 A function that adds a group's routes can live in a file of its own. Type its argument with the group's prefix, and its
-handlers see the prefix's parameters: `Routes<Prefix>` from `@kiotajs/core` for a helper that works on any engine, or
-`ExpressRoutes<Prefix>` from `@kiotajs/express` (short for `Routes<Prefix, ExpressEngine>`), which also types
-`call.request` and `call.response` as Express's (`FastifyRoutes<Prefix>` from `@kiotajs/fastify` does for Fastify's). A helper typed for one prefix doesn't compile under another, so it
-can't be mounted where its parameters don't exist:
+handlers see the prefix's parameters: `RouteGroup<Prefix>`. A helper typed for one prefix doesn't compile under another,
+so it can't be mounted where its parameters don't exist:
 
-- With the full prefix, such as `ExpressRoutes<'/admin/shops/:shopId'>`, for a helper mounted in one place. Inside
+- With the full prefix, such as `RouteGroup<'/admin/shops/:shopId'>`, for a helper mounted in one place. Inside
   nested groups the full prefix includes the outer ones.
-- With a pattern, such as ``Routes<`${string}/:shopId`>``, for a helper that fits any prefix ending in `:shopId`.
+- With a pattern, such as ``RouteGroup<`${string}/:shopId`>``, for a helper that fits any prefix ending in `:shopId`.
 
 `group.prefix` holds the full prefix at run time too, such as for log messages.
 
 ```ts
-import { Application, type Routes } from '@kiotajs/core';
-import { ExpressEngine, type ExpressRoutes } from '@kiotajs/express';
+import { Application, type RouteGroup } from '@kiotajs/core';
+import { ExpressEngine } from '@kiotajs/express';
 import { testClient } from '@kiotajs/testing';
 
 // orders.ts: mounted in one place.
-function shopOrders(shops: ExpressRoutes<'/admin/shops/:shopId'>): void {
+function shopOrders(shops: RouteGroup<'/admin/shops/:shopId'>): void {
   shops.get('/orders/:orderId', ({ params }) => ({
     shop: params.shopId,
     order: params.orderId,
   }));
 }
 
-// settings.ts: fits any prefix that ends in :shopId, on any engine.
-function shopSettings(shops: Routes<`${string}/:shopId`>): void {
+// settings.ts: fits any prefix that ends in :shopId.
+function shopSettings(shops: RouteGroup<`${string}/:shopId`>): void {
   shops.get('/settings', ({ params }) => ({ shop: params.shopId }));
 }
 
@@ -193,8 +197,10 @@ An option kiota doesn't know, such as a misspelled `interceptors`, is refused wh
 values win (a route's `security` replaces the group's).
 
 `app.routes()` lists the routes added so far, with their full paths, [declared input](requests.md#declare-the-input)
-and merged documentation, never their handlers. Tools that describe the app, such as an OpenAPI generator, read it. A
-module reads it in an `onStart` hook, when every route has been added.
+and merged documentation, never their handlers. Each has its path in `segments` too, for a tool that writes paths in
+another syntax. Tools that describe the app, such as an OpenAPI generator, read it. A module reads it in an `onStart`
+hook, when every route has been added. While a request runs, [`call.route`](interceptors.md#go-by-the-route) is the one
+that answers it.
 
 ```ts
 import { z } from 'zod';
@@ -204,7 +210,7 @@ import { ExpressEngine } from '@kiotajs/express';
 const Order = z.object({ id: z.string() });
 
 const app = new Application(new ExpressEngine())
-  .get('/health', () => 'ok', { docs: { hidden: true } })
+  .get('/health', { docs: { hidden: true } }, () => 'ok')
   .group(
     '/admin',
     {
@@ -212,14 +218,18 @@ const app = new Application(new ExpressEngine())
       docs: { tags: ['admin'] },
     },
     (admin) => {
-      admin.post('/orders', () => ({ id: 'o1' }), {
-        body: z.object({ cartId: z.string() }),
-        responses: {
-          201: Order,
-          409: { description: 'Cart already completed' },
+      admin.post(
+        '/orders',
+        {
+          body: z.object({ cartId: z.string() }),
+          responses: {
+            201: Order,
+            409: { description: 'Cart already completed' },
+          },
+          docs: { summary: 'Create an order', tags: ['orders'] },
         },
-        docs: { summary: 'Create an order', tags: ['orders'] },
-      });
+        () => ({ id: 'o1' }),
+      );
     },
   );
 

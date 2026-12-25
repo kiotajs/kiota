@@ -1,16 +1,20 @@
 import { describe, expect, it } from 'vitest';
-import { Application } from '@kiotajs/core';
-import { FastifyEngine } from '../src/index.js';
+import { inject, Application } from '@kiotajs/core';
+import { FastifyReplyKey, FastifyEngine } from '../src/index.js';
 
 /** An app whose routes answer with their index and parameters, asked without a socket. */
 async function table(...routes: readonly string[]) {
   const app = new Application(new FastifyEngine(), { config: {} });
   for (const [index, route] of routes.entries()) {
     const [method = '', path = ''] = route.split(' ');
-    app.route(method as 'GET', path, ({ params, response }) => {
-      const answer = `${String(index)} ${JSON.stringify(params)}`;
-      response.header('x-route', encodeURI(answer));
-    });
+    app.route(
+      method as 'GET',
+      path,
+      inject([FastifyReplyKey], (response, { params }) => {
+        const answer = `${String(index)} ${JSON.stringify(params)}`;
+        response.header('x-route', encodeURI(answer));
+      }),
+    );
   }
   await app.start({ host: '127.0.0.1' });
   return {

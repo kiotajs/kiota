@@ -2,27 +2,27 @@ import { Agent, get as httpGet } from 'node:http';
 import express from 'express';
 import { describe, expect, expectTypeOf, it, vi } from 'vitest';
 import {
+  inject,
   Application,
   HttpError,
   ValidationError,
   reply,
   respondsItself,
   service,
-  type HttpEngine,
+  type LogFields,
   type Logger,
   type Module,
   type Handler,
-  type Routes,
+  type RouteGroup,
   Token,
 } from '@kiotajs/core';
 import {
+  ExpressResponseKey,
   ExpressEngine,
-  ExpressRequest,
-  type ExpressModule,
-  type ExpressRoutes,
+  ExpressRequestKey,
 } from '../src/index.js';
 import type { HttpApp } from '@kiotajs/core/engine';
-import { testClient, testLogger } from '@kiotajs/testing';
+import { TestEngine, testClient, testLogger } from '@kiotajs/testing';
 import { key } from '../../core/test/keys.js';
 
 class Greeter {
@@ -32,10 +32,10 @@ class Greeter {
   }
 }
 
-const greeter: ExpressModule = (app) => {
+const greeter: Module = (app) => {
   app.container.factory(
     Greeter,
-    (r) => new Greeter(String(r.get(ExpressRequest).params.name)),
+    (r) => new Greeter(String(r.get(ExpressRequestKey).params.name)),
     { lifetime: 'scoped' },
   );
   app.get('/hello/:name', ({ scope }) => scope.get(Greeter).greet());
@@ -49,7 +49,10 @@ function recordErrors(errors: unknown[]): Logger {
     debug: ignore,
     info: ignore,
     warn: ignore,
-    error: (_message, error) => errors.push(error),
+    error: (...line: unknown[]) => {
+      const [fields] = line as [LogFields];
+      errors.push(fields.err);
+    },
   };
 }
 
@@ -99,11 +102,17 @@ describe('ExpressEngine', () => {
 
   it('sends strings as plain text unless the handler set a type', async () => {
     await using app = new Application(new ExpressEngine())
-      .get('/echo/:text', ({ request }) => String(request.params.text))
-      .get('/page', ({ response }) => {
-        response.type('html');
-        return '<p>hi</p>';
-      });
+      .get(
+        '/echo/:text',
+        inject([ExpressRequestKey], (request) => String(request.params.text)),
+      )
+      .get(
+        '/page',
+        inject([ExpressResponseKey], (response) => {
+          response.type('html');
+          return '<p>hi</p>';
+        }),
+      );
     const request = await serve(app);
 
     const echo = await request('/echo/%3Cscript%3E');
@@ -138,10 +147,10 @@ describe('ExpressEngine', () => {
   it('keeps the status the handler set', async () => {
     await using app = new Application(new ExpressEngine()).post(
       '/things',
-      ({ response }) => {
+      inject([ExpressResponseKey], (response) => {
         response.status(201);
         return { id: 1 };
-      },
+      }),
     );
     const request = await serve(app);
 
@@ -152,13 +161,19 @@ describe('ExpressEngine', () => {
 
   it('lets a handler respond itself, now or later (returning respondsItself)', async () => {
     await using app = new Application(new ExpressEngine())
-      .get('/teapot', ({ response }) => {
-        response.status(418).send('short and stout');
-      })
-      .get('/later', ({ response }) => {
-        setTimeout(() => response.status(202).send('done later'), 20);
-        return respondsItself;
-      });
+      .get(
+        '/teapot',
+        inject([ExpressResponseKey], (response) => {
+          response.status(418).send('short and stout');
+        }),
+      )
+      .get(
+        '/later',
+        inject([ExpressResponseKey], (response) => {
+          setTimeout(() => response.status(202).send('done later'), 20);
+          return respondsItself;
+        }),
+      );
     const request = await serve(app);
 
     const teapot = await request('/teapot');
@@ -172,9 +187,12 @@ describe('ExpressEngine', () => {
   it('answers 204 for a handler that returns nothing and sends nothing', async () => {
     await using app = new Application(new ExpressEngine())
       .delete('/things/:id', () => undefined)
-      .post('/accepted', ({ response }) => {
-        response.status(202);
-      });
+      .post(
+        '/accepted',
+        inject([ExpressResponseKey], (response) => {
+          response.status(202);
+        }),
+      );
     const request = await serve(app);
 
     const deleted = await request('/things/1', { method: 'DELETE' });
@@ -266,12 +284,10 @@ describe('ExpressEngine', () => {
 
   it('can be stopped twice and started again', async () => {
     const engine = new ExpressEngine();
-    const answer = (
-      text: string,
-    ): HttpApp<express.Request, express.Response> => ({
+    const answer = (text: string): HttpApp => ({
       match: () => ({}),
       handle: ({ response }) => {
-        response.send(text);
+        (response as express.Response).send(text);
         return Promise.resolve();
       },
       handleUnmatched: () => Promise.resolve(),
@@ -291,9 +307,9 @@ describe('ExpressEngine', () => {
   it('answers HttpErrors and unmatched requests with problem details', async () => {
     await using app = new Application(new ExpressEngine()).get(
       '/users/:id',
-      ({ request }) => {
+      inject([ExpressRequestKey], (request) => {
         throw new HttpError(404, `No user ${String(request.params.id)}`);
-      },
+      }),
     );
     const request = await serve(app);
 
@@ -333,7 +349,7 @@ describe('ExpressEngine', () => {
   });
 
   it('resolves handler classes and runs group interceptors', async () => {
-    class MeHandler implements Handler<ExpressEngine> {
+    class MeHandler implements Handler {
       constructor(private readonly user: string) {}
       handle(): unknown {
         return { user: this.user };
@@ -344,7 +360,7 @@ describe('ExpressEngine', () => {
       (api) => {
         api
           .intercept((call, next) => {
-            if (call.request.get('x-user') === undefined) {
+            if (call.scope.get(ExpressRequestKey).get('x-user') === undefined) {
               throw new HttpError(401);
             }
             return next.handle(call);
@@ -354,7 +370,7 @@ describe('ExpressEngine', () => {
     );
     app.container.factory(
       MeHandler,
-      (r) => new MeHandler(r.get(ExpressRequest).get('x-user') ?? ''),
+      (r) => new MeHandler(r.get(ExpressRequestKey).get('x-user') ?? ''),
       { lifetime: 'scoped' },
     );
     const request = await serve(app);
@@ -426,10 +442,13 @@ describe('ExpressEngine', () => {
     const errors: unknown[] = [];
     await using app = new Application(new ExpressEngine(), {
       log: recordErrors(errors),
-    }).get('/', ({ response }) => {
-      response.write('partial');
-      throw new HttpError(404);
-    });
+    }).get(
+      '/',
+      inject([ExpressResponseKey], (response) => {
+        response.write('partial');
+        throw new HttpError(404);
+      }),
+    );
     const request = await serve(app);
 
     const response = await request('/');
@@ -637,12 +656,12 @@ describe('ExpressEngine', () => {
     let finish: (() => void) | undefined;
     const app = new Application(new ExpressEngine()).get(
       '/stream',
-      ({ response }) => {
+      inject([ExpressResponseKey], (response) => {
         response.write('a');
         finish = () => {
           response.end('b');
         };
-      },
+      }),
     );
     const { port } = await app.start({ host: '127.0.0.1' });
     const agent = new Agent({ keepAlive: true, maxSockets: 1 });
@@ -809,9 +828,12 @@ describe('ExpressEngine request view', () => {
         statuses.push(status);
       })
       .get('/made', () => reply(201, { ok: true }))
-      .get('/self', ({ response }: { response: express.Response }) => {
-        response.status(202).send('accepted');
-      });
+      .get(
+        '/self',
+        inject([ExpressResponseKey], (response) => {
+          response.status(202).send('accepted');
+        }),
+      );
     await using client = await testClient(app);
 
     await client.get('/made');
@@ -844,11 +866,11 @@ describe('Handlers that respond later', () => {
     const Tx = new Token<{ closed: boolean }>('Tx');
     const app = new Application(new ExpressEngine({ express: quiet() })).get(
       '/',
-      ({ scope, response }) => {
+      inject([ExpressResponseKey], (response, { scope }) => {
         const tx = scope.get(Tx);
         setTimeout(() => response.send(`closed=${String(tx.closed)}`), 10);
         return respondsItself;
-      },
+      }),
     );
     app.container.factory(Tx, () => ({ closed: false }), {
       lifetime: 'scoped',
@@ -867,10 +889,13 @@ describe('Handlers that respond later', () => {
       .onResponse((_call, { status, duration }) => {
         seen.push({ status, duration });
       })
-      .get('/', ({ response }) => {
-        setTimeout(() => response.status(404).send('late'), 20);
-        return respondsItself;
-      });
+      .get(
+        '/',
+        inject([ExpressResponseKey], (response) => {
+          setTimeout(() => response.status(404).send('late'), 20);
+          return respondsItself;
+        }),
+      );
     await using client = await testClient(app);
 
     await client.get('/');
@@ -889,10 +914,13 @@ describe('Handlers that respond later', () => {
       .onResponse(() => {
         throw new Error('hook failed');
       })
-      .get('/', ({ response }) => {
-        response.status(200).write('part1-');
-        setTimeout(() => response.end('part2'), 20);
-      });
+      .get(
+        '/',
+        inject([ExpressResponseKey], (response) => {
+          response.status(200).write('part1-');
+          setTimeout(() => response.end('part2'), 20);
+        }),
+      );
     await using client = await testClient(app);
 
     expect(await (await client.get('/')).text()).toBe('part1-part2');
@@ -929,19 +957,16 @@ describe('Handlers that respond later', () => {
   });
 });
 
-describe('ExpressRoutes', () => {
-  it('types a route helper with Express types and a prefix', async () => {
-    expectTypeOf<ExpressRoutes<'/admin'>>().toEqualTypeOf<
-      Routes<'/admin', ExpressEngine>
-    >();
-    expectTypeOf<ExpressRoutes<'/admin'>>().toEqualTypeOf<
-      Routes<'/admin', ExpressEngine>
-    >();
-    function shops(routes: ExpressRoutes<'/admin/shops/:shopId'>): void {
-      routes.get('/', ({ params, request }) => {
-        expectTypeOf(request).toEqualTypeOf<express.Request>();
-        return { shop: params.shopId };
-      });
+describe('Modules and route helpers', () => {
+  it("get Express's objects by key, with their types", async () => {
+    function shops(routes: RouteGroup<'/admin/shops/:shopId'>): void {
+      routes.get(
+        '/',
+        inject([ExpressRequestKey], (request, { params }) => {
+          expectTypeOf(request).toEqualTypeOf<express.Request>();
+          return { shop: params.shopId };
+        }),
+      );
     }
     const app = new Application(new ExpressEngine()).group(
       '/admin/shops/:shopId',
@@ -952,29 +977,23 @@ describe('ExpressRoutes', () => {
       shop: 's1',
     });
   });
-});
 
-describe('ExpressModule', () => {
-  it('gives a module the ExpressEngine, to add middleware', async () => {
-    const poweredBy: ExpressModule = (app) => {
-      expectTypeOf(app.engine).toEqualTypeOf<ExpressEngine>();
-      app.engine.express.use((_request, response, next) => {
-        response.set('x-module', 'yes');
-        next();
-      });
-      app.get('/', () => 'ok');
-    };
-    const generic: Module = (app) => {
-      app.get('/generic', () => 'ok');
-    };
-    const app = new Application(new ExpressEngine())
-      .install(poweredBy)
-      .install(generic);
+  it('take the Express app as an argument, to add middleware', async () => {
+    const poweredBy =
+      (base: express.Express): Module =>
+      (app) => {
+        base.use((_request, response, next) => {
+          response.set('x-module', 'yes');
+          next();
+        });
+        app.get('/', () => 'ok');
+      };
+    const app = new Application(new ExpressEngine());
     expectTypeOf(app.engine).toEqualTypeOf<ExpressEngine>();
+    app.install(poweredBy(app.engine.express));
     await using client = await testClient(app);
     const response = await client.get('/');
     expect(response.headers.get('x-module')).toBe('yes');
-    expect((await client.get('/generic')).status).toBe(200);
   });
 
   it('runs middleware a start hook adds before every route', async () => {
@@ -1083,13 +1102,17 @@ describe('ExpressModule', () => {
     expect(ours.status).toBe(204);
   });
 
-  it("can't be installed on an app typed for another engine", () => {
-    const module: ExpressModule = () => undefined;
-    const app = new Application<HttpEngine<express.Request, express.Response>>(
-      new ExpressEngine(),
+  it('fail to start on another engine, before anything is built', async () => {
+    const connect = vi.fn(() => ({}));
+    const app = new Application(new TestEngine()).get(
+      '/',
+      inject([ExpressRequestKey], (request) => request.ip),
     );
-    // @ts-expect-error: the app only knows it has an HttpEngine.
-    app.install(module);
+    app.container.factory(new Token('db'), connect);
+    await expect(app.start()).rejects.toThrow(
+      'Routes use services that are not registered: Token(express.Request).',
+    );
+    expect(connect).not.toHaveBeenCalled();
   });
 });
 
@@ -1100,10 +1123,13 @@ describe('call.setHeader on Express', () => {
         call.setHeader('cache-control', 'no-store');
         return next.handle(call);
       })
-      .get('/own', ({ response }) => {
-        response.set('Cache-Control', 'max-age=60');
-        return { ok: true };
-      })
+      .get(
+        '/own',
+        inject([ExpressResponseKey], (response) => {
+          response.set('Cache-Control', 'max-age=60');
+          return { ok: true };
+        }),
+      )
       .get('/fail', () => {
         throw new HttpError(409);
       });

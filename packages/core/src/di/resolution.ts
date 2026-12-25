@@ -150,7 +150,12 @@ export class Resolution {
         return this.#getOrBuild(this.root, provider, undefined, next);
       case 'scoped':
         if (scope === undefined) {
-          throw new ScopeError(key, keysOf(path), sitesOf(next));
+          throw new ScopeError(
+            key,
+            keysOf(path),
+            sitesOf(next),
+            innermostSingleton(path),
+          );
         }
         return this.#getOrBuild(scope, provider, scope, next);
     }

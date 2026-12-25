@@ -1,12 +1,8 @@
 export {
   ExpressEngine,
-  ExpressRequest,
-  ExpressResponse,
+  ExpressRequestKey,
+  ExpressResponseKey,
   keepRawBody,
 } from './engine.js';
 export { middleware } from './middleware.js';
-export type {
-  ExpressEngineOptions,
-  ExpressModule,
-  ExpressRoutes,
-} from './engine.js';
+export type { ExpressEngineOptions } from './engine.js';

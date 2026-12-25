@@ -25,10 +25,10 @@ import {
   HttpError,
   service,
   type Call,
-  type HttpEngine,
   type Handler,
+  type Module,
 } from '@kiotajs/core';
-import { ExpressEngine, type ExpressModule } from '@kiotajs/express';
+import { ExpressEngine } from '@kiotajs/express';
 import { testClient } from '@kiotajs/testing';
 
 class UserRepository {
@@ -38,18 +38,19 @@ class UserRepository {
   }
 }
 
-class UserHandler implements Handler {
+type WithId = { params: { id: string } };
+
+class UserHandler implements Handler<WithId> {
   constructor(private readonly users: UserRepository) {}
 
-  handle({ params }: Call<HttpEngine, { readonly id: string }>): unknown {
-    const { id } = params;
+  handle({ params: { id } }: Call<WithId>): unknown {
     const name = this.users.find(id);
     if (name === undefined) throw new HttpError(404, `No user ${id}`);
     return { id, name };
   }
 }
 
-const users: ExpressModule = (app) => {
+const users: Module = (app) => {
   app.container.class(UserRepository).class(UserHandler, [UserRepository]);
   app.get('/users/:id', service(UserHandler));
 };
@@ -64,23 +65,43 @@ try {
 }
 ```
 
-`Handler` and `Call` with no engine named suit a handler meant for any engine, as this one is. When a handler
-needs the engine's own objects, `Call<ExpressEngine>` gives it Express's types (as do `Handler<ExpressEngine>`
-and `ExpressModule`). `ExpressRequest` is the token for the request in a scope, not
-its type.
+A handler class says which fields of the call it needs from its route, by name: `Call<{ params: { id: string } }>` for a
+parameter in the path, and `Call<{ input: { body: NewUser } }>` for what a [schema](requests.md#declare-the-input) returned.
+Everything else is on every call, so a handler that needs neither takes a plain `Call`.
 
 `service()` is what tells kiota to resolve rather than call: without it, a key is refused when the route is added. In
-TypeScript, `service(UserHandler)` is checked against the route, so a class without a `handle` method doesn't compile.
+TypeScript, `service(UserHandler)` is checked against the route, so a class without a `handle` method, or one that needs
+an `id` on a route without `:id`, doesn't compile.
 `handle` can be a method or a field (`handle = (call) => ...`). `start` checks that every key named with `service()` is
 registered, and fails naming the missing ones, so a forgotten registration fails at boot.
 
 ## A scope per request
 
 Each request gets a new [scope](di/resolution.md#scopes). It holds the engine's request and response as [scope
-values](di/resolution.md#scope-values), under the engine's `requestKey` and `responseKey` (`ExpressRequest` and
-`ExpressResponse` for Express), so scoped services can depend on them. The scope is disposed once the response has been
+values](di/resolution.md#scope-values), under the engine's `requestKey` and `responseKey` (`ExpressRequestKey` and
+`ExpressResponseKey` for Express), so scoped services can depend on them. The scope is disposed once the response has been
 sent (or the client went away), or the handler failed, so a scoped transaction or connection is always closed.
 `service(key)` resolves the handler from that scope, which is why any lifetime works for it.
+
+The scope also holds the call itself, under `CallKey`, for a scoped service that needs to know what the request is, such
+as one that finds the tenant in a header. It is the call the request started with, so its `input` is empty.
+
+### The engine's own objects
+
+Handlers, interceptors and modules name no engine, and run on each. What a call doesn't cover, such as Express's
+`res.cookie` or Fastify's `request.ip`, is on the engine's own request and response, which the scope holds under the
+engine's keys, with their types:
+
+| Engine          | Request             | Response             |
+| --------------- | ------------------- | -------------------- |
+| `ExpressEngine` | `ExpressRequestKey` | `ExpressResponseKey` |
+| `FastifyEngine` | `FastifyRequestKey` | `FastifyReplyKey`    |
+| `NodeEngine`    | `NodeRequestKey`    | `NodeResponseKey`    |
+| `TestEngine`    | `TestRequestKey`    | `TestResponseKey`    |
+
+Take them with [`inject`](#functions-with-inject), `inject([ExpressRequestKey], (request) => request.ip)`, or with
+`call.scope.get(ExpressRequestKey)`. The first is the better one: on another engine, `start` fails and names the key,
+rather than each request.
 
 ## Choosing how a handler gets what it needs
 
@@ -100,17 +121,16 @@ request](requests.md#reading-the-request)), `call.readBody(schema)` for the body
 it builds the container (see [building at startup](di/building.md#building-at-startup)), so a handler whose dependencies
 are missing or broken fails at boot, not on the first request. A singleton can't take a request-scoped service in its
 constructor: the [scope rule](di/resolution.md#the-scope-rule) forbids it, and `start` fails with a `ScopeError` if one
-does. That includes the request itself (`ExpressRequest`), which is why it comes through the call.
+does. That includes the request itself (`ExpressRequestKey`), which is why it comes through the call.
 
 **Take request-scoped services in the constructor.** When every request needs a service that lives for that request
 only, such as a transaction or unit of work that the scope commits as it closes, or the current user built from the
 request, register the handler as `scoped` and take the service in its constructor. The handler is then built for each
 request, from that request's scope, so its dependencies are plain constructor parameters and a test passes them in. It
-costs one construction per request. `start` doesn't build scoped services, but it does check the keys a class registered
-with `class(ctor, deps)` names, so a missing one fails at boot; a factory that throws still shows up on the first
-request (a test with [`testClient`](testing.md) finds it, as does
-[`buildScoped`](lifecycle.md#build-scoped-services-at-start)). Keep reading the request from the call even here,
-rather than taking `ExpressRequest` in the constructor: the handler then works with any call it's given.
+costs one construction per request. `start` doesn't build scoped services, but it does check the keys that `class` and
+`factory` registrations [name](di/building.md#what-build-checks), so a missing one fails at boot; a factory that throws
+still shows up on the first request, or in a test with [`testClient`](testing.md). Keep reading the request from the call even here,
+rather than taking `ExpressRequestKey` in the constructor: the handler then works with any call it's given.
 [Interceptors](interceptors.md#pass-on-what-an-interceptor-found) shows an interceptor handing such a handler the
 signed-in user.
 
@@ -139,10 +159,10 @@ import {
   Application,
   service,
   type Call,
-  type HttpEngine,
   type Handler,
+  type Module,
 } from '@kiotajs/core';
-import { ExpressEngine, type ExpressModule } from '@kiotajs/express';
+import { ExpressEngine } from '@kiotajs/express';
 import { testClient } from '@kiotajs/testing';
 
 class Database {
@@ -162,10 +182,10 @@ class Transaction implements Disposable {
 }
 
 // Every request writes, so the transaction comes through the constructor.
-class CreateOrderHandler implements Handler {
+class CreateOrderHandler implements Handler<{ params: { id: string } }> {
   constructor(private readonly tx: Transaction) {}
 
-  handle({ params }: Call<HttpEngine, { readonly id: string }>): unknown {
+  handle({ params }: Call<{ params: { id: string } }>): unknown {
     this.tx.insert(`order ${params.id}`);
     return 'created';
   }
@@ -180,7 +200,7 @@ class OrderReportHandler implements Handler {
   }
 }
 
-const orders: ExpressModule = (app) => {
+const orders: Module = (app) => {
   app.container
     .class(Database)
     .class(Transaction, [Database], { lifetime: 'scoped' })
@@ -299,7 +319,7 @@ const app = new Application(engine)
     return next.handle(call);
   })
   .declareScopeValue(Role)
-  .get('/settings', () => 'secret', { interceptors: [adminsOnly] });
+  .get('/settings', { interceptors: [adminsOnly] }, () => 'secret');
 try {
   await app.start();
   console.log((await engine.get('/settings')).status); // 403
@@ -311,8 +331,6 @@ try {
   await app.stop();
 }
 ```
-
-For an engine's own request and response types, name the engine: `InterceptorFunction<ExpressEngine>`.
 
 `inject` checks that the keys are registered, and building the container builds the singletons among them; what a scoped
 service's factory resolves is still found on the first request (see [the table below](#what-start-checks)). To call an
@@ -329,11 +347,12 @@ first request that reaches it, with a `NotRegisteredError` that the client gets 
 | A key named with `service()`, for a handler or an interceptor    | Yes: it must be registered.                         |
 | A key named with `inject()`, for a function                      | Yes: it must be registered (or a scope value).      |
 | What a singleton's factory resolves, handlers included           | Yes: validation builds every singleton.             |
-| The keys a `class(ctor, deps)` registration names, any lifetime  | Yes: each must be registered (or a scope value).    |
-| What a `scoped` or `transient` service's factory resolves        | No: it is built on the first request that needs it. |
+| The keys a `class` or `factory` registration names, any lifetime | Yes: each must be registered (or a scope value).    |
+| What a `scoped` factory resolves from its resolver, `(r) => ...` | No: it is built on the first request that needs it. |
 | `call.scope.get(Key)` in a function, a `handle` method or a hook | No: it runs only when a request reaches that line.  |
 
-So prefer `service()` handlers whose dependencies are in the constructor, registered with `class(ctor, deps)`, or
+So prefer `service()` handlers whose dependencies are in the constructor, registered with `class(ctor, deps)`, factories
+that name theirs, `factory(key, deps, fn)`, and
 functions that name theirs with `inject()`: those are the shapes `start` checks. Keep bare function handlers for routes
 that resolve nothing, such as a health check. Where a route does reach the container at request time, through
 `call.scope` or a scoped service, a test that calls it with [`testClient`](testing.md) is what finds a missing

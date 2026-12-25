@@ -79,11 +79,16 @@ const container = new Container()
 console.log(container.get(Env).NODE_ENV, container.get(StartedAt));
 ```
 
-### `factory(key, factory, options?)`
+### `factory(key, deps, factory, options?)` and `factory(key, factory, options?)`
 
-Registers a function that builds the service. The function receives a resolver and asks it for dependencies. It
-handles anything: constructors with arguments, setup code, configuration. For a class that only needs services passed
-to its constructor, [`class(ctor, deps)`](#classctor-deps-options-and-classkey-ctor-deps-options) is shorter:
+Registers a function that builds the service. It handles anything: constructors with arguments, setup code,
+configuration. For a class that only needs services passed to its constructor, [`class(ctor,
+deps)`](#classctor-deps-options-and-classkey-ctor-deps-options) is shorter.
+
+The first form names the keys of the services it needs, and gets them as its arguments, in that order.
+[`build`](building.md#what-build-checks) can then check them without running it. The second gets a resolver to ask for
+them, for what a list of keys can't say: an optional service, a [multi list](#multi-registrations), or one that depends
+on another's value.
 
 ```ts
 import { Container, Token } from '@kiotajs/core';
@@ -110,7 +115,9 @@ class SignupService {
 
 const container = new Container()
   .value(MailerOptionsToken, { host: 'smtp.local', port: 25 })
-  .factory(Mailer, (r) => new Mailer(r.get(MailerOptionsToken)))
+  // Names what it needs.
+  .factory(Mailer, [MailerOptionsToken], (options) => new Mailer(options))
+  // Asks the resolver.
   .factory(SignupService, (r) => new SignupService(r.get(Mailer)));
 
 console.log(container.get(SignupService).signUp('ada@example.com'));
@@ -211,9 +218,9 @@ try {
 }
 ```
 
-Because the keys are named up front,
-[`build`](building.md) checks them even for services it doesn't build, such as transient ones. For an async service
-(its key typed as a promise), an optional one, a multi list or any setup, use `factory`.
+Because the keys are named up front, [`build`](building.md#what-build-checks) checks them before it builds anything, and
+for services it doesn't build, such as scoped ones. For an async service (its key typed as a promise), an optional one, a
+multi list or any setup, use `factory`.
 
 ### `alias(key, target)`
 

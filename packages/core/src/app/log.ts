@@ -4,7 +4,7 @@ import { Token } from '../di/index.js';
 export type LogLevel = 'trace' | 'debug' | 'info' | 'warn' | 'error';
 
 /** The levels, from the most detailed to the most severe. */
-export const logLevels: readonly LogLevel[] = [
+const logLevels: readonly LogLevel[] = [
   'trace',
   'debug',
   'info',
@@ -12,10 +12,23 @@ export const logLevels: readonly LogLevel[] = [
   'error',
 ];
 
+/** Named values on a line of a log, such as `{ requestId: 'abc' }`. An error goes under `err`. */
+export type LogFields = Readonly<Record<string, unknown>>;
+
+/** Writes a line: a message, or fields and a message. */
+export interface LogMethod {
+  (message: string): void;
+  (fields: LogFields, message: string): void;
+}
+
 /**
  * Where the application and its engine write what they have to report,
  * such as the address they listen on and errors no one else can answer.
- * Wrap a logging library in an object of these methods to use it.
+ * A pino logger is one as it is; wrap another library in an object of these
+ * methods to use it.
+ *
+ * Fields come before the message, as in pino, and an error is the field
+ * `err`: `log.error({ err: error }, 'Sending the invoice failed')`.
  *
  * kiota logs each request's route, error handling and response at
  * `trace`, and the steps of starting and stopping. It builds those messages
@@ -24,72 +37,81 @@ export const logLevels: readonly LogLevel[] = [
  * it, every level counts as on.
  */
 export interface Logger {
-  trace(message: string, ...data: unknown[]): void;
-  debug(message: string, ...data: unknown[]): void;
-  info(message: string, ...data: unknown[]): void;
-  warn(message: string, ...data: unknown[]): void;
-  error(message: string, ...data: unknown[]): void;
+  readonly trace: LogMethod;
+  readonly debug: LogMethod;
+  readonly info: LogMethod;
+  readonly warn: LogMethod;
+  readonly error: LogMethod;
   /** Whether a message at `level` would be written. */
   isLevelEnabled?(level: LogLevel): boolean;
   /**
-   * A logger that writes like this one, with `fields` on every line, such
-   * as `{ requestId: 'abc' }`: what `call.addLogFields` uses (pino's has
-   * the same name). Without it, `withLogFields` passes the fields as the
-   * last data of each call.
+   * A logger that writes like this one, with `fields` on every line: what
+   * `call.addLogFields` uses (pino's has the same name). Without it,
+   * `withLogFields` adds the fields to those of each line.
    */
   child?(fields: LogFields): Logger;
 }
 
-/** Named values to put on every line of a logger, such as `{ requestId: 'abc' }`. */
-export type LogFields = Readonly<Record<string, unknown>>;
-
-/** The application's logger (`app.log`), in its container, for services to depend on. */
-export const Log = new Token<Logger>('kiota.Log');
+/** The key of the application's logger (`app.log`) in its container, for services to depend on. */
+export const LoggerKey: Token<Logger> = new Token<Logger>('kiota.Logger');
 
 /**
- * The request's logger, `call.log`, in each request's scope, for scoped
- * services to depend on: the app's logger with the fields added by
+ * The key of the request's logger, `call.log`, in each request's scope, for
+ * scoped services to depend on: the app's logger with the fields added by
  * `call.addLogFields`, such as a request id, on every line.
  */
-export const RequestLog = new Token<Logger>('kiota.RequestLog');
+export const RequestLoggerKey: Token<Logger> = new Token<Logger>(
+  'kiota.RequestLogger',
+);
 
-/**
- * `log` with `fields` on every line: `log.child(fields)` when it has
- * `child`, otherwise a logger passing `fields` as the last data of each
- * call, after the message's own.
- */
-export function withLogFields(log: Logger, fields: LogFields): Logger {
-  return log.child !== undefined
-    ? log.child(fields)
-    : appendFields(log, fields);
+/** What a `LogMethod` is called with. */
+type Line = [message: string] | [fields: LogFields, message: string];
+
+/** The fields and the message of `line`. */
+function partsOf(line: Line): [LogFields, string] {
+  return line.length === 1 ? [{}, line[0]] : line;
+}
+
+/** A logger's methods, each made by `method`. */
+function methods(
+  method: (level: LogLevel) => (...line: Line) => void,
+): Pick<Logger, LogLevel> {
+  return {
+    trace: method('trace'),
+    debug: method('debug'),
+    info: method('info'),
+    warn: method('warn'),
+    error: method('error'),
+  };
 }
 
 /**
- * A logger passing `fields` as the last data of each call to `log`, read
- * when each line is written: one over a `RequestLogger` keeps writing the
- * fields added to it later.
+ * `log` with `fields` on every line: `log.child(fields)` when it has
+ * `child`, otherwise a logger that adds them to those of each line.
  */
-export function appendFields(log: Logger, fields: LogFields): Logger {
-  const to =
-    (level: LogLevel) =>
-    (message: string, ...data: unknown[]): void => {
-      log[level](message, ...data, fields);
-    };
+export function withLogFields(log: Logger, fields: LogFields): Logger {
+  return log.child !== undefined ? log.child(fields) : addFields(log, fields);
+}
+
+/**
+ * A logger adding `fields` to each line it gives `log`, under the line's
+ * own: one over a `RequestLogger` keeps writing the fields added to it later.
+ */
+function addFields(log: Logger, fields: LogFields): Logger {
   return {
-    trace: to('trace'),
-    debug: to('debug'),
-    info: to('info'),
-    warn: to('warn'),
-    error: to('error'),
+    ...methods((level) => (...line) => {
+      const [own, message] = partsOf(line);
+      log[level]({ ...fields, ...own }, message);
+    }),
     isLevelEnabled: (level) => levelEnabled(log, level),
-    child: (more) => appendFields(log, { ...fields, ...more }),
+    child: (more) => addFields(log, { ...fields, ...more }),
   };
 }
 
 /**
  * A request's logger: the app's, with the fields added so far. One object
- * for the whole request, so the one in the request's scope (`RequestLog`)
- * writes the fields added after it was resolved too.
+ * for the whole request, so the one in the request's scope
+ * (`RequestLoggerKey`) writes the fields added after it was resolved too.
  */
 export class RequestLogger implements Logger {
   readonly #base: Logger;
@@ -107,31 +129,37 @@ export class RequestLogger implements Logger {
     this.#current = withLogFields(this.#base, this.#fields);
   }
 
-  trace(message: string, ...data: unknown[]): void {
-    this.#current.trace(message, ...data);
+  trace(...line: Line): void {
+    write(this.#current, 'trace', line);
   }
-  debug(message: string, ...data: unknown[]): void {
-    this.#current.debug(message, ...data);
+  debug(...line: Line): void {
+    write(this.#current, 'debug', line);
   }
-  info(message: string, ...data: unknown[]): void {
-    this.#current.info(message, ...data);
+  info(...line: Line): void {
+    write(this.#current, 'info', line);
   }
-  warn(message: string, ...data: unknown[]): void {
-    this.#current.warn(message, ...data);
+  warn(...line: Line): void {
+    write(this.#current, 'warn', line);
   }
-  error(message: string, ...data: unknown[]): void {
-    this.#current.error(message, ...data);
+  error(...line: Line): void {
+    write(this.#current, 'error', line);
   }
   isLevelEnabled(level: LogLevel): boolean {
     return levelEnabled(this.#current, level);
   }
   /**
    * A logger with `fields` too, that keeps writing the fields added to
-   * this one later: it writes through this logger, adding `fields` as data.
+   * this one later: it writes through this logger.
    */
   child(fields: LogFields): Logger {
-    return appendFields(this, fields);
+    return addFields(this, fields);
   }
+}
+
+/** Write `line`, as it was given, to `log`. */
+function write(log: Logger, level: LogLevel, line: Line): void {
+  if (line.length === 1) log[level](line[0]);
+  else log[level](line[0], line[1]);
 }
 
 /** Options for `consoleLogger`. */
@@ -155,24 +183,40 @@ export function consoleLogger(options: ConsoleLoggerOptions = {}): Logger {
     );
   }
   const enabled = (at: LogLevel): boolean => logLevels.indexOf(at) >= from;
-  const to = (at: LogLevel, method: 'debug' | 'info' | 'warn' | 'error') =>
-    enabled(at)
-      ? (message: string, ...data: unknown[]): void => {
-          // Looked up on each call, so a spy or patch on console still works.
-          console[method](message, ...data);
-        }
-      : (): void => undefined;
   return {
-    trace: to('trace', 'debug'),
-    debug: to('debug', 'debug'),
-    info: to('info', 'info'),
-    warn: to('warn', 'warn'),
-    error: to('error', 'error'),
+    ...methods((at) => (...line) => {
+      if (enabled(at)) writeToConsole(at, ...partsOf(line));
+    }),
     isLevelEnabled: enabled,
   };
+}
+
+/** Write a line to `console`: the message, the fields if there are any, and the error last, with its stack. */
+function writeToConsole(
+  level: LogLevel,
+  { err, ...fields }: LogFields,
+  message: string,
+): void {
+  const data: unknown[] = Object.keys(fields).length === 0 ? [] : [fields];
+  if (err !== undefined) data.push(err);
+  // `console.trace` prints a stack trace. Looked up on each call, so a spy
+  // or patch on console still works.
+  console[level === 'trace' ? 'debug' : level](message, ...data);
 }
 
 /** Whether `log` writes `level`; a logger that can't say counts as writing it. */
 export function levelEnabled(log: Logger, level: LogLevel): boolean {
   return log.isLevelEnabled?.(level) ?? true;
+}
+
+/**
+ * Write `message()` to `log` at trace, building it only when trace is on.
+ * Best effort: a logger that throws never fails what it reports on.
+ */
+export function trace(log: Logger, message: () => string): void {
+  try {
+    if (levelEnabled(log, 'trace')) log.trace(message());
+  } catch {
+    // Tracing is not worth failing for.
+  }
 }

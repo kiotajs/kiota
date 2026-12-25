@@ -2,20 +2,16 @@ import type { AbstractConstructor } from '../../di/index.js';
 import { ApplicationError } from '../../errors.js';
 import { HttpError, type ProblemOptions } from '../../http/problem.js';
 import { assertStatus } from '../../http/reply.js';
-import type { HttpEngine } from '../../engine/contract.js';
 import type { ExceptionHandler } from './handlers.js';
 
-type Handler<Req, Res> = ExceptionHandler<never, HttpEngine<Req, Res>>;
+type Handler = ExceptionHandler<never>;
 
 /** The exception handlers of the app, or of one group, by error class. */
-export class ExceptionHandlers<Req, Res> {
-  readonly #handlers = new Map<unknown, Handler<Req, Res>>();
+export class ExceptionHandlers {
+  readonly #handlers = new Map<unknown, Handler>();
 
   /** Register `handler` for `type`; a second one for the same class throws. */
-  add<Err>(
-    type: AbstractConstructor<Err>,
-    handler: ExceptionHandler<Err, HttpEngine<Req, Res>>,
-  ): void {
+  add(type: AbstractConstructor<unknown>, handler: Handler): void {
     if (this.#handlers.has(type)) {
       throw new ApplicationError(
         `An exception handler for ${type.name} is already registered.`,
@@ -32,10 +28,7 @@ export class ExceptionHandlers<Req, Res> {
    * they are. A handler in `used` has had its turn:
    * one that rethrows its error passes it to a less specific one.
    */
-  find(
-    error: unknown,
-    used: ReadonlySet<Handler<Req, Res>>,
-  ): Handler<Req, Res> | undefined {
+  find(error: unknown, used: ReadonlySet<Handler>): Handler | undefined {
     if (typeof error !== 'object' || error === null) return undefined;
     const last = error instanceof HttpError ? HttpError.prototype : null;
     for (

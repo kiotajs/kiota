@@ -12,7 +12,8 @@ import type {
   ListenAddress,
   HttpApp,
 } from '@kiotajs/core/engine';
-import { parsedBody, rawBytes, received } from './body.js';
+import { sentBytes, sentValue } from '@kiotajs/core/testing';
+import { received } from './body.js';
 
 /** A request as the test engine hands it to the application. */
 export interface TestRequest {
@@ -31,7 +32,7 @@ export interface TestRequest {
 
 /**
  * A response from the test engine. A handler that responds itself sets
- * its fields (and `sent`) through `call.response`.
+ * its fields (and `sent`), as `TestResponseKey` gives it.
  */
 export interface TestResponse {
   /** Whether a response was sent. */
@@ -75,10 +76,12 @@ export interface TestEngineRequestOptions {
   readonly signal?: AbortSignal;
 }
 
-/** The current request, in each request's scope, on a `TestEngine`. */
-export const TestEngineRequest = new Token<TestRequest>('TestEngine.Request');
-/** The current response, in each request's scope, on a `TestEngine`. */
-export const TestEngineResponse = new Token<TestResponse>(
+/** The key of the current request, in each request's scope, on a `TestEngine`. */
+export const TestRequestKey: Token<TestRequest> = new Token<TestRequest>(
+  'TestEngine.Request',
+);
+/** The key of the current response, in each request's scope, on a `TestEngine`. */
+export const TestResponseKey: Token<TestResponse> = new Token<TestResponse>(
   'TestEngine.Response',
 );
 
@@ -99,12 +102,12 @@ export const TestEngineResponse = new Token<TestResponse>(
  * // { status: 200, body: { id: '7', name: 'Ada' }, headers: ..., sent: true }
  * await app.stop();
  */
-export class TestEngine implements HttpEngine<TestRequest, TestResponse> {
-  readonly requestKey = TestEngineRequest;
-  readonly responseKey = TestEngineResponse;
+export class TestEngine implements HttpEngine {
+  readonly requestKey: Token<TestRequest> = TestRequestKey;
+  readonly responseKey: Token<TestResponse> = TestResponseKey;
   /** The calls in flight, each with a function that rejects it. */
   readonly #pending = new Map<Promise<unknown>, (error: Error) => void>();
-  #app: HttpApp<TestRequest, TestResponse> | undefined;
+  #app: HttpApp | undefined;
   #stopped = false;
 
   /**
@@ -115,15 +118,12 @@ export class TestEngine implements HttpEngine<TestRequest, TestResponse> {
   protected exchange(
     request: TestRequest,
     response: TestResponse,
-  ): HttpExchange<TestRequest, TestResponse> {
+  ): HttpExchange {
     return new TestExchange(request, response);
   }
 
   /** Start serving `call`. Resolves to `options` (or `127.0.0.1:0`); nothing listens. */
-  start(
-    app: HttpApp<TestRequest, TestResponse>,
-    options: ListenOptions,
-  ): Promise<ListenAddress> {
+  start(app: HttpApp, options: ListenOptions): Promise<ListenAddress> {
     if (this.#app !== undefined) {
       return Promise.reject(new Error('The test engine already started.'));
     }
@@ -227,7 +227,7 @@ export class TestEngine implements HttpEngine<TestRequest, TestResponse> {
   }
 
   async #run(
-    app: HttpApp<TestRequest, TestResponse>,
+    app: HttpApp,
     method: HttpMethod,
     url: string,
     options: TestEngineRequestOptions,
@@ -236,8 +236,8 @@ export class TestEngine implements HttpEngine<TestRequest, TestResponse> {
       method,
       url,
       headers: new Headers(options.headers),
-      body: parsedBody(options.body),
-      rawBody: rawBytes(options.rawBody, options.body),
+      body: sentValue(options.body),
+      rawBody: sentBytes(options.rawBody ?? options.body),
       ...(options.signal === undefined ? {} : { signal: options.signal }),
     };
     const response: TestResponse = {
@@ -252,7 +252,7 @@ export class TestEngine implements HttpEngine<TestRequest, TestResponse> {
 }
 
 /** One request to a `TestEngine` and its response. */
-class TestExchange implements HttpExchange<TestRequest, TestResponse> {
+class TestExchange implements HttpExchange {
   constructor(
     readonly request: TestRequest,
     readonly response: TestResponse,

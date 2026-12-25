@@ -1,6 +1,7 @@
 // Uses each package's public API the way an app or an engine author would.
 // Type-checked only, against the built declarations; never run.
 import {
+  inject,
   Application,
   ConfigKey,
   Container,
@@ -9,22 +10,21 @@ import {
   type Call,
   type ApplicationAddress,
   type Scope,
+  type Module,
 } from '@kiotajs/core';
 import { NodeEngine, NodeRequestKey } from '@kiotajs/core/node';
+import type { FastifyInstance } from 'fastify';
+import { ExpressEngine, ExpressRequestKey } from '@kiotajs/express';
 import {
-  ExpressEngine,
-  ExpressRequest,
-  type ExpressModule,
-} from '@kiotajs/express';
-import {
+  FastifyReplyKey,
   FastifyEngine,
   FastifyRequestKey,
-  type FastifyModule,
 } from '@kiotajs/fastify';
 import {
   testCall,
   testClient,
   TestEngine,
+  TestRequestKey,
   type TestRequest,
 } from '@kiotajs/testing';
 import { engineChecks } from '@kiotajs/testing/engine';
@@ -41,9 +41,9 @@ const scope: Scope = container.createScope();
 scope.get(Name);
 const greeter: Greeter = scope.get(Greeter);
 
-const hello: ExpressModule = (app) => {
+const hello: Module = (app) => {
   app.get('/hello', ({ scope: requestScope }) => {
-    const request = requestScope.get(ExpressRequest);
+    const request = requestScope.get(ExpressRequestKey);
     if (request.path === '') throw new HttpError(400);
     return `Hello, ${requestScope.get(Name)} from ${greeter.name}!`;
   });
@@ -52,57 +52,69 @@ const hello: ExpressModule = (app) => {
       .exception(TypeError, 400)
       .get(
         '/posts/:post',
+        { query: (value: unknown) => ({ page: Number(value) }) },
         ({ params, input }) => {
           const ids: { readonly id: string; readonly post: string } = params;
           const page: number = input.query.page;
           return { ...ids, page };
         },
-        { query: (value: unknown) => ({ page: Number(value) }) },
       )
       .post(
         '/notes',
+        { body: (value: unknown) => ({ text: String(value) }) },
         ({ input }) => {
           const text: string = input.body.text;
           return text;
         },
-        { body: (value: unknown) => ({ text: String(value) }) },
       ),
   );
   app.config(new ConfigKey('Port', (source) => Number(source.PORT)));
 };
 const app = new Application(new ExpressEngine()).install(hello);
 
-const addresses: FastifyModule = (fastifyApp) => {
-  fastifyApp.engine.fastify.addHook('onRequest', (request, reply, done) => {
-    reply.header('x-ip', request.ip);
-    done();
-  });
-  fastifyApp.get('/ip', ({ request, response, scope: requestScope }) => {
-    response.code(202);
-    return request.ip === requestScope.get(FastifyRequestKey).ip;
-  });
-};
-export const onFastify = new Application(
-  new FastifyEngine({ trustProxy: true }),
-  { bodyLimit: '10mb' },
-).install(addresses);
+const addresses =
+  (fastify: FastifyInstance): Module =>
+  (fastifyApp) => {
+    fastify.addHook('onRequest', (request, reply, done) => {
+      reply.header('x-ip', request.ip);
+      done();
+    });
+    fastifyApp.get(
+      '/ip',
+      inject(
+        [FastifyRequestKey, FastifyReplyKey],
+        (request, response, { scope: requestScope }) => {
+          response.code(202);
+          return request.ip === requestScope.get(FastifyRequestKey).ip;
+        },
+      ),
+    );
+  };
+const fastifyEngine = new FastifyEngine({ trustProxy: true });
+export const onFastify = new Application(fastifyEngine, {
+  bodyLimit: '10mb',
+}).install(addresses(fastifyEngine.fastify));
 
 export const onNode = new Application(new NodeEngine()).get(
   '/ip',
-  ({ request, scope: requestScope }) =>
-    request.socket.remoteAddress ===
-    requestScope.get(NodeRequestKey).socket.remoteAddress,
+  inject(
+    [NodeRequestKey],
+    (request, { scope: requestScope }) =>
+      request.socket.remoteAddress ===
+      requestScope.get(NodeRequestKey).socket.remoteAddress,
+  ),
 );
 
-export async function run(): Promise<void> {
+export async function run(givenRequest: TestRequest): Promise<void> {
   await using client = await testClient(app);
   await client.get('/hello');
-  await using call = testCall<TestEngine>();
-  const request: TestRequest = call.request;
+  await using call = testCall({ params: { id: '7' } });
+  call.scope.value(TestRequestKey, givenRequest);
+  const request: TestRequest = call.scope.get(TestRequestKey);
   request.headers.get('accept');
   call.scope.get(Name);
-  const typed: Call<TestEngine> = call;
-  const id: string | undefined = typed.params.id;
+  const typed: Call<{ params: { id: string } }> = call;
+  const id: string = typed.params.id;
   console.log(id);
   for (const check of engineChecks({ create: () => new TestEngine() })) {
     await check.run();

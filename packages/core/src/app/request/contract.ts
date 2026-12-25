@@ -1,3 +1,4 @@
+import type { PathSegment } from '../../http/path.js';
 import type { HttpMethod } from '../../http/request.js';
 import type { Schema, StandardSchema } from '../../http/schema.js';
 
@@ -49,12 +50,58 @@ export interface RouteResponses {
   readonly default?: ResponseSpec;
 }
 
-/** What a route promises: where it answers, what it takes and what it sends. */
-export interface RouteContract extends RouteInputSchemas {
+/** One security requirement: scheme names, each with the scopes it needs (`[]` for none). */
+export type SecurityRequirement = Readonly<Record<string, readonly string[]>>;
+
+/**
+ * What a route says about itself, its `docs` option, for documentation such
+ * as an OpenAPI document. kiota keeps it, merged with the route's groups,
+ * and returns it from `app.routes()`; it changes nothing about how the
+ * route runs.
+ */
+export interface RouteDoc {
+  /** A short summary, such as `Complete a cart`. */
+  readonly summary?: string;
+  /** A longer description; Markdown is common. */
+  readonly description?: string;
+  /** Tags that group routes, such as `['orders']`; a group's come first. */
+  readonly tags?: readonly string[];
+  /** A unique name for the operation, such as `completeCart`. */
+  readonly operationId?: string;
+  /** Whether the route is deprecated. */
+  readonly deprecated?: boolean;
+  /** Leave the route out of generated documentation. It still runs. */
+  readonly hidden?: boolean;
+  /**
+   * The security requirements the route documents, as in OpenAPI: each
+   * entry names security schemes (with their scopes) that together let a
+   * request in, and any one entry is enough, such as
+   * `[{ bearerAuth: [] }]`. `[]` documents a route anyone can call, under a
+   * document or group that requires something. A route's replaces its
+   * group's. Documentation only: it checks nothing.
+   */
+  readonly security?: readonly SecurityRequirement[];
+  /**
+   * Anything else for tools to read, such as OpenAPI `x-` fields. Group
+   * and route entries are merged, the route's winning.
+   */
+  readonly extensions?: Readonly<Record<string, unknown>>;
+}
+
+/**
+ * A route, as `app.routes()` lists it and `call.route` gives it to what runs
+ * around it: its method, its path, its schemas and its documentation. Those
+ * of its groups are merged in. Its handler and interceptors are not listed.
+ */
+export interface RouteInfo extends RouteInputSchemas {
   readonly method: HttpMethod;
-  /** The full path, such as `/admin/shops/:shopId/orders`. */
+  /** The full path, group prefixes included, such as `/admin/shops/:shopId/orders`. */
   readonly path: string;
+  /** The path's segments, for tools that write it in another syntax. */
+  readonly segments: readonly PathSegment[];
   readonly responses?: RouteResponses;
+  /** The route's documentation; empty when it has none. */
+  readonly docs: RouteDoc;
 }
 
 /**

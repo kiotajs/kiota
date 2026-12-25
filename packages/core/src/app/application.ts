@@ -1,5 +1,3 @@
-import { AsyncLocalStorage } from 'node:async_hooks';
-import { setMaxListeners } from 'node:events';
 import { Container, type Key } from '../di/index.js';
 import { describeKey } from '../di/token.js';
 import {
@@ -10,29 +8,29 @@ import {
   type ConfigSources,
 } from './config.js';
 import type {
+  HttpApp,
   HttpEngine,
   ListenOptions,
-  RequestOf,
-  ResponseOf,
   StopOptions,
 } from '../engine/contract.js';
 import { ApplicationError } from '../errors.js';
 import { BODY_LIMIT, parseBodyLimit } from '../http/body.js';
-import { HttpError } from '../http/problem.js';
-import { withUrl, type ApplicationAddress } from './address.js';
+import type { ApplicationAddress } from './address.js';
+import type { ApplicationOptions } from './application-options.js';
+import { Lifecycle } from './lifecycle.js';
 import {
-  Log,
-  RequestLog,
+  LoggerKey,
+  RequestLoggerKey,
   consoleLogger,
-  levelEnabled,
+  trace,
   type Logger,
 } from './log.js';
-import type { ApplicationOptions } from './application-options.js';
+import { CallKey } from './request/call.js';
+import type { RouteInfo } from './request/contract.js';
 import { Dispatcher } from './request/dispatcher.js';
 import type { ResponseHook } from './request/handlers.js';
 import { ResponseChecker, type ResponseMismatch } from './request/responses.js';
-import { StopSignal } from './stop-signal.js';
-import type { RouteInfo } from './routing/route.js';
+import { StopSignalKey } from './stop-signal.js';
 import { RouteBuilder } from './routing/route-builder.js';
 import type {
   ApplicationSetup,
@@ -42,23 +40,18 @@ import type {
 import {
   RouteTable,
   assertKeysRegistered,
-  newRouteScope,
-  type RouteScope,
+  newGroupState,
+  type GroupState,
 } from './routing/table.js';
-
-/** `E` as the application uses it: typed by its request and response objects. */
-type Engine<E> = HttpEngine<RequestOf<E>, ResponseOf<E>>;
-
-type State = 'configuring' | 'starting' | 'started' | 'stopped';
 
 /**
  * An HTTP application: a DI container, routes and interceptors, served by an
  * engine such as `ExpressEngine` (@kiotajs/express).
  *
  * Build it with modules (`install`), then `start` it: it builds the
- * container and starts listening. Each request gets its own scope, which holds the engine's request and response
- * and is disposed after the response. `stop` stops the engine, then disposes
- * the container.
+ * container and starts listening. Each request gets its own scope, which
+ * holds the engine's request and response and is disposed after the
+ * response. `stop` stops the engine, then disposes the container.
  *
  * @example
  * const app = new Application(new ExpressEngine())
@@ -67,75 +60,60 @@ type State = 'configuring' | 'starting' | 'started' | 'stopped';
  * await app.start({ port: 3000 });
  */
 export class Application<E extends HttpEngine = HttpEngine>
-  extends RouteBuilder<'', E>
-  implements ApplicationSetup<E>, AsyncDisposable
+  extends RouteBuilder
+  implements ApplicationSetup, AsyncDisposable
 {
-  // The setup members are documented on `ApplicationSetup` and `Routes`,
+  // The setup members are documented on `ApplicationSetup` and `RouteGroup`,
   // which editors show for these members too.
   readonly container: Container;
+  /** The engine that serves the app, such as to reach the Express app it runs. */
   readonly engine: E;
-  /** `engine`, typed by its request and response objects. */
-  readonly #engine: Engine<E>;
   readonly log: Logger;
-  readonly #routeScope: RouteScope<RequestOf<E>, ResponseOf<E>>;
-  readonly #table = new RouteTable<RequestOf<E>, ResponseOf<E>>();
-  readonly #onStart: LifecycleHook[] = [];
-  readonly #onStopped: LifecycleHook[] = [];
-  readonly #onReady: ReadyHook[] = [];
-  readonly #onStopping: LifecycleHook[] = [];
-  readonly #onResponse: ResponseHook<Engine<E>>[] = [];
-  readonly #stopTimeout: number;
+  readonly #state: GroupState;
+  readonly #table = new RouteTable();
+  readonly #lifecycle: Lifecycle;
+  readonly #onResponse: ResponseHook[] = [];
   readonly #bodyLimit: number;
-  readonly #stopController = new AbortController();
   readonly #configSource: ConfigSources;
   readonly #config: ConfigEntry[] = [];
   readonly #scopeKeys = new Set<Key>();
-  readonly #buildScoped: boolean;
   readonly #onMismatch: ResponseMismatch;
-  #state: State = 'configuring';
-  /** Whether `start` ran the start hooks, so `stop` runs the stopped hooks. */
-  #hooksStarted = false;
-  /** Whether `stop` ran the stopping hooks, so a retried `stop` doesn't run them again. */
-  #stoppingRan = false;
-  #starting: Promise<unknown> | undefined;
-  /** The lifecycle hook the current code runs in, to refuse a `stop` that would wait for itself. */
-  readonly #hook = new AsyncLocalStorage<{
-    readonly kind: 'start' | 'stop';
-    running: boolean;
-  }>();
-  #stopping: Promise<void> | undefined;
 
   constructor(engine: E, options: ApplicationOptions = {}) {
-    const routeScope = newRouteScope<RequestOf<E>, ResponseOf<E>>('', {});
-    super(routeScope, {
-      app: () => this,
-      add: (route) => {
-        this.#table.add(route);
-      },
-      assertConfiguring: (action) => {
-        this.#assertConfiguring(action);
+    const state = newGroupState('', {});
+    super({
+      state,
+      host: {
+        app: () => this,
+        add: (route) => {
+          this.#table.add(route);
+        },
+        assertConfiguring: (action) => {
+          this.#lifecycle.assertConfiguring(action);
+        },
       },
     });
-    this.#routeScope = routeScope;
+    this.#state = state;
     this.engine = engine;
-    // What `RequestOf` and `ResponseOf` read off any engine.
-    this.#engine = engine as HttpEngine as Engine<E>;
     this.container = options.container ?? new Container();
-    this.#stopTimeout = options.stopTimeout ?? STOP_TIMEOUT;
-    const invalid = timeoutError(this.#stopTimeout);
-    if (invalid !== undefined) throw invalid;
+    this.log = options.log ?? consoleLogger();
+    this.#lifecycle = new Lifecycle({
+      engine,
+      log: this.log,
+      stopTimeout: options.stopTimeout,
+      prepare: () => this.#prepare(),
+      dispose: () => this.container.dispose(),
+    });
     this.#bodyLimit = parseBodyLimit(options.bodyLimit ?? BODY_LIMIT);
-    this.#buildScoped = options.buildScoped === true;
     this.#onMismatch = checkMismatch(options.onResponseMismatch ?? 'throw');
     this.#configSource = options.config ?? process.env;
-    this.log = options.log ?? consoleLogger();
-    // Each request in flight may listen to it.
-    setMaxListeners(0, this.stopSignal);
-    this.container.value(Log, this.log).value(StopSignal, this.stopSignal);
+    this.container
+      .value(LoggerKey, this.log)
+      .value(StopSignalKey, this.stopSignal);
   }
 
   get stopSignal(): AbortSignal {
-    return this.#stopController.signal;
+    return this.#lifecycle.stopSignal;
   }
 
   routes(): readonly RouteInfo[] {
@@ -143,7 +121,7 @@ export class Application<E extends HttpEngine = HttpEngine>
   }
 
   config(key: ConfigKey<unknown>): this {
-    this.#assertConfiguring('add configuration');
+    this.#lifecycle.assertConfiguring('add configuration');
     // Unknown: plain JavaScript can pass anything.
     const given: unknown = key;
     if (!(given instanceof ConfigKey)) {
@@ -158,181 +136,47 @@ export class Application<E extends HttpEngine = HttpEngine>
   }
 
   declareScopeValue(key: Key): this {
-    this.#assertConfiguring('declare a scope value');
+    this.#lifecycle.assertConfiguring('declare a scope value');
     this.#scopeKeys.add(key);
     return this;
   }
 
   onStart(hook: LifecycleHook): this {
-    this.#assertConfiguring('add a start hook');
-    this.#onStart.push(hook);
-    return this;
-  }
-
-  onStopped(hook: LifecycleHook): this {
-    this.#assertConfiguring('add a stopped hook');
-    this.#onStopped.push(hook);
+    this.#lifecycle.onStart(hook);
     return this;
   }
 
   onReady(hook: ReadyHook): this {
-    this.#assertConfiguring('add a ready hook');
-    this.#onReady.push(hook);
+    this.#lifecycle.onReady(hook);
     return this;
   }
 
   onStopping(hook: LifecycleHook): this {
-    this.#assertConfiguring('add a stopping hook');
-    this.#onStopping.push(hook);
+    this.#lifecycle.onStopping(hook);
     return this;
   }
 
-  onResponse(hook: ResponseHook<E>): this {
-    this.#assertConfiguring('add a response hook');
-    this.#onResponse.push(hook as ResponseHook<Engine<E>>);
+  onStopped(hook: LifecycleHook): this {
+    this.#lifecycle.onStopped(hook);
+    return this;
+  }
+
+  onResponse(hook: ResponseHook): this {
+    this.#lifecycle.assertConfiguring('add a response hook');
+    this.#onResponse.push(hook);
     return this;
   }
 
   /**
-   * Read the configuration, build the container (with the engine's
-   * request and response keys and the declared keys as scope values, and
-   * the scoped services too with `buildScoped`), check that every handler
-   * and interceptor key is registered, run the start hooks, start listening, log the address and run the ready
-   * hooks. If any step fails, the app is stopped (its container disposed),
+   * Read the configuration, check that every handler and interceptor key is
+   * registered, build the container (with the engine's request and response
+   * keys and the declared keys as scope values), run the start hooks, start
+   * listening, log the address and run the ready hooks. If any step fails, the app is stopped (its container disposed),
    * waiting at most `stopTimeout` for requests in flight, and the error is
    * rethrown; an error while stopping it is logged. An app starts once.
    */
-  async start(options: ListenOptions = {}): Promise<ApplicationAddress> {
-    this.#assertConfiguring('start');
-    this.#state = 'starting';
-    const starting = this.#start(options);
-    this.#starting = starting;
-    try {
-      return await starting;
-    } catch (error) {
-      await this.#shutdown(false, this.#stopTimeout).catch(
-        (failure: unknown) => {
-          this.log.error('Stopping after a failed start failed:', failure);
-        },
-      );
-      throw error;
-    } finally {
-      // Tracking the context slows every promise on some Node.js versions.
-      this.#hook.disable();
-    }
-  }
-
-  /**
-   * Run a hook that starting (`start`: start and ready hooks) or stopping
-   * (`stop`: stopping and stopped hooks) waits for, so that `stop` can tell it
-   * is called by one.
-   */
-  async #runHook(kind: 'start' | 'stop', hook: () => unknown): Promise<void> {
-    const state = { kind, running: true };
-    try {
-      await this.#hook.run(state, hook);
-    } finally {
-      state.running = false;
-    }
-  }
-
-  async #start(options: ListenOptions): Promise<ApplicationAddress> {
-    const config = await readEntries(
-      this.#config,
-      mergeConfig(this.#configSource),
-    );
-    for (const [key, value] of config) this.container.value(key, value);
-    this.#trace(() => `Read ${String(config.size)} configuration entries`);
-    const scopeKeys = [
-      this.#engine.requestKey,
-      this.#engine.responseKey,
-      RequestLog,
-      ...this.#scopeKeys,
-    ];
-    await this.container.build({
-      scopeKeys,
-      buildScoped: this.#buildScoped,
-    });
-    this.#trace(() =>
-      this.#buildScoped
-        ? 'Built the container, scoped services included'
-        : 'Built the container',
-    );
-    const appInterceptors = this.#routeScope.interceptors.flat();
-    assertKeysRegistered(
-      this.#table.routes,
-      appInterceptors,
-      this.container,
-      scopeKeys,
-    );
-    const dispatcher = this.#dispatcher();
-    this.#hooksStarted = true;
-    this.#traceHooks('start', this.#onStart);
-    for (const hook of this.#onStart) await this.#runHook('start', hook);
-    const address = withUrl(await this.#engine.start(dispatcher, options));
-    this.#state = 'started';
-    this.log.info(`Listening on ${address.url}`);
-    this.#traceHooks('ready', this.#onReady);
-    for (const hook of this.#onReady) {
-      await this.#runHook('start', () => hook(address));
-    }
-    return address;
-  }
-
-  /** The routes, ready to answer requests. */
-  #dispatcher(): Dispatcher<RequestOf<E>, ResponseOf<E>> {
-    const routes = this.#table.routes.map((route) => {
-      const interceptors = route.interceptors.flat();
-      this.#trace(() => {
-        const count = interceptors.length;
-        return `Route ${route.method} ${route.path.text}${count === 0 ? '' : `, with ${String(count)} interceptor${count === 1 ? '' : 's'}`}`;
-      });
-      return {
-        method: route.method,
-        path: route.path,
-        handler: route.handler,
-        interceptors,
-        input: route.info,
-        bodyLimit: route.bodyLimit ?? this.#bodyLimit,
-        exceptions: route.exceptions,
-      };
-    });
-    return new Dispatcher(
-      {
-        engine: this.#engine,
-        container: this.container,
-        onResponse: this.#onResponse,
-        log: this.log,
-        responses: new ResponseChecker(this.#onMismatch, this.log),
-      },
-      routes,
-      {
-        interceptors: this.#routeScope.interceptors.flat(),
-        input: {},
-        bodyLimit: this.#bodyLimit,
-        exceptions: this.#routeScope.exceptions,
-      },
-    );
-  }
-
-  /**
-   * Log `message()` at trace, building it only when trace is on. Best
-   * effort: a logger that throws never fails starting or stopping.
-   */
-  #trace(message: () => string): void {
-    try {
-      if (levelEnabled(this.log, 'trace')) this.log.trace(message());
-    } catch {
-      // Tracing is not worth failing for.
-    }
-  }
-
-  #traceHooks(kind: string, hooks: readonly unknown[]): void {
-    if (hooks.length === 0) return;
-    this.#trace(
-      () =>
-        `Running ${String(hooks.length)} ${kind} hook${hooks.length === 1 ? '' : 's'}`,
-    );
+  start(options: ListenOptions = {}): Promise<ApplicationAddress> {
+    return this.#lifecycle.start(options);
   }
 
   /**
@@ -354,142 +198,78 @@ export class Application<E extends HttpEngine = HttpEngine>
    * `DisposedError`; the client has lost the response either way.
    */
   stop(options: StopOptions = {}): Promise<void> {
-    const hook = this.#hook.getStore();
-    if (hook?.running === true && hook.kind === 'stop') {
-      const refused: Promise<void> = Promise.reject(
-        new ApplicationError(
-          'A stopping or stopped hook cannot wait for the application to stop: stop waits for the hook to finish. It is stopping already, so leave the call out.',
-        ),
-      );
-      // Only waiting is a mistake: `void app.stop()` does no harm here.
-      refused.catch(() => undefined);
-      return refused;
-    }
-    if (hook?.running === true) {
-      return Promise.reject(
-        new ApplicationError(
-          'A start or ready hook cannot stop the application: stop waits for the hook to finish. Throw from the hook to stop it.',
-        ),
-      );
-    }
-    const timeout = options.timeout ?? this.#stopTimeout;
-    const invalid = timeoutError(timeout);
-    if (invalid !== undefined) return Promise.reject(invalid);
-    return this.#shutdown(true, timeout);
+    return this.#lifecycle.stop(options);
   }
 
   [Symbol.asyncDispose](): Promise<void> {
     return this.stop();
   }
 
-  #shutdown(waitForStart: boolean, timeout: number): Promise<void> {
-    this.#stopping ??= (async () => {
-      if (waitForStart && this.#starting !== undefined) {
-        // A failed start stops the app itself; nothing is left to wait on.
-        await this.#starting.catch(() => undefined);
-      }
-      const errors: unknown[] = [];
-      const limited = timeout <= LONGEST_TIMER;
-      if (this.#state === 'started') {
-        if (!this.#stoppingRan) {
-          this.#stoppingRan = true;
-          this.#traceHooks('stopping', this.#onStopping);
-          for (const hook of this.#onStopping.toReversed()) {
-            try {
-              await this.#runHook('stop', hook);
-            } catch (error) {
-              errors.push(error);
-            }
-          }
-        }
-        this.#stopController.abort(stoppingError());
-        this.#trace(() =>
-          !limited
-            ? 'Stopping the engine'
-            : `Stopping the engine, waiting at most ${String(timeout)}ms for requests in flight`,
-        );
-        try {
-          // Async, so a synchronous throw also arrives after `#stopping` is set.
-          await (async () => {
-            await this.#engine.stop(limited ? { timeout } : {});
-          })();
-        } catch (error) {
-          // Requests may still be running: keep the container, and let a
-          // later `stop` try again.
-          this.#stopping = undefined;
-          if (errors.length > 0) {
-            throw new AggregateError(
-              [error, ...errors],
-              'Stopping the application failed.',
-              { cause: error },
-            );
-          }
-          throw error;
-        }
-      } else if (this.#hooksStarted) {
-        // A failed start: the engine may hold what a start hook set up on
-        // it, such as plugins it loaded.
-        try {
-          await this.#engine.stop(limited ? { timeout } : {});
-        } catch (error) {
-          errors.push(error);
-        }
-      }
-      // For an app that never served a request too.
-      this.#stopController.abort(stoppingError());
-      if (this.#hooksStarted) {
-        this.#traceHooks('stopped', this.#onStopped);
-        for (const hook of this.#onStopped.toReversed()) {
-          try {
-            await this.#runHook('stop', hook);
-          } catch (error) {
-            errors.push(error);
-          }
-        }
-      }
-      this.#state = 'stopped';
-      this.#trace(() => 'Disposing the container');
-      await this.container.dispose().catch((error: unknown) => {
-        errors.push(error);
+  /** Read the configuration, check the wiring and build the container and the routes. */
+  async #prepare(): Promise<HttpApp> {
+    const config = await readEntries(
+      this.#config,
+      mergeConfig(this.#configSource),
+    );
+    for (const [key, value] of config) this.container.value(key, value);
+    this.#trace(() => `Read ${String(config.size)} configuration entries`);
+    const scopeKeys = [
+      this.engine.requestKey,
+      this.engine.responseKey,
+      RequestLoggerKey,
+      CallKey,
+      ...this.#scopeKeys,
+    ];
+    assertKeysRegistered(
+      this.#table.routes,
+      this.#state.interceptors.flat(),
+      this.container,
+      scopeKeys,
+    );
+    await this.container.build({ scopeKeys });
+    this.#trace(() => 'Built the container');
+    return this.#dispatcher();
+  }
+
+  /** The routes, ready to answer requests. */
+  #dispatcher(): Dispatcher {
+    const routes = this.#table.routes.map((route) => {
+      const interceptors = route.interceptors.flat();
+      this.#trace(() => {
+        const count = interceptors.length;
+        return `Route ${route.method} ${route.path.text}${count === 0 ? '' : `, with ${String(count)} interceptor${count === 1 ? '' : 's'}`}`;
       });
-      if (errors.length === 1) throw errors[0];
-      if (errors.length > 1) {
-        throw new AggregateError(errors, 'Stopping the application failed.');
-      }
-    })().finally(() => {
-      this.#hook.disable();
+      return {
+        method: route.method,
+        path: route.path,
+        handler: route.handler,
+        interceptors,
+        info: route.info,
+        bodyLimit: route.bodyLimit ?? this.#bodyLimit,
+        exceptions: route.exceptions,
+      };
     });
-    return this.#stopping;
+    return new Dispatcher(
+      {
+        engine: this.engine,
+        container: this.container,
+        onResponse: this.#onResponse,
+        log: this.log,
+        responses: new ResponseChecker(this.#onMismatch, this.log),
+      },
+      routes,
+      {
+        interceptors: this.#state.interceptors.flat(),
+        info: undefined,
+        bodyLimit: this.#bodyLimit,
+        exceptions: this.#state.exceptions,
+      },
+    );
   }
 
-  #assertConfiguring(action: string): void {
-    if (this.#state !== 'configuring') {
-      throw new ApplicationError(
-        `Cannot ${action}: the application is ${this.#state}.`,
-      );
-    }
+  #trace(message: () => string): void {
+    trace(this.log, message);
   }
-}
-
-/** How long `stop` waits for requests in flight, unless told otherwise. */
-const STOP_TIMEOUT = 10_000;
-/** The most a timer takes: Node.js runs one with a longer delay at once. */
-const LONGEST_TIMER = 2 ** 31 - 1;
-
-/** What is wrong with `timeout`, unless it is a number of milliseconds (`Infinity` included). */
-function timeoutError(timeout: unknown): ApplicationError | undefined {
-  if (typeof timeout === 'number' && timeout >= 0) return undefined;
-  return new ApplicationError(
-    `A stop timeout must be a number of milliseconds, or Infinity, not ${String(timeout)}.`,
-  );
-}
-
-/**
- * `app.stopSignal`'s reason. Work it cuts short rejects with it, as `fetch`
- * does, and the request is then answered with a `503`.
- */
-function stoppingError(): HttpError {
-  return new HttpError(503, 'The server is stopping.');
 }
 
 /** `mode`, if it is a `ResponseMismatch`. */

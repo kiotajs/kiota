@@ -31,7 +31,7 @@ export interface ApplicationOptions {
   /**
    * Where the app and its engine report: the address they listen on, and
    * errors no one else can answer. It is `app.log`, and the container holds
-   * it under the `Log` key. Defaults to `consoleLogger()`,
+   * it under `LoggerKey`. Defaults to `consoleLogger()`,
    * which writes `debug` and above to `console`, in tests too; pass
    * `testLogger()` (@kiotajs/testing) to record what a test logs.
    */
@@ -48,15 +48,4 @@ export interface ApplicationOptions {
    * in its JSON form, so a `Date` is checked as its ISO string.
    */
   readonly onResponseMismatch?: ResponseMismatch;
-  /**
-   * Also build each scoped service once as the app starts, in a throwaway
-   * scope disposed right after, with a stand-in for the engine's request
-   * and response and for each `declareScopeValue` key, so that `start`
-   * finds the ones that can't be built.
-   * A service that uses a stand-in while it is built (reads the request,
-   * say) is skipped, since only a real request can build it. Off by
-   * default, since building a scoped service may have side effects, such
-   * as opening a connection.
-   */
-  readonly buildScoped?: boolean;
 }

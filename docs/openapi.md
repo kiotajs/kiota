@@ -30,20 +30,32 @@ const app = new Application(new ExpressEngine())
   .install(openapi({ info: { title: 'Store API', version: '1.0.0' } }))
   .group('/products', { docs: { tags: ['products'] } }, (products) => {
     products
-      .get('/', () => [], {
-        query: z.object({ page: z.coerce.number().int().min(1).default(1) }),
-        responses: { 200: z.array(Product) },
-        docs: { summary: 'List products' },
-      })
-      .get('/:id', ({ params }) => ({ id: params.id, name: 'Tea', price: 3 }), {
-        responses: { 200: Product, 404: { description: 'No such product' } },
-        docs: { summary: 'Get a product' },
-      })
-      .post('/', ({ input }) => reply(201, { id: 'p1', ...input.body }), {
-        body: Product.omit({ id: true }),
-        responses: { 201: Product },
-        docs: { summary: 'Add a product' },
-      });
+      .get(
+        '/',
+        {
+          query: z.object({ page: z.coerce.number().int().min(1).default(1) }),
+          responses: { 200: z.array(Product) },
+          docs: { summary: 'List products' },
+        },
+        () => [],
+      )
+      .get(
+        '/:id',
+        {
+          responses: { 200: Product, 404: { description: 'No such product' } },
+          docs: { summary: 'Get a product' },
+        },
+        ({ params }) => ({ id: params.id, name: 'Tea', price: 3 }),
+      )
+      .post(
+        '/',
+        {
+          body: Product.omit({ id: true }),
+          responses: { 201: Product },
+          docs: { summary: 'Add a product' },
+        },
+        ({ input }) => reply(201, { id: 'p1', ...input.body }),
+      );
   });
 
 const client = await testClient(app);
@@ -131,11 +143,11 @@ const orders: Order[] = [
 
 const app = new Application(new ExpressEngine()).get(
   '/orders',
+  { query: Since, responses: { 200: z.array(OrderJson) } },
   ({ input }) => {
     const { since } = input.query; // a Date
     return orders.filter((order) => order.placedAt >= since);
   },
-  { query: Since, responses: { 200: z.array(OrderJson) } },
 );
 
 const client = await testClient(app);
@@ -259,9 +271,13 @@ const page = `<!doctype html>
 
 const app = new Application(new ExpressEngine())
   .install(openapi({ info: { title: 'Store API', version: '1.0.0' } }))
-  .get('/docs', () => reply(200, page, { 'content-type': 'text/html' }), {
-    docs: { hidden: true },
-  });
+  .get(
+    '/docs',
+    {
+      docs: { hidden: true },
+    },
+    () => reply(200, page, { 'content-type': 'text/html' }),
+  );
 ```
 
 A [Content Security Policy](recipes.md#security-headers) that blocks other origins needs to allow the CDN on that route.

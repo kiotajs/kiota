@@ -1,8 +1,9 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
+import { pino } from 'pino';
 import {
   Application,
   HttpError,
-  Log,
+  LoggerKey,
   consoleLogger,
   reply,
   type Logger,
@@ -12,8 +13,8 @@ import { FakeEngine } from './fake-engine.js';
 function recordingLog(lines: string[]): Logger {
   const record =
     (level: string) =>
-    (message: string): void => {
-      lines.push(`${level}: ${message}`);
+    (...line: unknown[]): void => {
+      lines.push(`${level}: ${String(line.at(-1))}`);
     };
   return {
     trace: () => undefined,
@@ -29,14 +30,14 @@ describe('Application log', () => {
     vi.restoreAllMocks();
   });
 
-  it('is in the container under Log', async () => {
+  it('is in the container under LoggerKey', async () => {
     const lines: string[] = [];
     const log = recordingLog(lines);
     const engine = new FakeEngine();
     await using app = new Application(engine, { log });
 
     expect(app.log).toBe(log);
-    expect(app.container.get(Log)).toBe(log);
+    expect(app.container.get(LoggerKey)).toBe(log);
     await app.start({ port: 8080 });
     expect(engine.startOptions).toEqual({ port: 8080 });
   });
@@ -57,10 +58,10 @@ describe('Application log', () => {
       .spyOn(console, 'error')
       .mockImplementation(() => undefined);
     const app = new Application(new FakeEngine());
-    app.log.info('hello', 1);
-    app.log.error('boom', 2);
-    expect(info).toHaveBeenCalledWith('hello', 1);
-    expect(error).toHaveBeenCalledWith('boom', 2);
+    app.log.info('hello');
+    app.log.error({ id: 7 }, 'boom');
+    expect(info.mock.calls).toEqual([['hello']]);
+    expect(error.mock.calls).toEqual([['boom', { id: 7 }]]);
   });
 
   it('leaves trace off by default', () => {
@@ -75,11 +76,52 @@ describe('Application log', () => {
     expect(debug.mock.calls).toEqual([['shown']]);
   });
 
-  it('refuses a container that already holds a Log', () => {
+  it('refuses a container that already holds a logger', () => {
     const app = new Application(new FakeEngine());
     expect(
       () => new Application(new FakeEngine(), { container: app.container }),
     ).toThrow();
+  });
+});
+
+describe('A pino logger', () => {
+  it('is a Logger as it is, and writes errors with their stack', async () => {
+    const lines: Record<string, unknown>[] = [];
+    const log = pino(
+      { level: 'info', base: null, timestamp: false },
+      {
+        write: (line: string) => {
+          lines.push(JSON.parse(line) as Record<string, unknown>);
+        },
+      },
+    );
+    const engine = new FakeEngine();
+    await using app = new Application(engine, { log })
+      .intercept((call, next) => {
+        call.addLogFields({ requestId: 'r1' });
+        return next.handle(call);
+      })
+      .exception(Error, 500)
+      .get('/', ({ log: requestLog }) => {
+        requestLog.info({ step: 1 }, 'Working');
+        throw new Error('boom');
+      });
+    await app.start();
+    lines.length = 0;
+    await engine.send('GET', '/');
+    expect(lines).toEqual([
+      { level: 30, requestId: 'r1', step: 1, msg: 'Working' },
+      {
+        level: 50,
+        requestId: 'r1',
+        err: {
+          type: 'Error',
+          message: 'boom',
+          stack: expect.stringContaining('Error: boom') as unknown,
+        },
+        msg: 'A request failed',
+      },
+    ]);
   });
 });
 
@@ -95,9 +137,23 @@ describe('consoleLogger', () => {
     const trace = vi
       .spyOn(console, 'trace')
       .mockImplementation(() => undefined);
-    consoleLogger({ level: 'trace' }).trace('resolving', 'Mailer');
-    expect(debug).toHaveBeenCalledWith('resolving', 'Mailer');
+    consoleLogger({ level: 'trace' }).trace({ key: 'Mailer' }, 'resolving');
+    expect(debug).toHaveBeenCalledWith('resolving', { key: 'Mailer' });
     expect(trace).not.toHaveBeenCalled();
+  });
+
+  it('writes the message first, and an error last, by itself', () => {
+    const error = vi
+      .spyOn(console, 'error')
+      .mockImplementation(() => undefined);
+    const failure = new Error('refused');
+    const log = consoleLogger();
+    log.error({ err: failure }, 'Connecting failed');
+    log.error({ err: failure, attempt: 2 }, 'Connecting failed');
+    expect(error.mock.calls).toEqual([
+      ['Connecting failed', failure],
+      ['Connecting failed', { attempt: 2 }, failure],
+    ]);
   });
 
   it('drops the levels below its own', () => {
@@ -139,7 +195,7 @@ describe('Server errors answered by an exception handler', () => {
     expect((await engine.send('GET', '/boom')).status).toBe(500);
     expect((await engine.send('GET', '/missing')).status).toBe(404);
     expect((await engine.send('GET', '/busy')).status).toBe(503);
-    expect(lines).toEqual(['error: A request failed:']);
+    expect(lines).toEqual(['error: A request failed']);
   });
 
   it('pass the error itself to the log', async () => {
@@ -158,6 +214,6 @@ describe('Server errors answered by an exception handler', () => {
     await app.start();
 
     expect((await engine.send('GET', '/boom')).status).toBe(502);
-    expect(logged).toEqual([['A request failed:', error]]);
+    expect(logged).toEqual([[{ err: error }, 'A request failed']]);
   });
 });

@@ -1,8 +1,8 @@
-export { testCall } from './call.js';
+export { testCall } from '@kiotajs/core/testing';
 export { testClient } from './client.js';
 export { testLogger } from './logger.js';
-export { TestEngine, TestEngineRequest, TestEngineResponse } from './engine.js';
-export type { TestCall, TestCallOptions } from './call.js';
+export { TestEngine, TestRequestKey, TestResponseKey } from './engine.js';
+export type { TestCall, TestCallOptions } from '@kiotajs/core/testing';
 export type {
   LogEntry,
   LogLevel,

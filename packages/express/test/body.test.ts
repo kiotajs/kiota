@@ -5,9 +5,14 @@ import { connect } from 'node:net';
 import { PassThrough, Readable } from 'node:stream';
 import express from 'express';
 import { describe, expect, it } from 'vitest';
-import { Application, HttpError, reply } from '@kiotajs/core';
+import { inject, Application, HttpError, reply } from '@kiotajs/core';
 import { testClient, testLogger } from '@kiotajs/testing';
-import { ExpressEngine, middleware } from '../src/index.js';
+import {
+  ExpressRequestKey,
+  ExpressResponseKey,
+  ExpressEngine,
+  middleware,
+} from '../src/index.js';
 
 const large = { text: 'x'.repeat(200_000) };
 
@@ -15,13 +20,17 @@ describe('Request bodies on Express', () => {
   it('answers 401 for a large body an interceptor refuses, and 413 for one it reads', async () => {
     const statuses: (number | undefined)[] = [];
     const app = new Application(new ExpressEngine(), { bodyLimit: '100kb' })
-      .post('/closed', ({ readBody }) => readBody((body) => body), {
-        interceptors: [
-          () => {
-            throw new HttpError(401);
-          },
-        ],
-      })
+      .post(
+        '/closed',
+        {
+          interceptors: [
+            () => {
+              throw new HttpError(401);
+            },
+          ],
+        },
+        ({ readBody }) => readBody((body) => body),
+      )
       .post('/open', ({ readBody }) => readBody((body) => body))
       .onResponse((_call, { status }) => statuses.push(status));
     await using client = await testClient(app);
@@ -194,15 +203,19 @@ describe('Streams on Express', () => {
     const missing = () => createReadStream(`${import.meta.filename}.missing`);
     const app = new Application(new ExpressEngine(), { log: testLogger() })
       .get('/', missing)
-      .get('/slow', missing, {
-        interceptors: [
-          async (call, next) => {
-            const value = await next.handle(call);
-            await new Promise((resolve) => setTimeout(resolve, 30));
-            return value;
-          },
-        ],
-      });
+      .get(
+        '/slow',
+        {
+          interceptors: [
+            async (call, next) => {
+              const value = await next.handle(call);
+              await new Promise((resolve) => setTimeout(resolve, 30));
+              return value;
+            },
+          ],
+        },
+        missing,
+      );
     await using client = await testClient(app);
     // Vitest fails the run on an uncaught error.
     await client.request('/', { method: 'HEAD' });
@@ -273,10 +286,6 @@ describe('Requests and replies cut short on Express', () => {
       const app = new Application(new ExpressEngine())
         .post(
           '/upload',
-          async ({ request }) => {
-            await readSome(request);
-            throw new HttpError(413);
-          },
           where === 'the handler'
             ? {}
             : {
@@ -287,6 +296,10 @@ describe('Requests and replies cut short on Express', () => {
                   }),
                 ],
               },
+          inject([ExpressRequestKey], async (request) => {
+            await readSome(request);
+            throw new HttpError(413);
+          }),
         )
         .get('/next', () => 'answered');
       await using client = await testClient(app);
@@ -312,16 +325,19 @@ describe('Requests and replies cut short on Express', () => {
 
   it('answers a reply it cannot send without its status and headers', async () => {
     const app = new Application(new ExpressEngine(), { log: testLogger() })
-      .get('/json', ({ response }) => {
-        response.setHeader('x-kept', 'yes');
-        return reply(
-          201,
-          { n: 1n },
-          {
-            'cache-control': 'public, max-age=60',
-          },
-        );
-      })
+      .get(
+        '/json',
+        inject([ExpressResponseKey], (response) => {
+          response.setHeader('x-kept', 'yes');
+          return reply(
+            201,
+            { n: 1n },
+            {
+              'cache-control': 'public, max-age=60',
+            },
+          );
+        }),
+      )
       .get('/header', () =>
         reply(200, 'x', { 'set-cookie': 'a=1', 'x-bad': 'a\nb' }),
       );

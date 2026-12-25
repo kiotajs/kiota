@@ -23,8 +23,8 @@ its own, which holds that request's scoped services and closes them when the req
 services](di/resolution.md)).
 
 **Call.** A handler receives the request as a `Call`. It reads the method, path, parameters, query, headers and body
-the same way on every engine, checks parameters and bodies against a schema, and holds the request's `scope` and the
-engine's own request and response (see [Requests](requests.md)).
+the same way on every engine, holds the input its route's schemas checked, and has the request's `scope` (see
+[Requests](requests.md)).
 
 **Handler.** A route's handler answers a request. It is a function of the call, or an object with a `handle(call)`
 method, which can be a service resolved from the request's scope with `service(key)`. **What it returns is the
@@ -46,7 +46,7 @@ metadata (see [Modules and plugins](modules.md)).
 
 1. The engine receives the request and hands it to the application, which finds its route. A request no route matches
    goes the same way, with a `404` `HttpError` in place of the handler.
-2. The application opens a scope for the request, holding the engine's request and response.
+2. The application opens a scope for the request, holding the call and the engine's own request and response.
 3. The interceptors run, outermost first: the application's, then each enclosing group's, then the route's own.
 4. The input the route declares (its `params`, `query` and `body` schemas) is checked, answering `400` if it is
    invalid. Then the handler runs. If it is a service, it is resolved from the request's scope.

@@ -1,9 +1,15 @@
-import { testCall, testLogger, type TestResponse } from '@kiotajs/testing';
+import {
+  TestResponseKey,
+  testCall,
+  testLogger,
+  type TestResponse,
+} from '@kiotajs/testing';
 import { describe, expect, it } from 'vitest';
 import {
+  inject,
   Application,
   HttpError,
-  RequestLog,
+  RequestLoggerKey,
   reply,
   withLogFields,
   type InterceptorFunction,
@@ -89,10 +95,13 @@ describe('call.setHeader', () => {
         call.setHeader('x-other', '1');
         return next.handle(call);
       })
-      .get('/', ({ response }) => {
-        response.headers['Cache-Control'] = 'max-age=60';
-        return 'ok';
-      });
+      .get(
+        '/',
+        inject([TestResponseKey], (response) => {
+          response.headers['Cache-Control'] = 'max-age=60';
+          return 'ok';
+        }),
+      );
     await app.start();
     const sent = await engine.send('GET', '/');
     expect(sent.headers['Cache-Control']).toBe('max-age=60');
@@ -146,7 +155,7 @@ describe('call.setHeader', () => {
 });
 
 describe('call.log', () => {
-  it('puts the fields on its lines and kiota’s own, and on RequestLog', async () => {
+  it('puts the fields on its lines and kiota’s own, and on the scope’s logger', async () => {
     const log = testLogger({ level: 'trace' });
     const engine = new FakeEngine();
     class Audit {
@@ -163,23 +172,22 @@ describe('call.log', () => {
         scope.get(Audit).log.info('audited');
         throw new Error('boom');
       });
-    app.container.factory(Audit, (r) => new Audit(r.get(RequestLog)), {
-      lifetime: 'scoped',
-    });
+    app.container.class(Audit, [RequestLoggerKey], { lifetime: 'scoped' });
     await app.start();
     log.clear();
 
     await engine.send('GET', '/');
     const byMessage = (text: string) =>
       log.entries.find((entry) => entry.message.includes(text));
-    expect(byMessage('handling')?.data).toEqual([{ requestId: 'r1' }]);
-    expect(byMessage('audited')?.data).toEqual([{ requestId: 'r1' }]);
-    expect(byMessage('A request failed')?.data.at(-1)).toEqual({
+    expect(byMessage('handling')?.fields).toEqual({ requestId: 'r1' });
+    expect(byMessage('audited')?.fields).toEqual({ requestId: 'r1' });
+    expect(byMessage('A request failed')?.fields).toEqual({
       requestId: 'r1',
+      err: new Error('boom'),
     });
-    expect(byMessage('responded 500')?.data).toEqual([{ requestId: 'r1' }]);
+    expect(byMessage('responded 500')?.fields).toEqual({ requestId: 'r1' });
     // The line before the fields were added has none.
-    expect(byMessage('matched route')?.data).toEqual([]);
+    expect(byMessage('matched route')?.fields).toEqual({});
   });
 
   it('uses the logger’s child when it has one', () => {
@@ -203,7 +211,11 @@ describe('call.log', () => {
     const log = testLogger();
     const first = withLogFields(log, { a: 1, b: 1 });
     first.child?.({ b: 2 }).info('x');
-    expect(log.entries[0]?.data).toEqual([{ a: 1, b: 2 }]);
+    first.info({ b: 3 }, 'y');
+    expect(log.entries.map(({ fields }) => fields)).toEqual([
+      { a: 1, b: 2 },
+      { a: 1, b: 3 },
+    ]);
   });
 
   it('gives a child made early the fields added later', async () => {
@@ -220,30 +232,24 @@ describe('call.log', () => {
     await app.start();
     log.clear();
     await engine.send('GET', '/');
-    expect(log.entries[0]?.data).toEqual([
-      { part: 'early' },
-      { requestId: 'r2' },
-    ]);
+    expect(log.entries[0]?.fields).toEqual({ part: 'early', requestId: 'r2' });
 
     await using call = testCall({ log });
     log.clear();
     const early = call.log.child?.({ part: 'early' });
     call.addLogFields({ requestId: 't2' });
     early?.info('x');
-    expect(log.entries[0]?.data).toEqual([
-      { part: 'early' },
-      { requestId: 't2' },
-    ]);
+    expect(log.entries[0]?.fields).toEqual({ part: 'early', requestId: 't2' });
   });
 
   it('is in testCall too', async () => {
     const log = testLogger();
     await using call = testCall({ log });
-    const fromScope = call.scope.get(RequestLog);
+    const fromScope = call.scope.get(RequestLoggerKey);
     call.addLogFields({ requestId: 't' });
     call.setHeader('x-request-id', 't');
     fromScope.info('hello');
-    expect(log.entries[0]?.data).toEqual([{ requestId: 't' }]);
+    expect(log.entries[0]?.fields).toEqual({ requestId: 't' });
     expect(call.responseHeaders).toEqual({ 'x-request-id': 't' });
   });
 });
@@ -254,9 +260,10 @@ describe('call.appendHeader', () => {
     interceptor: InterceptorFunction,
   ): Promise<TestResponse['headers']> => {
     const engine = new FakeEngine();
-    await using app = new Application(engine)
-      .intercept(interceptor)
-      .get('/', ({ response }) => handler(response));
+    await using app = new Application(engine).intercept(interceptor).get(
+      '/',
+      inject([TestResponseKey], (response) => handler(response)),
+    );
     await app.start();
     return (await engine.send('GET', '/')).headers;
   };

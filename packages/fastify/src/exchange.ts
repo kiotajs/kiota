@@ -19,10 +19,7 @@ import {
  * One Fastify request and reply. The response goes out through
  * `reply.send`, so through Fastify's `onSend` hooks.
  */
-export class FastifyExchange implements HttpExchange<
-  FastifyRequest,
-  FastifyReply
-> {
+export class FastifyExchange implements HttpExchange {
   readonly request: FastifyRequest;
   readonly response: FastifyReply;
   readonly method: string;

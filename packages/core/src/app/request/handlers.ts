@@ -1,17 +1,11 @@
-import type {
-  HttpEngine,
-  RequestOf,
-  ResponseOf,
-} from '../../engine/contract.js';
-import type { Params } from '../../http/params.js';
-import type { Call, CallInput, CallOf } from './call.js';
+import type { Call, CallFields } from './call.js';
 import type { ServiceRef } from './service.js';
 
 /**
  * Handles a request. What `handle` returns is sent as the response (by the
  * engine): a value, or `reply(status, body)` to set the status. Returning
  * nothing (`undefined`) answers `204 No Content`, unless the handler
- * already responded itself through `call.response`; one that responds
+ * already responded itself through the engine's response; one that responds
  * later (a file, a callback) returns `respondsItself`, so nothing is sent for
  * it. Throw an `HttpError` to answer with an error; returning one answers
  * the same way.
@@ -19,23 +13,12 @@ import type { ServiceRef } from './service.js';
  * A route can take one as an object, or as a service: `service(UserHandler)`
  * resolves it from each request's scope. It is also what an interceptor's
  * `next` is.
+ *
+ * `T` names what it reads of the route (see `CallFields`), such as
+ * `Handler<{ params: { id: string } }>`.
  */
-export type Handler<
-  E extends HttpEngine = HttpEngine,
-  P extends object = Params,
-  In extends CallInput = CallInput,
-  R = unknown,
-> = HandlerOf<RequestOf<E>, ResponseOf<E>, P, In, R>;
-
-/** `Handler` by the engine's request and response types (see `CallOf`). */
-export interface HandlerOf<
-  Req = unknown,
-  Res = unknown,
-  P extends object = Params,
-  In extends CallInput = CallInput,
-  R = unknown,
-> {
-  handle(call: CallOf<Req, Res, P, In>): R;
+export interface Handler<T extends CallFields = CallFields, R = unknown> {
+  handle(call: Call<T>): R;
 }
 
 /**
@@ -50,52 +33,33 @@ export interface HandlerOf<
  * `{ handle: () => 'stub' }`. Routes take one as an object, or as a
  * service: `service(Auth)`.
  */
-export type Interceptor<E extends HttpEngine = HttpEngine> = InterceptorOf<
-  RequestOf<E>,
-  ResponseOf<E>
->;
-
-/** `Interceptor` by the engine's request and response types (see `CallOf`). */
-export interface InterceptorOf<Req = unknown, Res = unknown> {
-  intercept(call: CallOf<Req, Res>, next: HandlerOf<Req, Res>): unknown;
+export interface Interceptor {
+  intercept(call: Call, next: Handler): unknown;
 }
 
 /** A handler as a function: `Handler.handle` on its own. */
-export type HandlerFunction<
-  E extends HttpEngine = HttpEngine,
-  P extends object = Params,
-  In extends CallInput = CallInput,
-  R = unknown,
-> = (call: Call<E, P, In>) => R;
+export type HandlerFunction<T extends CallFields = CallFields, R = unknown> = (
+  call: Call<T>,
+) => R;
 
 /** An interceptor as a function: `Interceptor.intercept` on its own. */
-export type InterceptorFunction<E extends HttpEngine = HttpEngine> = (
-  call: Call<E>,
-  next: Handler<E>,
-) => unknown;
+export type InterceptorFunction = (call: Call, next: Handler) => unknown;
 
 /**
  * What a route takes as its handler: a function, which is called; a
  * `Handler` object, whose `handle` is called; or `service(key)`, a
  * `Handler` resolved from each request's scope.
  */
-export type HandlerLike<
-  E extends HttpEngine = HttpEngine,
-  P extends object = Params,
-  In extends CallInput = CallInput,
-  R = unknown,
-> =
-  | HandlerFunction<E, P, In, R>
-  | Handler<E, P, In, R>
-  | ServiceRef<Handler<E, P, In, R>>;
+export type HandlerLike<T extends CallFields = CallFields, R = unknown> =
+  HandlerFunction<T, R> | Handler<T, R> | ServiceRef<Handler<T, R>>;
 
 /**
  * What `intercept` takes: a function, which is called; an `Interceptor`
  * object, whose `intercept` is called; or `service(key)`, an `Interceptor`
  * resolved from each request's scope.
  */
-export type InterceptorLike<E extends HttpEngine = HttpEngine> =
-  InterceptorFunction<E> | Interceptor<E> | ServiceRef<Interceptor<E>>;
+export type InterceptorLike =
+  InterceptorFunction | Interceptor | ServiceRef<Interceptor>;
 
 /**
  * Turns an error a handler, an interceptor or a service threw into a
@@ -103,10 +67,10 @@ export type InterceptorLike<E extends HttpEngine = HttpEngine> =
  * `HttpError` to answer with that instead. Its call is the one the request
  * started with, so its `input` is empty.
  */
-export type ExceptionHandler<
-  Err = unknown,
-  E extends HttpEngine = HttpEngine,
-> = (error: Err, call: Call<E>) => unknown;
+export type ExceptionHandler<Err = unknown> = (
+  error: Err,
+  call: Call,
+) => unknown;
 
 /** How a request ended, for `onResponse` hooks. */
 export interface ResponseInfo {
@@ -131,7 +95,4 @@ export interface ResponseInfo {
  * the call (its scope still open) and how it ended. The call is the one
  * the request started with, so its `input` is empty.
  */
-export type ResponseHook<E extends HttpEngine = HttpEngine> = (
-  call: Call<E>,
-  info: ResponseInfo,
-) => unknown;
+export type ResponseHook = (call: Call, info: ResponseInfo) => unknown;

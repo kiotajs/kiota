@@ -13,40 +13,34 @@ import {
   type RequestTarget,
 } from '../../http/request.js';
 import { Router } from '../../http/router.js';
-import {
-  prepareRoute,
-  type AnyCall,
-  type PreparedRoute,
-  type RouteSetup,
-} from './chain.js';
+import { prepareRoute, type PreparedRoute, type RouteSetup } from './chain.js';
 import { runRequest, type RequestContext } from './run.js';
 import { RequestSource } from './source.js';
 
 /** A route, as the app gives it to the dispatcher. */
-export interface DispatchedRoute<Req, Res> extends RouteSetup<Req, Res> {
+export interface DispatchedRoute extends RouteSetup {
   readonly method: HttpMethod;
   readonly path: RoutePath;
 }
 
 /** The app as its engine sees it: gives each request to the route that answers it. */
-export class Dispatcher<Req, Res> implements HttpApp<Req, Res> {
-  readonly #context: RequestContext<Req, Res>;
-  readonly #router = new Router<PreparedRoute<Req, Res>>();
+export class Dispatcher implements HttpApp {
+  readonly #context: RequestContext;
+  readonly #router = new Router<PreparedRoute>();
   /** What runs around the answer to a request that has no route. */
-  readonly #around: Omit<RouteSetup<Req, Res>, 'handler'>;
-  readonly #unmatched: PreparedRoute<Req, Res>;
+  readonly #around: Omit<RouteSetup, 'handler'>;
+  readonly #unmatched: PreparedRoute;
 
   constructor(
-    context: RequestContext<Req, Res>,
-    routes: readonly DispatchedRoute<Req, Res>[],
-    around: Omit<RouteSetup<Req, Res>, 'handler'>,
+    context: RequestContext,
+    routes: readonly DispatchedRoute[],
+    around: Omit<RouteSetup, 'handler'>,
   ) {
     this.#context = context;
     this.#around = around;
     this.#unmatched = prepareRoute({
       ...around,
-      handler: (call: AnyCall<Req, Res>) =>
-        this.#answerUnmatched(call.method, call.path),
+      handler: (call) => this.#answerUnmatched(call.method, call.path),
     });
     for (const route of routes) {
       this.#router.add(route.method, route.path, prepareRoute(route));
@@ -62,7 +56,7 @@ export class Dispatcher<Req, Res> implements HttpApp<Req, Res> {
     return this.#router.find(method, path)?.params;
   }
 
-  handle(exchange: HttpExchange<Req, Res>): Promise<void> {
+  handle(exchange: HttpExchange): Promise<void> {
     const target = readTarget(exchange.url);
     const found = isWellFormed(target.path)
       ? this.#router.find(exchange.method, target.path)
@@ -72,17 +66,14 @@ export class Dispatcher<Req, Res> implements HttpApp<Req, Res> {
       : this.#run(found.route, exchange, target, found.params);
   }
 
-  handleUnmatched(
-    exchange: HttpExchange<Req, Res>,
-    error?: unknown,
-  ): Promise<void> {
+  handleUnmatched(exchange: HttpExchange, error?: unknown): Promise<void> {
     const route = error === undefined ? this.#unmatched : this.#throwing(error);
     return this.#run(route, exchange, readTarget(exchange.url), {});
   }
 
   #run(
-    route: PreparedRoute<Req, Res>,
-    exchange: HttpExchange<Req, Res>,
+    route: PreparedRoute,
+    exchange: HttpExchange,
     target: RequestTarget,
     params: Readonly<Record<string, string>>,
   ): Promise<void> {
@@ -90,19 +81,19 @@ export class Dispatcher<Req, Res> implements HttpApp<Req, Res> {
     return runRequest(this.#context, route, exchange, source);
   }
 
-  async fail(exchange: HttpExchange<Req, Res>, error: unknown): Promise<void> {
+  async fail(exchange: HttpExchange, error: unknown): Promise<void> {
     const { log } = this.#context;
     if (exchange.headersSent) {
       log.error(
+        { err: error },
         exchange.cut()
-          ? 'A request failed after its response began:'
-          : 'An error came after the response was sent:',
-        error,
+          ? 'A request failed after its response began'
+          : 'An error came after the response was sent',
       );
       return;
     }
     const answer = toHttpError(error);
-    if (answer.status >= 500) log.error('A request failed:', error);
+    if (answer.status >= 500) log.error({ err: error }, 'A request failed');
     const { status, method } = exchange;
     try {
       await exchange.send(
@@ -113,7 +104,7 @@ export class Dispatcher<Req, Res> implements HttpApp<Req, Res> {
         }),
       );
     } catch (failure) {
-      log.error('Answering a failed request failed:', failure);
+      log.error({ err: failure }, 'Answering a failed request failed');
       exchange.cut();
     }
   }
@@ -133,7 +124,7 @@ export class Dispatcher<Req, Res> implements HttpApp<Req, Res> {
   }
 
   /** What answers a request the server has an `error` with already. */
-  #throwing(error: unknown): PreparedRoute<Req, Res> {
+  #throwing(error: unknown): PreparedRoute {
     return prepareRoute({
       ...this.#around,
       handler: () => {

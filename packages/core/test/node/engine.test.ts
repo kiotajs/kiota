@@ -4,8 +4,9 @@ import { Readable } from 'node:stream';
 import { text } from 'node:stream/consumers';
 import { describe, expect, expectTypeOf, it, vi } from 'vitest';
 import { testClient, testLogger } from '@kiotajs/testing';
-import { Application, HttpError } from '../../src/index.js';
+import { inject, Application, HttpError } from '../../src/index.js';
 import {
+  NodeResponseKey,
   NodeEngine,
   NodeRequestKey,
   type NodeEngineOptions,
@@ -21,15 +22,21 @@ describe('NodeEngine', () => {
   it("hands handlers node:http's request and response", async () => {
     const { app } = make();
     app
-      .get('/ip', ({ request, scope }) => {
-        expectTypeOf(request.socket.remoteAddress).toEqualTypeOf<
-          string | undefined
-        >();
-        return scope.get(NodeRequestKey) === request;
-      })
-      .get('/own', ({ response }) => {
-        response.writeHead(202, { 'x-own': 'yes' }).end('own');
-      });
+      .get(
+        '/ip',
+        inject([NodeRequestKey], (request, { scope }) => {
+          expectTypeOf(request.socket.remoteAddress).toEqualTypeOf<
+            string | undefined
+          >();
+          return scope.get(NodeRequestKey) === request;
+        }),
+      )
+      .get(
+        '/own',
+        inject([NodeResponseKey], (response) => {
+          response.writeHead(202, { 'x-own': 'yes' }).end('own');
+        }),
+      );
     await using client = await testClient(app);
     expect(await (await client.get('/ip')).json()).toBe(true);
     const own = await client.get('/own');
@@ -95,7 +102,7 @@ describe('NodeEngine', () => {
     });
     expect((await client.get('/refused')).status).toBe(403);
     expect(log.lines('error')).toHaveLength(2);
-    expect(log.lines('error')[0]).toBe('error: A request failed:');
+    expect(log.lines('error')[0]).toBe('error: A request failed');
   });
 
   it('cuts a response whose stream fails halfway, and logs it', async () => {
@@ -113,7 +120,7 @@ describe('NodeEngine', () => {
     await expect(reading).rejects.toThrow();
     await vi.waitFor(() => {
       expect(log.lines('error')).toEqual([
-        'error: A request failed after its response began:',
+        'error: A request failed after its response began',
       ]);
     });
   });
@@ -136,7 +143,7 @@ describe('NodeEngine', () => {
     expect(await (await client.get('/')).text()).toBe('sent');
     await vi.waitFor(() => {
       expect(log.lines('error')).toEqual([
-        'error: An error came after the response was sent:',
+        'error: An error came after the response was sent',
       ]);
     });
   });
@@ -144,7 +151,7 @@ describe('NodeEngine', () => {
   it('keeps the connection usable after refusing a large body', async () => {
     const { app } = make();
     app
-      .post('/', ({ readBody }) => readBody((body) => body), { bodyLimit: 10 })
+      .post('/', { bodyLimit: 10 }, ({ readBody }) => readBody((body) => body))
       .get('/', () => 'next');
     const { port } = await app.start({ host: '127.0.0.1' });
     const agent = new Agent({ keepAlive: true, maxSockets: 1 });

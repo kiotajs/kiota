@@ -4,9 +4,10 @@
 
 `new NodeEngine(options?)`, from `@kiotajs/core/node`, serves the application with the HTTP server of Node.js and
 nothing else. It suits an application that needs no Express middleware or Fastify plugins: it is the fastest engine, and
-the core is all there is to install. A handler's `call.request` and `call.response` are the server's own
+the core is all there is to install. Each request's scope holds the server's own
 [`IncomingMessage`](https://nodejs.org/api/http.html#class-httpincomingmessage) and
-[`ServerResponse`](https://nodejs.org/api/http.html#class-httpserverresponse).
+[`ServerResponse`](https://nodejs.org/api/http.html#class-httpserverresponse), under `NodeRequestKey` and
+`NodeResponseKey`: see [The engine's own objects](handlers.md#the-engines-own-objects).
 
 ```ts
 import { Application } from '@kiotajs/core';
@@ -62,6 +63,3 @@ close them in an `onStopping` hook to stop at once.
 An error that is neither an `HttpError` nor mapped by an [exception handler](errors.md#exception-handlers) is answered
 with a `500`, or its own `5xx` status, that says nothing of it, and logged to the app's [log](logging.md). See [Errors
 nothing answers](errors.md#errors-nothing-answers).
-
-`NodeRequestKey` and `NodeResponseKey` are the keys of the current request and response, for scoped services that need
-them.

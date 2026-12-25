@@ -14,7 +14,7 @@ function quietLog(warnings: string[]): Logger {
     debug: nothing,
     info: nothing,
     error: nothing,
-    warn: (message: string) => warnings.push(message),
+    warn: (...line: unknown[]) => warnings.push(String(line.at(-1))),
   };
 }
 
@@ -23,7 +23,7 @@ describe('openapi()', () => {
     const engine = new TestEngine();
     await using app = new Application(engine)
       .install(openapi({ info }))
-      .get('/items/:id', () => 'item', { docs: { summary: 'An item' } });
+      .get('/items/:id', { docs: { summary: 'An item' } }, () => 'item');
     await app.start();
 
     const response = await engine.get('/openapi.json');
@@ -169,7 +169,7 @@ describe('openapi()', () => {
       log: quietLog(warnings),
     })
       .install(openapi({ info }))
-      .post('/dates', () => 'x', { body: z.object({ at: z.date() }) });
+      .post('/dates', { body: z.object({ at: z.date() }) }, () => 'x');
     await app.start();
 
     expect(warnings).toEqual([

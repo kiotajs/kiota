@@ -28,9 +28,7 @@ export type {
  *   }
  * });
  */
-export function engineChecks<Req, Res>(
-  harness: EngineHarness<Req, Res>,
-): readonly EngineCheck[] {
+export function engineChecks(harness: EngineHarness): readonly EngineCheck[] {
   const bench = new Bench(harness);
   return [
     ...routingChecks(bench),

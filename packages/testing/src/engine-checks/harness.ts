@@ -2,6 +2,7 @@ import {
   Application,
   type ApplicationAddress,
   type ApplicationOptions,
+  type Call,
   type HttpEngine,
   type HttpMethod,
 } from '@kiotajs/core';
@@ -35,9 +36,9 @@ export interface EngineCheckResponse {
 }
 
 /** How the checks make and reach the engine under test. */
-export interface EngineHarness<Req, Res> {
+export interface EngineHarness {
   /** A new, unstarted engine. Each check makes its own. */
-  create(): HttpEngine<Req, Res>;
+  create(): HttpEngine;
   /**
    * Send `request` to the started engine. Leave it out to use `fetch`
    * against the address `start` resolved to (or `TestEngine.call` for a
@@ -45,7 +46,7 @@ export interface EngineHarness<Req, Res> {
    * the engine has stopped.
    */
   readonly send?: (
-    engine: HttpEngine<Req, Res>,
+    engine: HttpEngine,
     address: ApplicationAddress,
     request: EngineCheckRequest,
   ) => Promise<EngineCheckResponse>;
@@ -57,14 +58,12 @@ export interface EngineCheck {
   readonly run: () => Promise<void>;
 }
 
-/** The exchange the engine handed the app for a response object, to read its state as the app does. */
-type ExchangeOf<Req, Res> = (
-  response: Res,
-) => HttpExchange<Req, Res> | undefined;
+/** The exchange the engine handed the app for a call, to read its state as the app does. */
+type ExchangeOf = (call: Call) => HttpExchange | undefined;
 
 /** An application on an engine of its own, for one check. */
-export interface Started<Req, Res> {
-  readonly app: Application<HttpEngine<Req, Res>>;
+export interface Started {
+  readonly app: Application;
   readonly request: (
     request: EngineCheckRequest,
   ) => Promise<EngineCheckResponse>;
@@ -75,25 +74,22 @@ export function check(name: string, run: () => Promise<void>): EngineCheck {
 }
 
 /** What the checks run with: `harness`, and apps on its engines. */
-export class Bench<Req, Res> {
-  readonly #harness: EngineHarness<Req, Res>;
+export class Bench {
+  readonly #harness: EngineHarness;
 
-  constructor(harness: EngineHarness<Req, Res>) {
+  constructor(harness: EngineHarness) {
     this.#harness = harness;
   }
 
-  create(): HttpEngine<Req, Res> {
+  create(): HttpEngine {
     return this.#harness.create();
   }
 
   /** Start an app on a new engine. The check stops it. */
   async start(
-    setup: (
-      app: Application<HttpEngine<Req, Res>>,
-      exchangeOf: ExchangeOf<Req, Res>,
-    ) => void,
+    setup: (app: Application, exchangeOf: ExchangeOf) => void,
     options: ApplicationOptions = {},
-  ): Promise<Started<Req, Res>> {
+  ): Promise<Started> {
     const engine = this.create();
     const exchangeOf = watch(engine);
     const app = new Application(engine, { config: {}, ...options });
@@ -105,11 +101,8 @@ export class Bench<Req, Res> {
 
   /** Start an app on a new engine, run `body`, then stop the app. */
   async withApp(
-    setup: (
-      app: Application<HttpEngine<Req, Res>>,
-      exchangeOf: ExchangeOf<Req, Res>,
-    ) => void,
-    body: (request: Started<Req, Res>['request']) => Promise<void>,
+    setup: (app: Application, exchangeOf: ExchangeOf) => void,
+    body: (request: Started['request']) => Promise<void>,
     options?: ApplicationOptions,
   ): Promise<void> {
     const { app, request } = await this.start(setup, options);
@@ -121,8 +114,8 @@ export class Bench<Req, Res> {
   }
 }
 
-async function defaultSend<Req, Res>(
-  engine: HttpEngine<Req, Res>,
+async function defaultSend(
+  engine: HttpEngine,
   address: ApplicationAddress,
   request: EngineCheckRequest,
 ): Promise<EngineCheckResponse> {
@@ -169,9 +162,9 @@ async function defaultSend<Req, Res>(
   };
 }
 
-/** Follow the exchanges `engine` hands its app, by their response object. */
-function watch<Req, Res>(engine: HttpEngine<Req, Res>): ExchangeOf<Req, Res> {
-  const exchanges = new Map<Res, HttpExchange<Req, Res>>();
+/** Follow the exchanges `engine` hands its app. */
+function watch(engine: HttpEngine): ExchangeOf {
+  const exchanges = new Map<unknown, HttpExchange>();
   const start = engine.start.bind(engine);
   engine.start = (app, options) =>
     start(
@@ -187,7 +180,7 @@ function watch<Req, Res>(engine: HttpEngine<Req, Res>): ExchangeOf<Req, Res> {
       },
       options,
     );
-  return (response) => exchanges.get(response);
+  return ({ scope }) => exchanges.get(scope.get(engine.responseKey));
 }
 
 /** The media type of Problem Details. */

@@ -35,11 +35,11 @@ import {
   Token,
   service,
   type Call,
-  type HttpEngine,
   type Handler,
+  type Module,
   type Scope,
 } from '@kiotajs/core';
-import { ExpressEngine, type ExpressModule } from '@kiotajs/express';
+import { ExpressEngine } from '@kiotajs/express';
 import { testClient } from '@kiotajs/testing';
 
 // What the services need from the database, and what both the database and a
@@ -105,13 +105,12 @@ class UnitOfWork {
   }
 }
 
-class CheckoutHandler implements Handler {
+type WithCart = { params: { cart: string } };
+
+class CheckoutHandler implements Handler<WithCart> {
   constructor(private readonly unitOfWork: UnitOfWork) {}
 
-  handle({
-    params,
-  }: Call<HttpEngine, { readonly cart: string }>): Promise<unknown> {
-    const { cart } = params;
+  handle({ params: { cart } }: Call<WithCart>): Promise<unknown> {
     return this.unitOfWork.run((scope) => {
       scope.get(CartService).close(cart);
       return { order: scope.get(OrderService).create(cart) };
@@ -119,16 +118,17 @@ class CheckoutHandler implements Handler {
   }
 }
 
-const checkout: ExpressModule = (app) => {
+const checkout: Module = (app) => {
   app.container
     .value(RootDatabase, new MemoryDb())
-    .factory(Database, (r) => r.get(RootDatabase), { lifetime: 'scoped' })
+    .factory(Database, [RootDatabase], (root) => root, { lifetime: 'scoped' })
     .class(CartService, [Database], { lifetime: 'scoped' })
     .class(OrderService, [Database], { lifetime: 'scoped' })
     // The container itself isn't a service, so this one takes a factory.
     .factory(
       UnitOfWork,
-      (r) => new UnitOfWork(app.container, r.get(RootDatabase)),
+      [RootDatabase],
+      (root) => new UnitOfWork(app.container, root),
     )
     .class(CheckoutHandler, [UnitOfWork]);
   app.post('/carts/:cart/checkout', service(CheckoutHandler));
@@ -154,16 +154,14 @@ try {
 Things to know:
 
 - The unit of work's scope is not the request's scope. It sees the container's registrations and singletons, but not
-  the request's scope values (such as `ExpressRequest`) or the scoped instances the request already built. Pass what the
+  the request's scope values (such as `ExpressRequestKey`) or the scoped instances the request already built. Pass what the
   work needs from the request as arguments, as `CheckoutHandler` passes the cart, or add it to the scope with another
   `.value(...)`.
 - A service that must stay outside the transaction, such as an audit log that should survive a rollback, asks for
   `RootDatabase`, and can be a singleton. So can one that opens transactions of its own, as `UnitOfWork` does.
 - `start` builds singletons but not scoped services (see [building at startup](di/building.md#building-at-startup)). It
   checks that the keys `CartService` names are registered, but a `CartService` constructor that throws shows up on the
-  first checkout. Turn on
-  [`buildScoped`](lifecycle.md#build-scoped-services-at-start) to have `start` build each scoped service once, or
-  test the route.
+  first checkout, or in a test of the route.
 - The other way is to keep the services singletons and pass the transaction to each method (`create(tx, cart)`). It
   needs no scope, but every method that writes takes the transaction as a parameter.
 
@@ -201,14 +199,14 @@ same Express response. On Fastify, [`@fastify/cors`](fastify.md#plugins-and-hook
 The allowed origins usually differ per environment, so they belong in [configuration](configuration.md). The
 configuration is only read as the app starts, so add the middleware in an `onStart` hook: it runs once the configuration
 is read, and `ExpressEngine` adds the routes to Express only as it starts listening, after the start hooks, so the
-middleware still runs before them. An `ExpressModule` can do it, keeping the setting and its middleware together: its
-`app.engine` is the `ExpressEngine`, so it reaches the Express app as `app.engine.express`.
+middleware still runs before them. A module that takes the Express app keeps the setting and its middleware together:
 
 ```ts
 import cors from 'cors';
 import { z } from 'zod';
-import { Application, ConfigKey } from '@kiotajs/core';
-import { ExpressEngine, type ExpressModule } from '@kiotajs/express';
+import type { Express } from 'express';
+import { Application, ConfigKey, type Module } from '@kiotajs/core';
+import { ExpressEngine } from '@kiotajs/express';
 import { testClient } from '@kiotajs/testing';
 
 const CorsSettings = new ConfigKey(
@@ -218,19 +216,22 @@ const CorsSettings = new ConfigKey(
   }),
 );
 
-const corsFromConfig: ExpressModule = (app) => {
-  app.config(CorsSettings).onStart(() => {
-    const { CORS_ORIGINS } = app.container.get(CorsSettings);
-    app.engine.express.use(cors({ origin: CORS_ORIGINS }));
-  });
-};
+const corsFromConfig =
+  (express: Express): Module =>
+  (app) => {
+    app.config(CorsSettings).onStart(() => {
+      const { CORS_ORIGINS } = app.container.get(CorsSettings);
+      express.use(cors({ origin: CORS_ORIGINS }));
+    });
+  };
 
-const app = new Application(new ExpressEngine(), {
+const engine = new ExpressEngine();
+const app = new Application(engine, {
   config: {
     CORS_ORIGINS: 'https://shop.example.com,https://admin.example.com',
   },
 })
-  .install(corsFromConfig)
+  .install(corsFromConfig(engine.express))
   .get('/products', () => [{ id: 1 }]);
 
 const client = await testClient(app);
@@ -243,9 +244,6 @@ try {
   await client.close();
 }
 ```
-
-An `ExpressModule` installs only on an app whose engine is known to be an `ExpressEngine`, as with
-`new Application(new ExpressEngine())`; a `Module` works on any.
 
 ## Security headers
 
@@ -277,41 +275,33 @@ try {
 
 An [interceptor](interceptors.md) doesn't see the status the client got, since errors are answered outside every
 interceptor. A [response hook](responses.md#response-hooks) does: `app.onResponse` runs once each request is answered,
-unmatched ones included, with the status, the error if something threw, and the duration. Write the line to `app.log`,
-so it goes wherever the app's [logger](logging.md) goes:
+unmatched ones included, with the status, the error if something threw, and the duration. Write the line to `call.log`,
+so it goes wherever the app's [logger](logging.md) goes, with the request's own fields:
 
 ```ts
-import { Application, HttpError, type Logger } from '@kiotajs/core';
+import { Application, HttpError } from '@kiotajs/core';
 import { ExpressEngine } from '@kiotajs/express';
-import { testClient } from '@kiotajs/testing';
+import { testClient, testLogger } from '@kiotajs/testing';
 
-const lines: string[] = [];
-const log: Logger = {
-  trace: () => undefined,
-  debug: () => undefined,
-  info: (message) => lines.push(message),
-  warn: (message) => lines.push(`warn: ${message}`),
-  error: (message) => lines.push(`error: ${message}`),
-};
-
+const log = testLogger();
 const app = new Application(new ExpressEngine(), { log })
-  .onResponse(({ method, path }, { status, duration }) => {
-    const line = `${method} ${path} ${String(status ?? 500)} ${duration.toFixed(0)}ms`;
-    if (status === undefined || status >= 500) app.log.warn(line);
-    else app.log.info(line);
+  .onResponse(({ method, path, route, log }, { status = 500, duration }) => {
+    const fields = { route: route?.path, status, duration };
+    if (status >= 500) log.warn(fields, `${method} ${path}`);
+    else log.info(fields, `${method} ${path}`);
   })
-  .get('/', () => 'home')
+  .get('/users/:id', ({ params }) => params)
   .get('/fail', () => {
     throw new HttpError(503);
   });
 
 const client = await testClient(app);
 try {
-  await client.get('/');
+  await client.get('/users/7');
   await client.get('/fail');
 
-  console.log(lines.slice(1).map((line) => line.replace(/\d+ms$/, '…ms')));
-  // [ 'GET / 200 …ms', 'warn: GET /fail 503 …ms' ]
+  console.log(log.lines().slice(1)); // [ 'info: GET /users/7', 'warn: GET /fail' ]
+  console.log(log.entries[1]?.fields); // { route: '/users/:id', status: 200, duration: 0.84 }
 } finally {
   await client.close();
 }
@@ -362,21 +352,21 @@ const app = new Application(engine, { log })
 try {
   await app.start();
   const ok = await engine.get('/', { headers: { 'x-request-id': 'abc-1' } });
-  console.log(ok.body, ok.headers); // { id: 'abc-1' } { 'x-request-id': 'abc-1' }
+  console.log(ok.body, ok.headers); // { id: 'abc-1' } { 'x-request-id': 'abc-1', ... }
 
   const failed = await engine.get('/fail', {
     headers: { 'x-request-id': 'abc-2' },
   });
   console.log(failed.status, failed.headers['x-request-id']); // 500 abc-2
-  console.log(log.entries.at(-1)?.data.at(-1)); // { requestId: 'abc-2' }
+  console.log(log.entries.at(-1)?.fields); // { requestId: 'abc-2', err: Error: database down ... }
 } finally {
   await app.stop();
 }
 ```
 
 Install it before other modules, so its interceptor runs outermost and every line after it has the id. The app's
-interceptors also run around the 404 of an unmatched request, so that has an id too. Singletons log through `Log`, so
-their lines don't have it: [pino](logging.md#pino) shows how to add it to those.
+interceptors also run around the 404 of an unmatched request, so that has an id too. Singletons log through `LoggerKey`, so
+their lines don't have it: [pino can add it to those](logging.md#fields-on-the-lines-of-a-singleton).
 
 ## Readiness check
 
@@ -416,9 +406,11 @@ const signed: InterceptorFunction = async (call, next) => {
 
 const app = new Application(new ExpressEngine()).group('/hooks', (hooks) => {
   hooks.intercept(signed);
-  hooks.post('/payments', ({ input }) => ({ received: input.body.type }), {
-    body: z.object({ type: z.string() }),
-  });
+  hooks.post(
+    '/payments',
+    { body: z.object({ type: z.string() }) },
+    ({ input }) => ({ received: input.body.type }),
+  );
 });
 
 const client = await testClient(app);

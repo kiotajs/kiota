@@ -10,9 +10,7 @@ import {
 } from './harness.js';
 
 /** Which route answers a request, and what answers one without a route. */
-export function routingChecks<Req, Res>(
-  bench: Bench<Req, Res>,
-): readonly EngineCheck[] {
+export function routingChecks(bench: Bench): readonly EngineCheck[] {
   return [
     check('routes by method and path, with path parameters', () =>
       bench.withApp(

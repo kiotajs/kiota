@@ -4,8 +4,8 @@ import {
   ApplicationError,
   ConfigKey,
   DisposedError,
-  Log,
-  StopSignal,
+  LoggerKey,
+  StopSignalKey,
   type Logger,
 } from '../../src/index.js';
 import { testLogger } from '@kiotajs/testing';
@@ -346,7 +346,7 @@ describe('A failed start', () => {
       });
     await expect(app.start()).rejects.toThrow('no database');
     expect(logged).toEqual([
-      ['Stopping after a failed start failed:', failure],
+      [{ err: failure }, 'Stopping after a failed start failed'],
     ]);
   });
 });
@@ -381,7 +381,7 @@ describe('stop called by a hook', () => {
         'A stopping or stopped hook cannot wait for the application to stop',
       );
       expect(engine.listening).toBe(false);
-      expect(() => app.container.has(Log)).toThrow(DisposedError);
+      expect(() => app.container.has(LoggerKey)).toThrow(DisposedError);
     },
   );
 
@@ -446,7 +446,7 @@ describe('app.stopSignal', () => {
       note('hook');
     });
     await app.start();
-    expect(app.container.get(StopSignal)).toBe(app.stopSignal);
+    expect(app.container.get(StopSignalKey)).toBe(app.stopSignal);
     await app.stop();
     expect(seen).toEqual([
       ['hook', false],
@@ -460,7 +460,7 @@ describe('app.stopSignal', () => {
     const app = new Application(engine, { log });
     app.group('/api', (group) => {
       group.get('/wait', ({ scope }) => {
-        const signal = scope.get(StopSignal);
+        const signal = scope.get(StopSignalKey);
         return new Promise((_resolve, reject) => {
           signal.addEventListener('abort', () => {
             reject(signal.reason as Error);

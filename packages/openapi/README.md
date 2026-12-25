@@ -28,10 +28,14 @@ const Product = z
 
 const app = new Application(new TestEngine())
   .install(openapi({ info: { title: 'Store API', version: '1.0.0' } }))
-  .get('/products/:id', ({ params }) => ({ id: params.id, name: 'Tea' }), {
-    responses: { 200: Product, 404: { description: 'No such product' } },
-    docs: { summary: 'Get a product' },
-  });
+  .get(
+    '/products/:id',
+    {
+      responses: { 200: Product, 404: { description: 'No such product' } },
+      docs: { summary: 'Get a product' },
+    },
+    ({ params }) => ({ id: params.id, name: 'Tea' }),
+  );
 
 const document = buildOpenApi(app.routes(), {
   info: { title: 'Store API', version: '1.0.0' },

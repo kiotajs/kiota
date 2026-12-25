@@ -72,10 +72,10 @@ export class ResponseChecker {
   async check(
     value: unknown,
     status: number,
-    responses: RouteResponses | undefined,
+    responses: RouteResponses,
     route: string,
   ): Promise<unknown> {
-    const schema = schemaOf(responses?.[status]);
+    const schema = schemaOf(responses[status]);
     if (schema === undefined) return value;
     let issues: readonly ValidationIssue[];
     try {
@@ -89,8 +89,8 @@ export class ResponseChecker {
       // throws): an error in throw mode, never a failed request in warn.
       if (this.mode === 'throw') throw error;
       this.log.warn(
-        `${route} sent ${String(status)}; its body could not be checked:`,
-        error,
+        { err: error },
+        `${route} sent ${String(status)}; its body could not be checked`,
       );
       return value;
     }
@@ -111,11 +111,11 @@ export class ResponseChecker {
 export function withDeclaredType(
   reply: Reply,
   status: number,
-  responses: RouteResponses | undefined,
+  responses: RouteResponses,
   typed: boolean,
 ): Reply {
   const { body } = reply;
-  const doc = responses?.[status];
+  const doc = responses[status];
   if (doc === undefined || body === undefined || typed) return reply;
   if (hasType(reply.headers) || BODILESS.has(status)) return reply;
   // A Blob says its own type.

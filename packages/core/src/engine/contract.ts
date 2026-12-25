@@ -2,22 +2,6 @@ import type { Key } from '../di/index.js';
 import type { BodyRequest } from '../http/body.js';
 import type { EncodedResponse } from '../http/encode.js';
 
-/**
- * The request object of the engine `E`, such as Express's `Request` for an
- * `ExpressEngine`: what `call.request` is in its handlers.
- */
-export type RequestOf<E> =
-  // eslint-disable-next-line @typescript-eslint/no-unused-vars -- only Req is wanted
-  E extends HttpEngine<infer Req, infer _Res> ? Req : unknown;
-
-/**
- * The response object of the engine `E`, such as Express's `Response` for
- * an `ExpressEngine`: what `call.response` is in its handlers.
- */
-export type ResponseOf<E> =
-  // eslint-disable-next-line @typescript-eslint/no-unused-vars -- only Res is wanted
-  E extends HttpEngine<infer _Req, infer Res> ? Res : unknown;
-
 /** Where an engine listens. */
 export interface ListenOptions {
   /** Defaults to `0`: any free port. Read the one chosen from the returned address. */
@@ -52,14 +36,11 @@ export interface ListenAddress {
  * decided on. An engine makes one for each request. A class suits it, with
  * getters for what most requests never ask for, such as `headers`.
  */
-export interface HttpExchange<
-  Req = unknown,
-  Res = unknown,
-> extends BodyRequest {
-  /** The server's own request object: `call.request`, which the scope holds under `requestKey`. */
-  readonly request: Req;
-  /** The server's own response object: `call.response`, which the scope holds under `responseKey`. */
-  readonly response: Res;
+export interface HttpExchange extends BodyRequest {
+  /** The server's own request object, which the request's scope holds under the engine's `requestKey`. */
+  readonly request: unknown;
+  /** The server's own response object, which the request's scope holds under the engine's `responseKey`. */
+  readonly response: unknown;
   /** The method, in capitals, such as `GET`. */
   readonly method: string;
   /** The URL as it came, such as `/users/7?page=2`. */
@@ -114,7 +95,7 @@ export interface HttpExchange<
 }
 
 /** The application, as an engine sees it. */
-export interface HttpApp<Req = unknown, Res = unknown> {
+export interface HttpApp {
   /**
    * The path parameters of the route that answers a request, or `undefined`
    * when none does, for an engine whose server has routes of its own too:
@@ -132,7 +113,7 @@ export interface HttpApp<Req = unknown, Res = unknown> {
    * the server's own error handling, if it has any, and at the end to
    * `fail`.
    */
-  handle(exchange: HttpExchange<Req, Res>): Promise<void>;
+  handle(exchange: HttpExchange): Promise<void>;
   /**
    * Answer a request without a route, even when one matches it: for what the
    * server's own routes and middleware left, or refused. The app's
@@ -141,17 +122,14 @@ export interface HttpApp<Req = unknown, Res = unknown> {
    * with other methods, or the answer to `OPTIONS`. Rejects as `handle`
    * does.
    */
-  handleUnmatched(
-    exchange: HttpExchange<Req, Res>,
-    error?: unknown,
-  ): Promise<void>;
+  handleUnmatched(exchange: HttpExchange, error?: unknown): Promise<void>;
   /**
    * End a request with an error nothing answered: Problem Details with the
    * error's own error status, or `500`. When the response has begun, its
    * connection is cut. The error is logged, unless it is the client's. Never
    * rejects.
    */
-  fail(exchange: HttpExchange<Req, Res>, error: unknown): Promise<void>;
+  fail(exchange: HttpExchange, error: unknown): Promise<void>;
 }
 
 /**
@@ -163,17 +141,17 @@ export interface HttpApp<Req = unknown, Res = unknown> {
  * `ExpressEngine` (@kiotajs/express) and `FastifyEngine` (@kiotajs/fastify)
  * do.
  *
- * `Req` and `Res` are the server's own request and response objects. Each
- * request's scope holds them under `requestKey` and `responseKey`, so
- * scoped services can depend on them.
+ * Each request's scope holds the server's own request and response objects
+ * under `requestKey` and `responseKey`, for the handlers and scoped services
+ * that need them. Export both as tokens of their types.
  */
-export interface HttpEngine<Req = unknown, Res = unknown> {
-  /** The key each request's scope holds the request under. */
-  readonly requestKey: Key<Req>;
-  /** The key each request's scope holds the response under. */
-  readonly responseKey: Key<Res>;
+export interface HttpEngine {
+  /** The key each request's scope holds the server's request object under. */
+  readonly requestKey: Key;
+  /** The key each request's scope holds the server's response object under. */
+  readonly responseKey: Key;
   /** Start listening, and give each request to `app`. */
-  start(app: HttpApp<Req, Res>, options: ListenOptions): Promise<ListenAddress>;
+  start(app: HttpApp, options: ListenOptions): Promise<ListenAddress>;
   /**
    * Stop accepting connections, and resolve once in-flight requests are
    * done. Close keep-alive connections as their requests end, so a client

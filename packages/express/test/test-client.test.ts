@@ -1,15 +1,18 @@
 import { describe, expect, expectTypeOf, it } from 'vitest';
-import { Application, reply } from '@kiotajs/core';
-import { ExpressEngine, type ExpressModule } from '../src/index.js';
+import { inject, Application, reply, type Module } from '@kiotajs/core';
+import { ExpressRequestKey, ExpressEngine } from '../src/index.js';
 import { testClient } from '@kiotajs/testing';
 
-const users: ExpressModule = (app) => {
+const users: Module = (app) => {
   const names = new Map<string, string>();
   app
-    .get('/users/:id', ({ request }) => ({
-      id: request.params.id,
-      name: names.get(String(request.params.id)),
-    }))
+    .get(
+      '/users/:id',
+      inject([ExpressRequestKey], (request) => ({
+        id: request.params.id,
+        name: names.get(String(request.params.id)),
+      })),
+    )
     .post('/users', async ({ readBody }) => {
       const { id, name } = await readBody(
         (body) => body as { id: string; name: string },

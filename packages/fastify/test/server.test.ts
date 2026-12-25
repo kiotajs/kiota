@@ -3,9 +3,13 @@ import { Agent, get as httpGet } from 'node:http';
 import { connect, type Socket } from 'node:net';
 import { text } from 'node:stream/consumers';
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { Application } from '@kiotajs/core';
+import { inject, Application } from '@kiotajs/core';
 import { testLogger } from '@kiotajs/testing';
-import { FastifyEngine, type FastifyEngineOptions } from '../src/index.js';
+import {
+  FastifyReplyKey,
+  FastifyEngine,
+  type FastifyEngineOptions,
+} from '../src/index.js';
 
 const apps: Application<FastifyEngine>[] = [];
 const sockets: Socket[] = [];
@@ -127,11 +131,14 @@ describe("Fastify's server", () => {
         await once(events, 'finish');
         return 'done';
       })
-      .get('/begun', ({ response }) => {
-        response.hijack();
-        response.raw.write('a');
-        void once(events, 'finish').then(() => response.raw.end('b'));
-      });
+      .get(
+        '/begun',
+        inject([FastifyReplyKey], (response) => {
+          response.hijack();
+          response.raw.write('a');
+          void once(events, 'finish').then(() => response.raw.end('b'));
+        }),
+      );
     app.engine.fastify.addHook('onClose', () => {
       closed.push('plugin');
       return Promise.resolve();
