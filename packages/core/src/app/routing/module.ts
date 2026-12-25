@@ -256,11 +256,9 @@ export interface ApplicationSetup<
    * Name a key that an interceptor gives each request's scope with
    * `call.scope.value`, such as the signed-in user, as the module that adds
    * the interceptor knows it. `start` then counts the key as provided by
-   * every request scope: an alias to it isn't reported as pointing at
-   * nothing, and with `ApplicationOptions.buildScoped` the scoped
-   * services that need it are checked with a stand-in for it. The engine's
-   * request and response keys are always counted. Declaring a key twice is
-   * harmless.
+   * every request scope, so a scoped service that depends on it, or an alias
+   * to it, isn't reported as missing it. The engine's request and response
+   * keys are always counted. Declaring a key twice is harmless.
    */
   declareScopeValue(key: Key): this;
   /**

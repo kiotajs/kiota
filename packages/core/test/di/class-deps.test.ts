@@ -149,7 +149,7 @@ describe('class with dependencies', () => {
     const failures = await failuresOf(container);
     expect(failures).toHaveLength(1);
     expect((failures[0] as Error).message).toMatch(
-      /^Token\(MailerOptions\) has multi registrations, so Mailer can't take it as one dependency/,
+      /^Token\(MailerOptions\) has multi registrations, so Mailer can't take it as one service/,
     );
   });
 

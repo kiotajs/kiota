@@ -10,6 +10,7 @@ import type {
   ContainerObserver,
   DependencyKeys,
   Factory,
+  Injected,
   OverrideOptions,
   RegistrationOptions,
   BuildOptions,
@@ -26,7 +27,7 @@ import { buildContainer } from './build.js';
  * @example
  * const container = new Container()
  *   .value(Config, { url: 'postgres://...' })
- *   .factory(Db, (r) => new Db(r.get(Config)), {
+ *   .factory(Db, [Config], (config) => new Db(config), {
  *     dispose: (db) => db.close(),
  *   })
  *   .class(RequestContext, { lifetime: 'scoped' })
@@ -64,18 +65,47 @@ export class Container extends BaseResolver {
     return this;
   }
 
-  /** Register a factory that builds the service. */
+  /**
+   * Register a factory that builds the service with the services `deps`
+   * name, which it gets in that order:
+   * `factory(Db, [Config], (config) => new Db(config.url))`.
+   */
+  factory<T, const K extends readonly Key[]>(
+    key: Key<T>,
+    deps: K,
+    factory: (...services: Injected<K>) => NoInfer<T>,
+    options?: RegistrationOptions<NoInfer<T>>,
+  ): this;
+  /**
+   * Register a factory that asks the resolver it gets for what it needs, as
+   * it goes: for a choice, a list (`getAll`) or a service that may be
+   * missing. `build` can't see what it asks for without running it, so name
+   * the dependencies where you can.
+   */
   factory<T>(
     key: Key<T>,
     factory: Factory<T>,
-    options: RegistrationOptions<NoInfer<T>> = {},
-  ): this {
-    if (typeof factory !== 'function') {
+    options?: RegistrationOptions<NoInfer<T>>,
+  ): this;
+  factory(key: Key, ...args: unknown[]): this {
+    const named = Array.isArray(args[0]);
+    const deps = named ? checkDeps(key, args[0]) : undefined;
+    const [create, options] = named ? args.slice(1) : args;
+    if (typeof create !== 'function') {
       throw new RegistrationError(
         `The factory for ${describeKey(key)} must be a function.`,
       );
     }
-    return this.#factory(key, factory, options, undefined);
+    const factory =
+      deps === undefined
+        ? (create as Factory<unknown>)
+        : withServices(deps, create as (...services: unknown[]) => unknown);
+    return this.#factory(
+      key,
+      factory,
+      options as RegistrationOptions<never> | undefined,
+      deps,
+    );
   }
 
   /** Register a class with a no-argument constructor under its own name. */
@@ -116,18 +146,12 @@ export class Container extends BaseResolver {
     if (deps === undefined) {
       return this.#factory(key, () => new Class(), options, undefined);
     }
-    if (!Array.isArray(deps) || !deps.every(isKey)) {
-      throw new RegistrationError(
-        `The dependencies of ${describeKey(key)} must be an array of keys (classes or tokens).`,
-      );
-    }
-    const keys: readonly Key[] = Object.freeze([...deps]);
-    return this.#factory(
-      key,
-      (r) => new Class(...keys.map((dep) => r.get(dep))),
-      options,
+    const keys = checkDeps(key, deps);
+    const factory = withServices(
       keys,
+      (...services: unknown[]) => new Class(...services),
     );
+    return this.#factory(key, factory, options, keys);
   }
 
   #factory(
@@ -175,16 +199,21 @@ export class Container extends BaseResolver {
   }
 
   /**
-   * Build the container at startup, before serving anything: make every
-   * singleton (waiting for async ones) and follow every alias, then throw one
-   * `ContainerBuildError` listing every failure, instead of failing one request
-   * at a time. Scoped and transient services are not built, since that
-   * would need a scope or make throwaway instances; resolve one yourself to
-   * check it. The singletons it builds stay cached, as if resolved.
+   * Build the container at startup, before serving anything. First it
+   * checks what every registration names, whatever its lifetime: an alias's
+   * target, and the dependencies of a `class` or a `factory`. A loop, a key
+   * nothing provides or a scoped service under a singleton is found here,
+   * with nothing built yet. Then it makes every singleton, waiting for async
+   * ones. Either way it throws one `ContainerBuildError` listing every
+   * failure, instead of failing one request at a time.
+   *
+   * What a factory asks its resolver for is only known by running it, which
+   * scoped and transient ones aren't here. The singletons stay cached, as if
+   * resolved.
    *
    * Name the keys your scopes provide with `scope.value` in
-   * `options.scopeKeys`, so that an alias to one isn't reported as
-   * pointing at nothing.
+   * `options.scopeKeys`, so that a dependency on one isn't reported as
+   * missing.
    */
   async build(options: BuildOptions = {}): Promise<void> {
     const failures = await buildContainer(this.#resolution, options);
@@ -263,6 +292,24 @@ export class Container extends BaseResolver {
   dispose(): Promise<void> {
     return this.#resolution.root.dispose();
   }
+}
+
+/** The keys `deps` of the dependencies of `key`, which plain JavaScript can get wrong. */
+function checkDeps(key: Key, deps: unknown): readonly Key[] {
+  if (!Array.isArray(deps) || !deps.every(isKey)) {
+    throw new RegistrationError(
+      `The dependencies of ${describeKey(key)} must be an array of keys (classes or tokens).`,
+    );
+  }
+  return Object.freeze([...deps]);
+}
+
+/** A factory that gives `create` the services `keys` name. */
+function withServices(
+  keys: readonly Key[],
+  create: (...services: unknown[]) => unknown,
+): Factory<unknown> {
+  return (resolver) => create(...keys.map((key) => resolver.get(key)));
 }
 
 /**

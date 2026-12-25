@@ -1,6 +1,5 @@
 import { describe, expect, it, vi } from 'vitest';
 import {
-  CircularDependencyError,
   Container,
   DisposedError,
   NotRegisteredError,
@@ -51,10 +50,7 @@ describe('Build', () => {
       })
       .factory(key('mailer'), (r) => r.get(key('smtp')), {
         lifetime: 'singleton',
-      })
-      .alias(key('loop'), key('loop2'))
-      .alias(key('loop2'), key('loop'))
-      .alias(key('dangling'), key('missing'));
+      });
     const error = await container.build().then(
       () => undefined,
       (e: unknown) => e,
@@ -62,13 +58,12 @@ describe('Build', () => {
     expect(error).toBeInstanceOf(ContainerBuildError);
     const { failures, message } = error as ContainerBuildError;
     expect(failures.map((f) => f.key)).toEqual(
-      ['db', 'cache', 'mailer', 'loop', 'dangling'].map(key),
+      ['db', 'cache', 'mailer'].map(key),
     );
     expect(failures[0]?.error).toBeInstanceOf(ServiceNotCreatedError);
-    expect(failures[3]?.error).toBeInstanceOf(CircularDependencyError);
-    expect(failures[4]?.error).toBeInstanceOf(NotRegisteredError);
+    expect(failures[2]?.error).toBeInstanceOf(NotRegisteredError);
     expect(message).toMatch(
-      /^5 registrations failed to build:\n {2}- Token\(db\): /,
+      /^3 registrations failed to build:\n {2}- Token\(db\): /,
     );
     expect(message).toContain(
       '- Token(cache): Could not create Token(cache): no redis',
@@ -228,191 +223,5 @@ describe('Build', () => {
     await expect(validation).rejects.toBeInstanceOf(DisposedError);
     await disposal;
     expect(later).not.toHaveBeenCalled();
-  });
-
-  it('accepts an alias to a key that scopes provide, when told about it', async () => {
-    const RequestToken = new Token<string>('Request');
-    const container = new Container()
-      .alias(key('request'), RequestToken)
-      .alias(key('req'), key('request'))
-      .alias(key('mailer'), key('smtp'));
-    expect(
-      container.createScope().value(RequestToken, 'r1').get(key('req')),
-    ).toBe('r1');
-    expect(await failuresOf(container)).toHaveLength(2);
-    expect(
-      await container.build({ scopeKeys: [RequestToken] }).then(
-        () => [],
-        (e: unknown) =>
-          (e as ContainerBuildError).failures.map(({ key }) => key),
-      ),
-    ).toEqual([key('mailer')]);
-  });
-});
-
-describe('Build scoped services', () => {
-  const Request = new Token<{ readonly id: string }>('Request');
-
-  const failuresOf = async (
-    container: Container,
-    scopeKeys: Token<unknown>[] = [Request],
-  ): Promise<string[]> => {
-    const error = await container.build({ buildScoped: true, scopeKeys }).then(
-      () => undefined,
-      (e: unknown) => e,
-    );
-    if (error === undefined) return [];
-    if (!(error instanceof ContainerBuildError)) throw error as Error;
-    return error.failures.map(({ error: e }) => (e as Error).message);
-  };
-
-  it('is off by default', async () => {
-    const factory = vi.fn(() => {
-      throw new Error('broken');
-    });
-    const container = new Container().factory(key('ctx'), factory, {
-      lifetime: 'scoped',
-    });
-    await container.build();
-    expect(factory).not.toHaveBeenCalled();
-  });
-
-  it('builds each scoped service once in a scope it then disposes', async () => {
-    const disposed: string[] = [];
-    const factory = vi.fn((r: { get: Container['get'] }) => ({
-      request: r.get(Request),
-    }));
-    const container = new Container()
-      .factory(key('ctx'), factory, {
-        lifetime: 'scoped',
-        dispose: () => {
-          disposed.push('ctx');
-        },
-      })
-      .factory(key('uses ctx'), (r) => r.get(key('ctx')), {
-        lifetime: 'scoped',
-      })
-      .factory(key('job'), () => ({}), { lifetime: 'transient' });
-    expect(await failuresOf(container)).toEqual([]);
-    expect(factory).toHaveBeenCalledOnce();
-    expect(disposed).toEqual(['ctx']);
-  });
-
-  it('reports a scoped service with a missing dependency or a failing factory', async () => {
-    const container = new Container()
-      .factory(key('repo'), (r) => r.get(key('nothing')), {
-        lifetime: 'scoped',
-      })
-      .factory(
-        key('async'),
-        () => Promise.reject(new Error('cannot connect')),
-        {
-          lifetime: 'scoped',
-        },
-      )
-      .factory(key('fine'), (r) => r.get(Request), { lifetime: 'scoped' });
-    const failures = await failuresOf(container);
-    expect(failures).toHaveLength(2);
-    expect(failures[0]).toMatch(
-      /No service is registered for Token\(nothing\)/,
-    );
-    expect(failures[1]).toMatch(/cannot connect/);
-  });
-
-  it('reports a scope value it was not told about', async () => {
-    const container = new Container().factory(
-      key('ctx'),
-      (r) => r.get(Request),
-      {
-        lifetime: 'scoped',
-      },
-    );
-    expect(await failuresOf(container, [])).toEqual([
-      expect.stringMatching(/No service is registered for Token\(Request\)/),
-    ]);
-  });
-
-  it('skips a service that uses a stand-in while it is built', async () => {
-    const container = new Container()
-      .factory(key('id'), (r) => r.get(Request).id, { lifetime: 'scoped' })
-      .factory(
-        key('wrapped'),
-        (r) => {
-          try {
-            return r.get(Request).id;
-          } catch (error) {
-            throw new Error('could not read', { cause: error });
-          }
-        },
-        { lifetime: 'scoped' },
-      )
-      .factory(key('awaits'), (r) => Promise.resolve(r.get(Request)), {
-        lifetime: 'scoped',
-      });
-    expect(await failuresOf(container)).toEqual([]);
-  });
-
-  it('reports a real disposal failure that comes with a stand-in one', async () => {
-    const container = new Container()
-      .factory(
-        key<{ request: { readonly id: string } }>('reads on close'),
-        (r) => ({ request: r.get(Request) }),
-        {
-          lifetime: 'scoped',
-          dispose: (held) => {
-            expect(held.request.id).toBeDefined();
-          },
-        },
-      )
-      .factory(key('broken'), () => ({}), {
-        lifetime: 'scoped',
-        dispose: () => {
-          throw new Error('close failed');
-        },
-      });
-    expect(await failuresOf(container)).toEqual(['close failed']);
-  });
-
-  it('reports the real members of an aggregate a factory throws', async () => {
-    const container = new Container().factory(
-      key('both'),
-      (r) => {
-        const errors: unknown[] = [new Error('real')];
-        try {
-          expect(r.get(Request).id).toBeDefined();
-        } catch (error) {
-          errors.push(error);
-        }
-        throw new AggregateError(errors, 'several');
-      },
-      { lifetime: 'scoped' },
-    );
-    expect(await failuresOf(container)).toEqual([
-      expect.stringMatching(/Could not create Token\(both\)/),
-    ]);
-  });
-
-  it('reports a scope value key with multi registrations', async () => {
-    const Plugins = new Token<string>('Plugins');
-    const container = new Container()
-      .value(Plugins, 'a', { multi: true })
-      .factory(key('broken'), (r) => r.get(key('nothing')), {
-        lifetime: 'scoped',
-      });
-    const failures = await failuresOf(container, [Request, Plugins]);
-    expect(failures).toEqual([
-      expect.stringMatching(/Plugins.*multi registrations/),
-      expect.stringMatching(/No service is registered for Token\(nothing\)/),
-    ]);
-  });
-
-  it('reports a failing dispose hook of the throwaway scope', async () => {
-    const container = new Container().factory(key('ctx'), () => ({}), {
-      lifetime: 'scoped',
-      dispose: () => {
-        throw new Error('close failed');
-      },
-    });
-    expect(await failuresOf(container)).toEqual(['close failed']);
   });
 });

@@ -5,6 +5,7 @@ export type {
   ContainerObserver,
   Disposer,
   Factory,
+  Injected,
   Lifetime,
   OverrideOptions,
   RegistrationOptions,

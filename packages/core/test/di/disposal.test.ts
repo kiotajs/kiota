@@ -246,9 +246,9 @@ describe('Dispose hooks', () => {
       container.factory(key('t'), () => 1, transient),
     ).toThrow(RegistrationError);
     expect(() =>
+      // @ts-expect-error a hook must be a function
       container.factory(key('s'), () => 1, {
         lifetime: 'singleton',
-        // @ts-expect-error a hook must be a function
         dispose: 'close',
       }),
     ).toThrow(RegistrationError);

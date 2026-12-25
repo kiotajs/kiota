@@ -24,7 +24,7 @@ export interface FactoryProvider {
   readonly factory: Factory<unknown>;
   readonly lifetime: Lifetime;
   readonly dispose: Disposer<never> | undefined;
-  /** The keys a `class(X, [deps])` registration builds `X` with: checked by `build` without building. */
+  /** The keys of the services it is built with, when it was registered with them: `build` checks them before it builds anything. */
   readonly deps?: readonly Key[] | undefined;
   readonly site: Site;
 }

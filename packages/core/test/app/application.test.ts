@@ -1,5 +1,5 @@
 import { Readable } from 'node:stream';
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 import {
   Application,
   ApplicationError,
@@ -301,47 +301,28 @@ describe('Application', () => {
     expect(engine.events).toEqual([]);
   });
 
-  it('checks scoped services on start with buildScoped, with stand-ins for declared scope values', async () => {
+  it('finds a wiring mistake of any lifetime before it builds or opens anything', async () => {
     const CurrentUser = new Token<{ name: string }>('CurrentUser');
     const engine = new FakeEngine();
-    const built: string[] = [];
-    const app = new Application(engine, { buildScoped: true })
-      .declareScopeValue(CurrentUser)
-      .declareScopeValue(CurrentUser);
+    const connect = vi.fn(() => ({}));
+    const app = new Application(engine).declareScopeValue(CurrentUser);
     app.container
+      .factory(key('db'), connect)
       .factory(
         key('profile'),
-        (r) => {
-          built.push('profile');
-          return {
-            user: r.get(CurrentUser),
-            request: r.get(engine.requestKey),
-          };
-        },
+        [CurrentUser, engine.requestKey, key('db')],
+        (user) => user.name,
         { lifetime: 'scoped' },
       )
-      .factory(key('greeting'), (r) => `Hi ${r.get(CurrentUser).name}`, {
-        lifetime: 'scoped',
-      })
-      .factory(key('repo'), (r) => r.get(key('db')), { lifetime: 'scoped' });
+      .factory(key('repo'), [key('cache')], () => ({}), { lifetime: 'scoped' });
 
     const error: unknown = await app.start().catch((e: unknown) => e);
     expect(error).toBeInstanceOf(ContainerBuildError);
     expect((error as ContainerBuildError).failures.map((f) => f.key)).toEqual([
       key('repo'),
     ]);
-    expect(built).toEqual(['profile']);
+    expect(connect).not.toHaveBeenCalled();
     expect(engine.events).toEqual([]);
-  });
-
-  it('leaves scoped services unbuilt on start by default', async () => {
-    const engine = new FakeEngine();
-    await using app = new Application(engine);
-    app.container.factory(key('repo'), (r) => r.get(key('db')), {
-      lifetime: 'scoped',
-    });
-    await app.start();
-    expect(engine.listening).toBe(true);
   });
 
   it('counts declared scope values for aliases and refuses them once started', async () => {

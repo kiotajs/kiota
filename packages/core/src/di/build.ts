@@ -1,25 +1,23 @@
-import type { Resolution } from './resolution.js';
 import {
   CircularDependencyError,
   NotRegisteredError,
-  RegistrationError,
   ServiceNotCreatedError,
 } from './errors.js';
+import { checkGraph } from './graph.js';
 import { isPromiseLike } from './guards.js';
 import type { FactoryProvider } from './registration.js';
-import type { InstanceStore } from './instance-store.js';
-import { Token, describeKey, type Key } from './token.js';
+import type { Resolution } from './resolution.js';
+import type { Key } from './token.js';
 import type { BuildOptions, BuildFailure } from './types.js';
 
 /**
- * Builds every singleton registered in the container, waiting for async
- * ones, and follows every alias, collecting each failure instead of
- * stopping at the first. A service that several registrations need, and
- * that fails, is reported once, under the first of them. An alias may end
- * at a key in `options.scopeKeys`, which scopes provide. With
- * `options.scoped`, then builds every scoped service in a throwaway scope
- * (see `buildScopedServices`). Stops with `DisposedError` if the container is
- * disposed meanwhile.
+ * Checks what the container's registrations name (see `checkGraph`), and
+ * stops there when something is wrong, before anything is built. Then builds
+ * every singleton, waiting for async ones. Collects each failure instead of
+ * stopping at the first; a service that several registrations need, and
+ * that fails, is reported once, under the first of them. A dependency or an
+ * alias may name a key in `options.scopeKeys`, which scopes provide. Stops
+ * with `DisposedError` if the container is disposed meanwhile.
  *
  * One at a time on purpose. Started together, an async singleton would
  * count as created after the services that use it, so it would be
@@ -31,33 +29,19 @@ export async function buildContainer(
 ): Promise<BuildFailure[]> {
   const { registry, root } = resolution;
   root.assertOpen();
-  const scopeKeys = new Set<Key>(options.scopeKeys);
   const failures: BuildFailure[] = [];
   const reported = new ReportedFailures(resolution);
   const report = (key: Key, error: unknown): void => {
     if (reported.isNew(error)) failures.push({ key, error });
   };
+  checkGraph(registry, new Set(options.scopeKeys), report);
+  if (failures.length > 0) return failures;
   for (const [key, registration] of registry.entries()) {
-    if (registration.kind === 'alias') {
-      root.assertOpen();
-      try {
-        registry.assertAliasResolves(key, scopeKeys);
-      } catch (error) {
-        report(key, error);
-      }
-      continue;
-    }
     // Each provider on its own, so one broken plugin doesn't hide the next.
     const providers =
       registration.kind === 'multi' ? registration.providers : [registration];
     for (const provider of providers) {
-      if (provider.kind !== 'factory') continue;
-      if (provider.lifetime !== 'singleton') {
-        // Not built here (scoped ones only with `scoped`): check the keys a
-        // `class(X, [deps])` registration names, without building.
-        if (provider.lifetime === 'transient' || options.buildScoped !== true) {
-          checkDeps(resolution, provider, key, scopeKeys, report);
-        }
+      if (provider.kind !== 'factory' || provider.lifetime !== 'singleton') {
         continue;
       }
       // Disposed meanwhile (while an async singleton was awaited): stop,
@@ -72,156 +56,7 @@ export async function buildContainer(
       }
     }
   }
-  if (options.buildScoped === true) {
-    await buildScopedServices(resolution, scopeKeys, report);
-  }
   return failures;
-}
-
-/** Stands for the scope `buildScopedServices` opens, in a report that disposing it failed. */
-const THROWAWAY = new Token<never>('the throwaway scope');
-
-/**
- * Builds every scoped service once in a throwaway scope, where each key in
- * `scopeKeys` is a stand-in that throws when used. A service whose build
- * fails because it used a stand-in is skipped: only a real scope can tell.
- * A key in `scopeKeys` that can't take a scope value is reported. The
- * scope is disposed afterwards, and a disposal failure is reported too.
- */
-async function buildScopedServices(
-  resolution: Resolution,
-  scopeKeys: ReadonlySet<Key>,
-  report: (key: Key, error: unknown) => void,
-): Promise<void> {
-  const { registry, root } = resolution;
-  root.assertOpen();
-  const store: InstanceStore = resolution.openScope();
-  const reportReal = (key: Key, error: unknown): void => {
-    for (const real of realErrors(error)) report(key, real);
-  };
-  try {
-    for (const key of scopeKeys) {
-      try {
-        registry.registerScopeValue(key, standIn(key), store);
-      } catch (error) {
-        // Such as a multi key, which no scope can give a value either.
-        report(key, error);
-      }
-    }
-    for (const [key, registration] of registry.entries()) {
-      if (registration.kind === 'alias') continue;
-      const providers =
-        registration.kind === 'multi' ? registration.providers : [registration];
-      for (const provider of providers) {
-        if (provider.kind !== 'factory' || provider.lifetime !== 'scoped') {
-          continue;
-        }
-        root.assertOpen();
-        try {
-          const instance = resolution.provide(provider, key, store, []);
-          if (isPromiseLike(instance)) await instance;
-        } catch (error) {
-          root.assertOpen();
-          reportReal(key, error);
-        }
-      }
-    }
-  } finally {
-    try {
-      await store.dispose();
-    } catch (error) {
-      reportReal(THROWAWAY, error);
-    }
-  }
-}
-
-/**
- * Report each key `provider` names as a dependency that nothing provides:
- * no registration (following aliases) and not one of `scopeKeys`.
- */
-function checkDeps(
-  resolution: Resolution,
-  provider: FactoryProvider,
-  key: Key,
-  scopeKeys: ReadonlySet<Key>,
-  report: (key: Key, error: unknown) => void,
-): void {
-  const { registry } = resolution;
-  for (const dep of provider.deps ?? []) {
-    if (scopeKeys.has(dep)) continue;
-    const found = registry.lookup(dep, undefined);
-    if (found?.kind === 'multi') {
-      report(
-        key,
-        new RegistrationError(
-          `${describeKey(dep)} has multi registrations, so ${describeKey(key)} can't take it as one dependency: register it with factory and getAll.`,
-          { sites: registry.sitesOf([key], undefined) },
-        ),
-      );
-      continue;
-    }
-    if (found === undefined) {
-      report(
-        key,
-        new NotRegisteredError(dep, [key], registry.sitesOf([key], undefined)),
-      );
-      continue;
-    }
-    try {
-      registry.assertAliasResolves(dep, scopeKeys);
-    } catch (error) {
-      report(key, error);
-    }
-  }
-}
-
-/** Thrown by a stand-in scope value when anything uses it. */
-class StandInError extends Error {
-  override name = 'StandInError';
-}
-
-/**
- * A stand-in for a scope value: reading or writing a named property throws
- * `StandInError`. Symbol properties read as missing, and it isn't a
- * thenable, so it can be stored, returned, awaited and checked for
- * disposal like any object without failing.
- */
-function standIn(key: Key): unknown {
-  const fail = (): never => {
-    throw new StandInError(
-      `${describeKey(key)} is a stand-in while the container is built; a real scope provides it.`,
-    );
-  };
-  return new Proxy(Object.create(null) as object, {
-    get: (_target, property) =>
-      typeof property === 'symbol' || property === 'then' ? undefined : fail(),
-    set: fail,
-    has: (_target, property) => (typeof property === 'symbol' ? false : fail()),
-    ownKeys: fail,
-    getOwnPropertyDescriptor: fail,
-    defineProperty: fail,
-    deleteProperty: fail,
-    getPrototypeOf: fail,
-    setPrototypeOf: fail,
-  });
-}
-
-/**
- * The failures in `error` that didn't come from a stand-in: none for a
- * `StandInError` or an error caused by one, each such member of an
- * `AggregateError` (several disposals failing together), else `error`.
- */
-function realErrors(error: unknown, seen = new Set<unknown>()): unknown[] {
-  if (error instanceof StandInError) return [];
-  if (!(error instanceof Error) || seen.has(error)) return [error];
-  seen.add(error);
-  if (error instanceof AggregateError && error.errors.length > 0) {
-    return (error.errors as unknown[]).flatMap((e) => realErrors(e, seen));
-  }
-  if (error.cause !== undefined && realErrors(error.cause, seen).length === 0) {
-    return [];
-  }
-  return [error];
 }
 
 /**

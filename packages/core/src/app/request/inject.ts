@@ -1,16 +1,7 @@
-import type { Key, Token } from '../../di/index.js';
+import type { Injected, Key } from '../../di/index.js';
 import { isKey } from '../../di/token.js';
 import { ApplicationError } from '../../errors.js';
 import type { Call } from './call.js';
-
-/** The services `keys` name, in order: what `inject` resolves for them. */
-export type Injected<K extends readonly Key[]> = {
-  -readonly [I in keyof K]: K[I] extends Token<infer T>
-    ? T
-    : K[I] extends abstract new (...args: never[]) => infer T
-      ? T
-      : unknown;
-};
 
 /** The keys `inject` put on the functions it made. */
 const KEYS = new WeakMap<object, readonly Key[]>();

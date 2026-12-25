@@ -90,7 +90,6 @@ export class Application<E extends HttpEngine = HttpEngine>
   readonly #configSource: ConfigSources;
   readonly #config: ConfigEntry[] = [];
   readonly #scopeKeys = new Set<Key>();
-  readonly #buildScoped: boolean;
   readonly #onMismatch: ResponseMismatch;
   #state: State = 'configuring';
   /** Whether `start` ran the start hooks, so `stop` runs the stopped hooks. */
@@ -125,7 +124,6 @@ export class Application<E extends HttpEngine = HttpEngine>
     const invalid = timeoutError(this.#stopTimeout);
     if (invalid !== undefined) throw invalid;
     this.#bodyLimit = parseBodyLimit(options.bodyLimit ?? BODY_LIMIT);
-    this.#buildScoped = options.buildScoped === true;
     this.#onMismatch = checkMismatch(options.onResponseMismatch ?? 'throw');
     this.#configSource = options.config ?? process.env;
     this.log = options.log ?? consoleLogger();
@@ -194,11 +192,10 @@ export class Application<E extends HttpEngine = HttpEngine>
   }
 
   /**
-   * Read the configuration, build the container (with the engine's
-   * request and response keys and the declared keys as scope values, and
-   * the scoped services too with `buildScoped`), check that every handler
-   * and interceptor key is registered, run the start hooks, start listening, log the address and run the ready
-   * hooks. If any step fails, the app is stopped (its container disposed),
+   * Read the configuration, check that every handler and interceptor key is
+   * registered, build the container (with the engine's request and response
+   * keys and the declared keys as scope values), run the start hooks, start
+   * listening, log the address and run the ready hooks. If any step fails, the app is stopped (its container disposed),
    * waiting at most `stopTimeout` for requests in flight, and the error is
    * rethrown; an error while stopping it is logged. An app starts once.
    */
@@ -249,22 +246,14 @@ export class Application<E extends HttpEngine = HttpEngine>
       RequestLog,
       ...this.#scopeKeys,
     ];
-    await this.container.build({
-      scopeKeys,
-      buildScoped: this.#buildScoped,
-    });
-    this.#trace(() =>
-      this.#buildScoped
-        ? 'Built the container, scoped services included'
-        : 'Built the container',
-    );
-    const appInterceptors = this.#routeScope.interceptors.flat();
     assertKeysRegistered(
       this.#table.routes,
-      appInterceptors,
+      this.#routeScope.interceptors.flat(),
       this.container,
       scopeKeys,
     );
+    await this.container.build({ scopeKeys });
+    this.#trace(() => 'Built the container');
     const dispatcher = this.#dispatcher();
     this.#hooksStarted = true;
     this.#traceHooks('start', this.#onStart);

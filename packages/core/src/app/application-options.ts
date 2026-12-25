@@ -48,15 +48,4 @@ export interface ApplicationOptions {
    * in its JSON form, so a `Date` is checked as its ISO string.
    */
   readonly onResponseMismatch?: ResponseMismatch;
-  /**
-   * Also build each scoped service once as the app starts, in a throwaway
-   * scope disposed right after, with a stand-in for the engine's request
-   * and response and for each `declareScopeValue` key, so that `start`
-   * finds the ones that can't be built.
-   * A service that uses a stand-in while it is built (reads the request,
-   * say) is skipped, since only a real request can build it. Off by
-   * default, since building a scoped service may have side effects, such
-   * as opening a connection.
-   */
-  readonly buildScoped?: boolean;
 }
