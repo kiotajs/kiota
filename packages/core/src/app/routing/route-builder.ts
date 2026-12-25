@@ -26,7 +26,6 @@ import {
   INPUTS,
   ROUTE_OPTIONS,
   assertDocs,
-  assertEngineOptions,
   assertInput,
   assertKnown,
   assertProblem,
@@ -143,7 +142,6 @@ export class RouteBuilder<
     assertInput(options);
     assertResponses(options.responses, "A route's");
     assertDocs(options.docs, DOC_OPTIONS, "A route's");
-    assertEngineOptions(options.engine, this.#host.engineOptions());
     const routeScope = this.#routeScope;
     const full = parsePath(joinPath(routeScope.prefix, path));
     const info: RouteInfo = Object.freeze({
@@ -158,7 +156,6 @@ export class RouteBuilder<
       path: full,
       handler: handler as HandlerLike<Engine<E>>,
       info,
-      options: options.engine,
       interceptors: [...routeScope.interceptors, own],
       exceptions: routeScope.exceptions,
     });

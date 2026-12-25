@@ -83,42 +83,14 @@ Fastify's hooks run around the application:
 3. `onSend` hooks get the body as it goes out: text, a `Buffer` or a stream. `preSerialization` hooks don't run, since
    the JSON is written by then.
 
-### Options for one route
+### Hooks for one route or group
 
-A plugin that has options for one route reads them from the route's `config`. Give it under the route's `engine`
-option, typed as the plugin types it:
+A plugin's options for one route, such as `config`, have no place on a kiota route. A hook made for one route or a
+group works as an [interceptor](interceptors.md) instead, which is a call away. That includes the hooks plugins make,
+such as `fastify.rateLimit` of `@fastify/rate-limit`:
 
 ```ts
 import rateLimit from '@fastify/rate-limit';
-import { Application } from '@kiotajs/core';
-import { FastifyEngine } from '@kiotajs/fastify';
-import { testClient } from '@kiotajs/testing';
-
-const engine = new FastifyEngine();
-engine.fastify.register(rateLimit, { global: false });
-
-const app = new Application(engine)
-  .get('/', () => 'home')
-  .post('/login', () => 'welcome', {
-    engine: { config: { rateLimit: { max: 1, timeWindow: '1 minute' } } },
-  });
-
-const client = await testClient(app);
-try {
-  console.log((await client.post('/login')).status); // 200
-  console.log((await client.post('/login')).status); // 429
-  console.log((await client.get('/')).status); // 200
-} finally {
-  await client.close();
-}
-```
-
-Hooks find it as `request.routeOptions.config`. It is always that of the route that answers the request, also when
-another route matches the same path.
-
-A hook made for one route or a group works as an [interceptor](interceptors.md) too, which is a call away:
-
-```ts
 import type { FastifyReply, FastifyRequest } from 'fastify';
 import {
   Application,
@@ -138,14 +110,22 @@ const hook =
     return call.response.sent ? undefined : next.handle(call);
   };
 
+const engine = new FastifyEngine();
+// Awaited, so that Fastify has loaded the plugin, and `rateLimit` is there.
+await engine.fastify.register(rateLimit, { global: false });
+const limit = engine.fastify.rateLimit({ max: 1, timeWindow: '1 minute' });
+const limited = hook((request, reply) =>
+  limit.call(engine.fastify, request, reply),
+);
+
 const members = hook((request) =>
   request.headers.authorization === 'Bearer secret'
     ? Promise.resolve()
     : Promise.reject(new HttpError(401)),
 );
 
-const app = new Application(new FastifyEngine())
-  .get('/', () => 'home')
+const app = new Application(engine)
+  .post('/login', () => 'welcome', { interceptors: [limited] })
   .group('/members', (group) => {
     group.intercept(members);
     group.get('/news', () => 'news');
@@ -153,14 +133,16 @@ const app = new Application(new FastifyEngine())
 
 const client = await testClient(app);
 try {
-  console.log((await client.get('/')).status); // 200
+  console.log((await client.post('/login')).status); // 200
+  console.log((await client.post('/login')).status); // 429
   console.log((await client.get('/members/news')).status); // 401
 } finally {
   await client.close();
 }
 ```
 
-The hooks that plugins make work the same way, such as `(request) => request.jwtVerify()` with `@fastify/jwt`.
+A hook on `engine.fastify` itself runs for every route. Its `request.routeOptions` is the route Fastify's router found,
+which may not be the one that answers when several match a path: kiota runs the first one added.
 
 ### Routes of your own
 

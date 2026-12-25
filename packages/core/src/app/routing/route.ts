@@ -1,4 +1,4 @@
-import type { EngineOptionsOf, HttpEngine } from '../engine.js';
+import type { HttpEngine } from '../engine.js';
 import type {
   RouteContract,
   RouteInputSchemas,
@@ -86,12 +86,6 @@ export interface RouteOptions<
    * `interceptors` do; it protects nothing.
    */
   readonly docs?: RouteDoc;
-  /**
-   * Settings only the app's engine knows, such as
-   * `{ config: { rateLimit: { max: 5 } } }` for Fastify's plugins on a
-   * `FastifyEngine`. An engine refuses one it doesn't know.
-   */
-  readonly engine?: EngineOptionsOf<E>;
 }
 
 /**

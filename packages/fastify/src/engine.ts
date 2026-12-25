@@ -33,13 +33,7 @@ import {
 import { refusal } from './errors.js';
 import { FastifyExchange, type BodyOptions } from './exchange.js';
 import { Payload } from './payload.js';
-import {
-  pathOf,
-  Router,
-  type FastifyRouteOptions,
-  type Match,
-  type Route,
-} from './router.js';
+import { pathOf, Router, type Match, type Route } from './router.js';
 import { send } from './send.js';
 
 /** The key of the current request, in each request's scope. */
@@ -137,8 +131,6 @@ export class FastifyEngine implements HttpEngine<FastifyRequest, FastifyReply> {
   readonly responseKey: Token<FastifyReply> = FastifyReplyKey;
   /** The Fastify instance, for anything the application doesn't cover. */
   readonly fastify: FastifyInstance;
-  /** What a route's `engine` option may set: see `FastifyRouteOptions`. */
-  readonly routeOptions: readonly (keyof FastifyRouteOptions)[] = ['config'];
   #log: Logger | undefined;
   #started = false;
   /** Whether Fastify began to load plugins, so has some to close. */
@@ -276,14 +268,6 @@ export class FastifyEngine implements HttpEngine<FastifyRequest, FastifyReply> {
       this.#refused(error, request, reply);
     });
     const router = new Router(this.#routes);
-    const routes = router.fastifyRoutes();
-    if (router.isContested) {
-      scope.addConstraintStrategy({
-        name: CLAIM,
-        storage: () => new Map(),
-        deriveConstraint: (request) => router.claim(request),
-      });
-    }
     const answer = (
       request: FastifyRequest,
       reply: FastifyReply,
@@ -295,15 +279,11 @@ export class FastifyEngine implements HttpEngine<FastifyRequest, FastifyReply> {
         this.#run(request, reply, params, (exchange) => route.handle(exchange));
       }
     };
-    for (const route of routes) {
+    for (const route of router.fastifyRoutes()) {
       scope.route({
         method: route.method,
         url: route.url,
         exposeHeadRoute: false,
-        ...(route.config === undefined ? {} : { config: route.config }),
-        ...(route.claim === undefined
-          ? {}
-          : { constraints: { [CLAIM]: route.claim } }),
         // After the hooks that plugins add to each route, such as
         // `@fastify/compress`'s decoder.
         preParsing: (request, _reply, stream, done) => {
@@ -473,9 +453,6 @@ export class FastifyEngine implements HttpEngine<FastifyRequest, FastifyReply> {
     (this.#log ?? console).error(message, error);
   }
 }
-
-/** The constraint that gives a contested route its own requests: see `Router.claim`. */
-const CLAIM = 'kiotaRoute';
 
 /** What the engine knows of a request. */
 interface RequestState {

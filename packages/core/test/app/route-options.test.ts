@@ -494,33 +494,8 @@ describe('Unknown options', () => {
     expect(() =>
       app().get('/', () => 'x', { middleware: [], docs: { summary: 's' } }),
     ).toThrow(
-      'A route has no option "middleware". The options are interceptors, body, query, params, responses, docs, engine.',
+      'A route has no option "middleware". The options are interceptors, body, query, params, responses, docs.',
     );
-  });
-
-  it('refuses engine options the engine does not take', async () => {
-    const options = { engine: { config: 1 } } as object;
-    expect(() => app().get('/', () => 'x', options)).toThrow(
-      'A route has engine options, but this engine takes none.',
-    );
-    const given: unknown[] = [];
-    class Configured extends FakeEngine {
-      readonly routeOptions = ['config'];
-      override route(route: Parameters<FakeEngine['route']>[0]): void {
-        given.push(route.options);
-        super.route(route);
-      }
-    }
-    await using configured = new Application(new Configured());
-    expect(() =>
-      configured.get('/', () => 'x', { engine: { confg: 1 } as never }),
-    ).toThrow('A route\'s engine has no option "confg". Did you mean config?');
-    expect(() =>
-      configured.get('/', () => 'x', { engine: 1 as never }),
-    ).toThrow("A route's engine options must be an object.");
-    configured.get('/', () => 'x', options).get('/plain', () => 'x');
-    await configured.start();
-    expect(given).toEqual([{ config: 1 }, undefined]);
   });
 
   it('says where an option that describes the route belongs', () => {

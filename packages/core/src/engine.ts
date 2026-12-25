@@ -6,7 +6,6 @@ export type {
   EngineExchange,
   EngineFallback,
   EngineRoute,
-  EngineOptionsOf,
   EngineStartOptions,
   HttpEngine,
   HttpMethod,
