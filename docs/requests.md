@@ -267,7 +267,8 @@ routes, and a unit test hands it a [`testCall`](testing.md) without faking the e
 `call.readRawBody()` resolves to the body's bytes exactly as they arrived (a `Uint8Array`, empty when there is no body),
 whether or not the body was read and checked too. A webhook's signature covers those bytes, and not the parsed value,
 which can differ in spacing or key order. It rejects with an `ApplicationError` when the engine didn't keep them: see
-[Raw request bodies](express.md#raw-request-bodies) for Express, and the [webhook recipe](recipes.md#webhooks).
+[Raw request bodies](express.md#raw-request-bodies) for Express, [Request bodies](fastify.md#request-bodies) for
+Fastify, and the [webhook recipe](recipes.md#webhooks).
 
 ## When the client goes away
 
@@ -306,8 +307,8 @@ await app.stop();
 When the error that ends the request is the signal's `reason` (what `fetch` and `signal.throwIfAborted()` reject with),
 the app ends the request quietly: there is nobody to answer, so it isn't logged as a failure or left to the engine, and
 `onResponse` hooks get it as `error` with no `status`. Any other error is handled as usual. The signal never aborts once
-the response is complete, nor on an engine that can't tell (`EngineExchange.signal` is optional; Express and
-`TestEngine` have it). In unit tests, `testCall({ signal })` takes the signal to use.
+the response is complete, nor on an engine that can't tell (`EngineExchange.signal` is optional; Express, Fastify
+and `TestEngine` have it). In unit tests, `testCall({ signal })` takes the signal to use.
 
 ## Details
 

@@ -1,6 +1,6 @@
 # Application API
 
-> **Packages:** `@kiotajs/core`, `@kiotajs/express`, `@kiotajs/testing`, `@kiotajs/openapi`
+> **Packages:** `@kiotajs/core`, `@kiotajs/express`, `@kiotajs/fastify`, `@kiotajs/testing`, `@kiotajs/openapi`
 
 The tables cover what an app author writes. Every export has its own documentation in the source, and [Writing an
 engine](engines.md) covers `HttpEngine` and the types around it.
@@ -57,6 +57,15 @@ request and response, `ExpressModule` is `Module<ExpressEngine>` (so `app.engine
 interceptor, for a group or a route (see [On a group or a route](express.md#on-a-group-or-a-route)). `keepRawBody` is a
 body parser's `verify` option that keeps the bytes for `call.readRawBody` (see [Raw request
 bodies](express.md#raw-request-bodies)).
+
+## `new FastifyEngine(options?)`
+
+`options` are Fastify's server options, such as `bodyLimit`, `https`, `keepAliveTimeout`, `trustProxy` and `logger`,
+without the few that would change what kiota's paths and errors promise (see [Options](fastify.md#options)).
+
+`FastifyEngine` also has `fastify`, the Fastify instance, for plugins and hooks. `FastifyRequestKey` and
+`FastifyReplyKey` are the tokens for the current request and reply, `FastifyModule` is `Module<FastifyEngine>` (so
+`app.engine` is the `FastifyEngine`), and `FastifyRoutes<Prefix>` is `Routes<Prefix, FastifyEngine>`.
 
 ## `@kiotajs/openapi`
 

@@ -4,7 +4,7 @@
 > `engineChecks`
 
 An `Application` doesn't serve HTTP itself: an engine does, through the `HttpEngine` interface. `ExpressEngine`, in
-`@kiotajs/express`, is one. This page is for writing another, on another server. To build an app, start with [Creating a
+`@kiotajs/express`, and `FastifyEngine`, in `@kiotajs/fastify`, are two. This page is for writing another, on another server. To build an app, start with [Creating a
 project](getting-started.md) instead.
 
 An engine implements `HttpEngine<Req, Res>`, where `Req` and `Res` are its server's own request and response objects.
@@ -39,9 +39,9 @@ state a request needs (such as its abort signal) in one place:
 
 `route.handle` and the fallback's `handle` run the whole request on the application's side, scope included, and reject
 when it fails. That can happen after the response was sent, when the request's scope fails to dispose: then report the
-error without touching the response. Otherwise answer it the server's way, such as with a `500` (`ExpressEngine` sends
+error without touching the response. Otherwise answer it the server's way, such as with a `500` (`ExpressEngine` and `FastifyEngine` send
 Problem Details, as the app does for an `HttpError`). Either way, report the errors no caller gets back to
-`options.log`, the application's logger, given to `start`: `ExpressEngine` logs both with `log.error`. An engine that
+`options.log`, the application's logger, given to `start`: they log both with `log.error`. An engine that
 hands errors back to a caller, as `TestEngine` rejects its calls, needn't log them.
 
 After a request's handling, the application awaits `finished()` before it runs `onResponse` hooks and disposes the
@@ -65,7 +65,8 @@ interceptors set, its exception handlers and its response hooks. The same goes f
 route runs: pass it to the fallback as an `HttpError` rather than answer it.
 
 `TestEngine` in `@kiotajs/testing` (`packages/testing/src/engine.ts`) is a complete in-memory engine, about 350 lines
-with its `TestExchange`, and `packages/express/src/engine.ts` is a full one on a real server.
+with its `TestExchange`, and `packages/express/src/engine.ts` and `packages/fastify/src/engine.ts` are full
+ones on real servers.
 
 ## Helpers
 
@@ -84,12 +85,24 @@ app's work itself:
   returns it with `headers()`, what its `setHeader` and `appendHeader` gave. `testCall` is made with it, so a unit test's call behaves as a
   request's.
 
+For an engine on a `node:http` server, it has what `ExpressEngine` and `FastifyEngine` share:
+
+| Helper                                                   | What it does                                                                                                                                                                                                                                              |
+| -------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `new ServerConnections(server)`                          | Follows a server's connections, for `stop`: make it before the server listens, call `track(request, response)` for each request before anything answers it, and `stop(timeout)` closes idle and unused connections, waits for the others, then cuts them. |
+| `requestHeaders(request)`, `requestQuery(url)`           | The `headers` and `query` of a `RequestView`.                                                                                                                                                                                                             |
+| `hasBody(request)`                                       | Whether the request has a body, by its headers.                                                                                                                                                                                                           |
+| `asBuffer(body)`, `asStream(body)`                       | A reply's body as a `Buffer`, if it is bytes, or as a Node.js stream, if it is a stream or a `Blob`; otherwise `undefined`.                                                                                                                               |
+| `discardStream(stream)`                                  | Destroys a stream that won't be sent, whatever error it has.                                                                                                                                                                                              |
+| `responseFinished(response)`, `responseSignal(response)` | The exchange's `finished()` and `signal()`.                                                                                                                                                                                                               |
+| `toHttpError(error)`, `toClientHttpError(error)`         | An error a server's middleware or plugins threw, as the `HttpError` to answer it with: the second only when it is the client's, with a `4xx` `status` or `statusCode`, and `undefined` otherwise.                                                         |
+
 ## Checking an engine
 
-`engineChecks` in `@kiotajs/testing` turns the rules above into checks to run with your test runner: routing (`HEAD` and
+`engineChecks` in `@kiotajs/testing` turns the rules above into checks to run with your test runner: routing (its order, `HEAD` and
 malformed paths included) and the fallback, JSON types and others, malformed and unread bodies, streams, repeated headers, and the exchange's `readRequest`, `readBody`, `respond`, `headersSent`, `statusCode`, `finished` and `signal`,
 errors the app leaves to the engine, and `stop` (waiting for requests in flight, and closing them after `timeout`). Each
-check starts an application on a new engine from `create` and stops it. `ExpressEngine` and `TestEngine` pass them all.
+check starts an application on a new engine from `create` and stops it. `ExpressEngine`, `FastifyEngine` and `TestEngine` pass them all.
 
 ```ts no-run
 import { describe, it } from 'vitest';

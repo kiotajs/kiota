@@ -131,7 +131,7 @@ try {
 A function that adds a group's routes can live in a file of its own. Type its argument with the group's prefix, and its
 handlers see the prefix's parameters: `Routes<Prefix>` from `@kiotajs/core` for a helper that works on any engine, or
 `ExpressRoutes<Prefix>` from `@kiotajs/express` (short for `Routes<Prefix, ExpressEngine>`), which also types
-`call.request` and `call.response` as Express's. A helper typed for one prefix doesn't compile under another, so it
+`call.request` and `call.response` as Express's (`FastifyRoutes<Prefix>` from `@kiotajs/fastify` does for Fastify's). A helper typed for one prefix doesn't compile under another, so it
 can't be mounted where its parameters don't exist:
 
 - With the full prefix, such as `ExpressRoutes<'/admin/shops/:shopId'>`, for a helper mounted in one place. Inside
@@ -244,6 +244,6 @@ for (const route of app.routes()) {
   has routes for other methods, through the app's interceptors.
 - `start` builds the container with the engine's request and response keys as `scopeKeys`, so an alias to the
   request is not reported as missing.
-- `HEAD` and `OPTIONS` have no shortcuts: `app.route('OPTIONS', path, handler)` adds one. On Express, a `HEAD` request
-  runs the `GET` route, and an `OPTIONS` request is answered with an `Allow` header unless a route answers it (see
-  [Express engine](express.md#head-and-options)).
+- `HEAD` and `OPTIONS` have no shortcuts: `app.route('OPTIONS', path, handler)` adds one. A `HEAD` request
+  runs the `GET` route, and an `OPTIONS` request that no route answers gets an `Allow` header: with a `200` on Express
+  (see [Express engine](express.md#head-and-options)), and with a `405` on Fastify.

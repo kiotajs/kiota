@@ -181,8 +181,8 @@ enclosing group's, then the route's own.
 ## Unmatched requests and engine middleware
 
 The app's interceptors also run for requests no route matched, around the [404](errors.md). For middleware that must see
-every request before routing, such as static files or CORS, use the engine's own (for Express, see [Express
-engine](express.md#middleware)).
+every request before routing, such as static files or CORS, use the engine's own: [Express
+middleware](express.md#middleware), or [Fastify plugins and hooks](fastify.md#plugins-and-hooks).
 
 To see the response actually sent, such as its status for logs, use a [response hook](responses.md#response-hooks):
 an interceptor only sees what the handler returned or threw.

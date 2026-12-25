@@ -16,6 +16,11 @@ import {
   type ExpressModule,
 } from '@kiotajs/express';
 import {
+  FastifyEngine,
+  FastifyRequestKey,
+  type FastifyModule,
+} from '@kiotajs/fastify';
+import {
   engineChecks,
   testCall,
   testClient,
@@ -65,6 +70,20 @@ const hello: ExpressModule = (app) => {
   app.config(new ConfigKey('Port', (source) => Number(source.PORT)));
 };
 const app = new Application(new ExpressEngine()).install(hello);
+
+const addresses: FastifyModule = (fastifyApp) => {
+  fastifyApp.engine.fastify.addHook('onRequest', (request, reply, done) => {
+    reply.header('x-ip', request.ip);
+    done();
+  });
+  fastifyApp.get('/ip', ({ request, response, scope: requestScope }) => {
+    response.code(202);
+    return request.ip === requestScope.get(FastifyRequestKey).ip;
+  });
+};
+export const onFastify = new Application(
+  new FastifyEngine({ bodyLimit: 1_000, trustProxy: true }),
+).install(addresses);
 
 export async function run(): Promise<void> {
   await using client = await testClient(app);

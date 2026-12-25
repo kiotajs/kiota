@@ -64,7 +64,7 @@ replacing the standard ones), `options.cause` keeps the cause, and `options.head
 (`content-type` stays `application/problem+json`).
 The conversion happens outside every interceptor, so an interceptor can catch an `HttpError` from `next.handle(call)`
 and return something else, such as a custom 404 page. Any other error goes to the engine, which reports it its own way
-(for Express, see [Express engine](express.md#errors)).
+(see [Express engine](express.md#errors) and [Fastify engine](fastify.md#errors)).
 
 ## Exception handlers
 

@@ -12,8 +12,8 @@ project](getting-started.md).
 the hooks, and owns a [container](di/README.md) (`app.container`). It is configured first, then started once and
 stopped once (see [Lifecycle](lifecycle.md)).
 
-**Engine.** The application doesn't serve HTTP itself. An engine does: `ExpressEngine` serves it with Express 5, and
-`TestEngine` serves it in memory for tests. The core speaks to every engine through one interface, `HttpEngine`, so the
+**Engine.** The application doesn't serve HTTP itself. An engine does: `ExpressEngine` serves it with Express 5,
+`FastifyEngine` with Fastify 5, and `TestEngine` in memory for tests. The core speaks to every engine through one interface, `HttpEngine`, so the
 same application runs on any of them (see [Writing an engine](engines.md)).
 
 **Container and scope.** The container builds your services and hands each one the services it needs. A service is a
@@ -51,7 +51,7 @@ metadata (see [Modules and plugins](modules.md)).
    invalid. Then the handler runs. If it is a service, it is resolved from the request's scope.
 5. What the handler returns travels back out through the interceptors, which can change it.
 6. If anything threw, the matching exception handler answers it, or an `HttpError` becomes Problem Details. Any other
-   error goes to the engine, which answers it its own way: Express sends Problem Details, with the error's `4xx` status
+   error goes to the engine, which answers it its own way: Express and Fastify send Problem Details, with the error's `4xx` status
    or a `500`.
 7. The engine sends the response: the value, or `204 No Content` for nothing. A handler that responded itself through
    the engine's response (returning `respondsItself` when it does so later) has nothing sent for it.

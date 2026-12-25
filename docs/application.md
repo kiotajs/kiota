@@ -4,8 +4,8 @@
 
 `Application` turns the [DI container](di/README.md) into an HTTP server: it owns a container, gives each request its
 own scope, runs your routes through interceptors, and closes everything again on shutdown. It doesn't serve HTTP
-itself. An engine does that: `ExpressEngine` serves an application with Express 5, and any server can take its place by
-implementing `HttpEngine` (see [Writing an engine](engines.md)).
+itself. An engine does that: `ExpressEngine` serves an application with Express 5, `FastifyEngine` with Fastify 5, and
+any server can take their place by implementing `HttpEngine` (see [Writing an engine](engines.md)).
 
 The core has no dependencies and never imports an engine, so an app on another engine doesn't install Express.
 `packages/core/test/entry-points.test.ts` keeps it that way.
@@ -68,11 +68,17 @@ Settings of your own, such as a database URL, come from [Configuration](configur
 | Engine          | Package            | Serves the app with                                                                        |
 | --------------- | ------------------ | ------------------------------------------------------------------------------------------ |
 | `ExpressEngine` | `@kiotajs/express` | Express 5, over real HTTP. See [Express engine](express.md).                               |
+| `FastifyEngine` | `@kiotajs/fastify` | Fastify 5, over real HTTP. See [Fastify engine](fastify.md).                               |
 | `TestEngine`    | `@kiotajs/testing` | Nothing: requests are calls in memory. See [Testing](testing.md#testing-without-a-server). |
 
 Code written against `Call`, `Module` and the other core types with no engine named runs on any engine. Code that
 needs the engine's own request or response names the engine, such as `Call<ExpressEngine>` or `ExpressModule`, and
 `call.request` and `call.response` are then typed as Express's.
+
+Choose Express for its middleware and the code you already have, and Fastify for its plugins, such as
+[`@fastify/websocket`](https://github.com/fastify/fastify-websocket) or
+[`@fastify/multipart`](https://github.com/fastify/fastify-multipart). The routes are the same on both, so you can change
+your mind.
 
 ## What's next
 

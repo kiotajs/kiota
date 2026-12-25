@@ -5,7 +5,7 @@
 An app has a logger, `app.log`: an object with `trace`, `debug`, `info`, `warn` and `error`, from the most detailed
 level to the most severe, each taking a message and any data. The app logs the address it listens on and the errors an
 [exception handler](errors.md#exception-handlers) answered with a server error status (`5xx`), such as with
-`app.exception(Error, 500)`, and its engine logs the errors no one else can answer: for Express, one no error handler
+`app.exception(Error, 500)`, and its engine logs the errors no one else can answer: for Express and Fastify, one no error handler
 answered (the client got a `500`) and one after the response was complete, such as a scoped service failing to dispose.
 The container holds the logger under the `Log` key, so services can depend on it.
 

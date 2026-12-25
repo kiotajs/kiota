@@ -18,6 +18,7 @@ so the examples stay true to the code.
 
 - [Creating a server](application.md): `Application`, its options, and the engine that serves it.
 - [Express engine](express.md): serving an application with Express 5.
+- [Fastify engine](fastify.md): serving an application with Fastify 5.
 - [Modules and plugins](modules.md): splitting an application into features.
 - [Configuration](configuration.md): typed, validated settings from the environment.
 - [Lifecycle](lifecycle.md): starting, stopping, graceful shutdown and lifecycle hooks.

@@ -47,7 +47,7 @@ try {
 
 Setting a name again replaces its value; names ignore case. A header the response sets itself wins: a `reply`'s
 `headers`, an `HttpError`'s `headers`, Problem Details' `content-type`, or one the handler set on `call.response` (on an
-engine with `getHeader`, such as Express and `TestEngine`). A name or value the engine couldn't send, such as one with a
+engine with `getHeader`, such as Express, Fastify and `TestEngine`). A name or value the engine couldn't send, such as one with a
 line break or a character beyond Latin-1, throws where it is set, and so do `content-length` and `transfer-encoding`,
 which the engine sets for each body. A `content-type` set this way goes on every response that doesn't set its own, JSON
 ones included, so set it only where that is what you want. The headers aren't sent by a handler that responds itself
@@ -132,8 +132,8 @@ try {
 }
 ```
 
-How an engine turns a value into a body is up to the engine: see [the Express engine](express.md) for Express's
-rules.
+How an engine turns a value into a body is up to the engine: see [the Express engine](express.md#responses) and [the
+Fastify engine](fastify.md#responses), whose rules are the same.
 
 ## Check responses against their schemas
 

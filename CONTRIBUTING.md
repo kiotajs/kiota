@@ -55,6 +55,8 @@ with `await using`.
       `params.ts` (path parameter types), `reply.ts` (`Reply`, `HttpError`), `request.ts` (`RequestView`, reading the
       query), `schema.ts` (`Schema` and running one), `stream.ts`, `json-value.ts` (a body as its JSON)
     - `config.ts` (`ConfigKey`, `readConfig`) and `engine.ts` (the `HttpEngine` interface)
+    - `node/`: what engines on a `node:http` server share, exported by `@kiotajs/core/engine`: `connections.ts` (stopping),
+      `message.ts` (requests and responses), `body.ts` (bodies to send) and `errors.ts`
     - `request/`: answering one request: `call.ts` (`Call`) and `headers.ts` (the headers it adds), `contract.ts` (what a
       route promises), `handlers.ts` (the types of handlers, interceptors and hooks), `service.ts`, `inject.ts`,
       `exceptions.ts`, `responses.ts` (checking what is sent), and `pipeline.ts`, which runs them all
@@ -67,6 +69,8 @@ with `await using`.
     internal modules out of the published types and `entry-points.test.ts` keeps the core free of dependencies
 - `packages/express/` (`@kiotajs/express`): `ExpressEngine` and the `ExpressRequest`/`ExpressResponse` tokens; its tests
   run over real HTTP, with `engineChecks` and `testClient`
+- `packages/fastify/` (`@kiotajs/fastify`): `FastifyEngine` (`engine.ts`), with `router.ts` (kiota's routes on Fastify's
+  router), `exchange.ts` (reading a request) and `send.ts` (sending a reply); tested the same way
 - `packages/testing/` (`@kiotajs/testing`): `testClient`, `testCall`, `testLogger`, the in-memory `TestEngine` and `engineChecks`
   (`conformance.ts`), the behaviours every engine must have
 - `packages/openapi/` (`@kiotajs/openapi`): `buildOpenApi` (`document.ts`), the `openapi` module (`module.ts`) and

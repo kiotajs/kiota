@@ -194,7 +194,7 @@ try {
 ```
 
 The middleware sets the headers on errors too: an `HttpError`'s Problem Details and the app's 404 are sent through the
-same Express response.
+same Express response. On Fastify, [`@fastify/cors`](fastify.md#plugins-and-hooks) does all of this.
 
 ### Origins from configuration
 
@@ -249,8 +249,8 @@ An `ExpressModule` installs only on an app whose engine is known to be an `Expre
 
 ## Security headers
 
-The same goes for security headers. [`helmet`](https://www.npmjs.com/package/helmet) sets a sensible set of them and
-removes `X-Powered-By`. The engine's default Express app doesn't send `X-Powered-By` anyway; an app you pass to
+The same goes for security headers. [`helmet`](https://www.npmjs.com/package/helmet) (`@fastify/helmet` on Fastify)
+sets a sensible set of them and removes `X-Powered-By`. The engine's default Express app doesn't send `X-Powered-By` anyway; an app you pass to
 `new ExpressEngine({ express: app })` does until you call `app.disable('x-powered-by')`.
 
 ```ts
@@ -388,7 +388,7 @@ complete recipe, with the wait that lets a load balancer stop sending traffic be
 A payment gateway or a code host signs each webhook with a shared secret: an HMAC of the body's bytes, sent in a header.
 Check it against `call.readRawBody()`, the bytes as they arrived, not the parsed body, which can differ in spacing or key
 order. [Raw request bodies](express.md#raw-request-bodies) says when `ExpressEngine` keeps the bytes: its default app
-does for JSON. An interceptor on the webhook routes keeps the check in one place, and answers `401` when it fails.
+does for JSON, as `FastifyEngine` [does](fastify.md#request-bodies). An interceptor on the webhook routes keeps the check in one place, and answers `401` when it fails.
 
 ```ts
 import { createHmac, timingSafeEqual } from 'node:crypto';

@@ -126,7 +126,7 @@ starts and after it stops; `stop` waits for the calls in flight. A handler that 
 fields, `sent` included, through `call.response` (`TestResponse`), and the request and response are in each scope under
 `TestEngineRequest` and `TestEngineResponse`. `stop({ timeout })` rejects the calls still running after the timeout, as
 a server closes their connections. Use `testClient` with the real engine when what the engine does matters: encoding,
-Express middleware, real HTTP.
+Express middleware or Fastify plugins, real HTTP.
 
 ## Checking the log
 
