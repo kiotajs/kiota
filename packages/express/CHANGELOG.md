@@ -1,5 +1,74 @@
 # @kiotajs/express
 
+## 0.13.0
+
+### Minor Changes
+
+- [#67](https://github.com/kiotajs/kiota/pull/67) [`c2d9b85`](https://github.com/kiotajs/kiota/commit/c2d9b85fade65a3b160a1c04f9037aefa404b5f3) Thanks [@augusito](https://github.com/augusito)! - **The API is tidied for 1.0.** Options come before the handler, only `Application` knows its engine, loggers work as pino's do, and `start` finds wiring mistakes before it builds anything.
+
+  To upgrade, move each route's options with the script below, in your project, which needs `typescript` installed. It lists the calls it isn't sure of. Then follow the table, and the compiler.
+
+  ```sh
+  curl -O https://raw.githubusercontent.com/kiotajs/kiota/main/codemods/route-options.mjs
+  node route-options.mjs src test
+  ```
+
+  | Before                                                                                | Now                                                                                                                         |
+  | ------------------------------------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------- |
+  | `app.get(path, handler, options)`, and `route`, `post`, `put`, `patch`, `delete`      | `app.get(path, options, handler)`                                                                                           |
+  | `call.request`, `call.response`                                                       | `inject([ExpressRequestKey, ExpressResponseKey], (request, response, call) => ...)`, or `call.scope.get(ExpressRequestKey)` |
+  | `Call<HttpEngine, { id: string }>`                                                    | `Call<{ params: { id: string } }>`                                                                                          |
+  | `Call<HttpEngine, Params, { body: User }>`                                            | `Call<{ input: { body: User } }>`                                                                                           |
+  | `Handler<ExpressEngine>`, `Interceptor<ExpressEngine>`, `ExceptionHandler<Err, E>`... | `Handler`, `Interceptor`, `ExceptionHandler<Err>`                                                                           |
+  | `ExpressModule`, `Module<E>`, and `app.engine` in a module                            | `Module`. A module that needs the Express app takes it: `cors(engine.express)`                                              |
+  | `ExpressRoutes<Prefix>`, `Routes<Prefix, E>`                                          | `RouteGroup<Prefix>`                                                                                                        |
+  | `ExpressRequest`, `ExpressResponse`                                                   | `ExpressRequestKey`, `ExpressResponseKey`                                                                                   |
+  | `Log`, `RequestLog`, `StopSignal`                                                     | `LoggerKey`, `RequestLoggerKey`, `StopSignalKey`                                                                            |
+  | `TestEngineRequest`, `TestEngineResponse`                                             | `TestRequestKey`, `TestResponseKey`                                                                                         |
+  | `log.info('Paid', { id })`                                                            | `log.info({ id }, 'Paid')`                                                                                                  |
+  | `log.error('Paying failed:', error)`                                                  | `log.error({ err: error }, 'Paying failed')`                                                                                |
+  | An adapter over pino                                                                  | The pino logger itself: `new Application(engine, { log: pino() })`                                                          |
+  | `testLogger().entries[0].data`, a list                                                | `.fields`, an object, with an error under `err`                                                                             |
+  | `testCall<ExpressEngine>({ request })`                                                | `call.scope.value(ExpressRequestKey, request)` on a `testCall()`                                                            |
+  | `buildScoped: true`, of `Application` and `container.build`                           | Nothing: name what a scoped service needs, `factory(key, [Database], (db) => ...)`, and `build` checks it                   |
+  | `createCall`, `parsePath`, `logLevels`, `RequestOf`... in `@kiotajs/core/engine`      | `testCall` to make a call, `RouteInfo.segments` for a parsed path                                                           |
+
+  New:
+
+  - `call.route` is the route that answers the request, as `app.routes()` lists it: `call.route?.path` labels a metric, and `call.route?.docs` tells an interceptor what the route says of itself. A route has its path in `segments` too.
+  - `CallKey` is the key of the request's call in its scope, for scoped services.
+  - `factory(key, deps, factory)` registers a factory that names what it needs, and gets it as arguments.
+  - `container.build`, and so `start`, first follows the keys that classes, factories and aliases name, scoped ones included, without running any of your code. When one is missing, loops, or is scoped under a singleton, it stops there: no database is opened for an app that can't start.
+  - The error for a singleton that needs a scoped service says which one to register as scoped.
+
+- [#66](https://github.com/kiotajs/kiota/pull/66) [`d0d6cb2`](https://github.com/kiotajs/kiota/commit/d0d6cb230517fe1621bb841f5b6c68b15fb176c1) Thanks [@augusito](https://github.com/augusito)! - **An application behaves the same on every engine.** The core now matches routes, reads request bodies, answers `404`, `405` and `OPTIONS`, and encodes responses, which each engine did its own way before. An engine only moves requests and responses.
+
+  New:
+
+  - `NodeEngine`, from `@kiotajs/core/node`, serves an application with the HTTP server of Node.js alone: `new Application(new NodeEngine())`.
+  - The `bodyLimit` option of `Application`, and of a route, sets the largest request body it reads: `{ bodyLimit: '10mb' }`. It is 1 MiB by default.
+  - `TestEngine` answers as a server does: `405` and `OPTIONS`, body limits, content types, and bodies as a client reads them.
+
+  Changed for an app on Express:
+
+  - `new ExpressEngine({ bodyLimit })` is gone: use the application's `bodyLimit`. The default was 100 KB.
+  - An `OPTIONS` request that nothing else answers gets a `204`, where Express sent a `200` with the methods as its body. Its `Allow` header stays.
+  - A JSON body that is compressed (it has a `content-encoding`), or in a charset other than UTF-8, is a `415`. One with a `__proto__` or `constructor.prototype` key is a `400`. To accept them, parse the body with `middleware(express.json())`.
+  - Responses have no `ETag`, and a conditional `GET` is no longer answered with a `304`. Express settings such as `json spaces`, `json replacer`, `etag` and `case sensitive routing` don't apply to what the application answers.
+  - The first route added that matches a request answers it, whatever Express's routing settings say.
+  - A status that isn't one of a response, such as `reply(999)`, throws, and so does an `HttpError` whose status isn't from 400 to 599.
+
+  Changed for tests on `TestEngine`: a response's `headers` include the `content-type`, by lower-case name, and `body` is what a client reads: the value of JSON (a `Date` is a string), a string for text, and otherwise a `Uint8Array`. A request has a `url` in place of `path`, `params` and `query`, and `engine.routes` is gone (use `app.routes()`).
+
+  Changed for engine authors: `HttpEngine` is now `requestKey`, `responseKey`, `start(app, options)` and `stop(options)`, and an engine gives `app.handle` an `HttpExchange` for each request. `EngineExchange`, `EngineRoute`, `EngineStartOptions`, `matchPath` and `isJsonType` are gone, the helpers for a `node:http` server are in `@kiotajs/core/node`, and `engineChecks` is in `@kiotajs/testing/engine`, with more checks. The app calls `stop` after a start that failed too. See [Writing an engine](https://github.com/kiotajs/kiota/blob/main/docs/engines.md).
+
+### Patch Changes
+
+- [#62](https://github.com/kiotajs/kiota/pull/62) [`98301f0`](https://github.com/kiotajs/kiota/commit/98301f08d35e54c1138da6dbf0346e1da86ae654) Thanks [@augusito](https://github.com/augusito)! - - A request that a client sent without waiting for the answer to its previous one on the same connection now ends when the client goes away: its `call.signal` aborts, its response hooks run and its scope is disposed. On Express, all of that never happened if the previous answer was still to come.
+  - A `204`, `205` or `304` is sent without the body returned with it, on every engine: a stream returned with a `205` was sent on Express.
+- Updated dependencies [[`c2d9b85`](https://github.com/kiotajs/kiota/commit/c2d9b85fade65a3b160a1c04f9037aefa404b5f3), [`df4accd`](https://github.com/kiotajs/kiota/commit/df4accdc496015dd6f646b6c84ca86f22235da70), [`d0d6cb2`](https://github.com/kiotajs/kiota/commit/d0d6cb230517fe1621bb841f5b6c68b15fb176c1), [`98301f0`](https://github.com/kiotajs/kiota/commit/98301f08d35e54c1138da6dbf0346e1da86ae654)]:
+  - @kiotajs/core@0.13.0
+
 ## 0.12.0
 
 ### Patch Changes
