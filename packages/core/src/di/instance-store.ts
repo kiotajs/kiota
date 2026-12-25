@@ -7,7 +7,7 @@ import {
 } from './disposal.js';
 import type { DependencyStep } from './dependency-path.js';
 import { DisposedError } from './errors.js';
-import { isPromiseLike } from './guards.js';
+import { isObject, isPromiseLike } from './guards.js';
 import type { Observers } from './observers.js';
 import type { FactoryProvider, Registration } from './registration.js';
 import type { Key } from './token.js';
@@ -23,6 +23,9 @@ export interface StoreContext {
  * instances it cached, the ones it must dispose, and, for a scope, its own
  * registrations. A root store also tracks its open scopes, so disposing the
  * container disposes them first.
+ *
+ * Every request opens a scope, and few use all of this, so the collections
+ * most of them leave empty are made when first needed.
  */
 export class InstanceStore {
   /** Values only this scope sees. Unused in the root. */
@@ -30,15 +33,15 @@ export class InstanceStore {
   /** Cached singleton or scoped instances (a promise, for an async one). */
   readonly instances = new Map<FactoryProvider, unknown>();
   /** Providers whose factory is running, to catch re-entrant creation. */
-  readonly building = new Set<FactoryProvider>();
+  building: Set<FactoryProvider> | undefined;
   /** The step each async instance that hasn't settled is built in, to catch cycles of them. */
-  readonly settling = new Map<FactoryProvider, DependencyStep>();
+  settling: Map<FactoryProvider, DependencyStep> | undefined;
   /** Instances to dispose, in creation order. */
   readonly #owned: Owned[] = [];
   /** Async instances that have not settled yet. */
-  readonly #pending = new Set<Promise<void>>();
+  #pending: Set<Promise<void>> | undefined;
   /** Open scopes, oldest first, disposed before this store's own instances. Unused in a scope. */
-  readonly #scopes = new Set<InstanceStore>();
+  #scopes: Set<InstanceStore> | undefined;
   #disposal: Promise<void> | undefined;
 
   constructor(
@@ -46,7 +49,7 @@ export class InstanceStore {
     private readonly context: StoreContext,
     private readonly parent?: InstanceStore,
   ) {
-    if (parent) parent.#scopes.add(this);
+    if (parent) (parent.#scopes ??= new Set()).add(this);
   }
 
   assertOpen(): void {
@@ -73,9 +76,10 @@ export class InstanceStore {
         }
       },
     );
-    this.#pending.add(settled);
+    const pending = (this.#pending ??= new Set());
+    pending.add(settled);
     void settled.then(() => {
-      this.#pending.delete(settled);
+      pending.delete(settled);
     });
   }
 
@@ -85,9 +89,19 @@ export class InstanceStore {
    * was registered as a value, even if a factory returns it.
    */
   #adopt(instance: unknown, provider: FactoryProvider): void {
-    if (this.context.ownership.claim(instance, provider.dispose)) {
-      this.#owned.push({ instance, provider });
+    if (!this.context.ownership.claim(instance, provider.dispose)) return;
+    if (isObject(instance) && this.#isOwnValue(instance)) return;
+    this.#owned.push({ instance, provider });
+  }
+
+  /** Whether `instance` was registered with this scope as a value. */
+  #isOwnValue(instance: object): boolean {
+    for (const registration of this.registrations.values()) {
+      if (registration.kind === 'value' && registration.value === instance) {
+        return true;
+      }
     }
+    return false;
   }
 
   /**
@@ -105,7 +119,7 @@ export class InstanceStore {
     try {
       errors.push(...(await this.#disposeScopes()));
       // Let async instances settle so that what they resolve to is disposed too.
-      await Promise.all(this.#pending);
+      if (this.#pending) await Promise.all(this.#pending);
       this.instances.clear();
       errors.push(
         ...(await disposeOwned(
@@ -114,7 +128,7 @@ export class InstanceStore {
         )),
       );
     } finally {
-      if (this.parent) this.parent.#scopes.delete(this);
+      if (this.parent) this.parent.#scopes?.delete(this);
     }
     throwDisposalErrors(errors, this.label);
   }
@@ -122,7 +136,7 @@ export class InstanceStore {
   /** Scopes first, newest first: their services may use the singletons. */
   async #disposeScopes(): Promise<unknown[]> {
     const errors: unknown[] = [];
-    for (const scope of [...this.#scopes].reverse()) {
+    for (const scope of [...(this.#scopes ?? [])].reverse()) {
       if (scope.#disposal !== undefined) {
         // Already disposing: wait for it, but its caller gets its errors.
         await scope.#disposal.catch(() => undefined);

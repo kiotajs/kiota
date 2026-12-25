@@ -100,7 +100,6 @@ export class Registry {
       );
     }
     if (scope.registrations.has(key)) throw this.#conflict(key, scope);
-    this.ownership.reserve(value);
     scope.registrations.set(key, { kind: 'value', value });
   }
 

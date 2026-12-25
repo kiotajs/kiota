@@ -182,8 +182,11 @@ export interface EngineCall<C> {
   headers(): ResponseHeaders;
 }
 
-/** What the pipeline needs to know of a call it made: its signal, once read. */
+/** What a call's getters read its request through, and what they read so far. */
 export interface CallState {
+  readonly source: CallSource;
+  view?: RequestView;
+  /** Once read: the pipeline tells by it whether an error is the client leaving. */
   signal?: AbortSignal;
 }
 
@@ -235,12 +238,10 @@ export function makeCall<Req, Res>(
   readonly state: CallState;
 } {
   const headers = new CallHeaders();
-  const state: CallState = {};
+  const state: CallState = { source };
   let body: Promise<unknown> | undefined;
   let raw: Promise<Uint8Array> | undefined;
-  let view: RequestView | undefined;
-  const read = (): RequestView => (view ??= source.readRequest());
-  const call: CallOf<Req, Res> = {
+  const call: Omit<CallOf<Req, Res>, Getter> = {
     request: source.request,
     response: source.response,
     scope,
@@ -255,32 +256,56 @@ export function makeCall<Req, Res>(
     addLogFields: (fields) => {
       log.add(fields);
     },
-    get method() {
-      return read().method;
-    },
-    get path() {
-      return read().path;
-    },
-    get params() {
-      return read().params;
-    },
-    get query() {
-      return read().query;
-    },
-    get headers() {
-      return read().headers;
-    },
-    get signal() {
-      return (state.signal ??=
-        source.signal?.() ?? new AbortController().signal);
-    },
     readBody: async <T>(schema: Schema<T>): Promise<T> => {
       body ??= Promise.resolve(source.readBody());
       return validate(await body, schema, 'The request body is invalid.', []);
     },
     readRawBody: () => (raw ??= readRawBody(source)),
   };
-  return { call, headers, state };
+  Object.defineProperty(call, STATE, { value: state });
+  for (const [name, getter] of GETTERS) {
+    Object.defineProperty(call, name, getter);
+  }
+  return { call: call as CallOf<Req, Res>, headers, state };
+}
+
+/** Where a call keeps its `CallState`, for its getters. */
+const STATE = Symbol('kiota.callState');
+
+type Getter = 'method' | 'path' | 'params' | 'query' | 'headers' | 'signal';
+
+/**
+ * The members of a call that are only read from the request when asked for.
+ * They are the call's own, so that `{ ...call }` has them, but every call
+ * shares these getters. Written in the object literal, each call would have
+ * getters of its own, and with them a hidden class of its own, which V8 keeps
+ * (and the whole request with it) until its next full garbage collection.
+ */
+const GETTERS = Object.entries({
+  method: getter((state) => viewOf(state).method),
+  path: getter((state) => viewOf(state).path),
+  params: getter((state) => viewOf(state).params),
+  query: getter((state) => viewOf(state).query),
+  headers: getter((state) => viewOf(state).headers),
+  signal: getter(
+    (state) =>
+      (state.signal ??=
+        state.source.signal?.() ?? new AbortController().signal),
+  ),
+} satisfies Record<Getter, PropertyDescriptor>);
+
+function getter(read: (state: CallState) => unknown): PropertyDescriptor {
+  return {
+    get(this: { readonly [STATE]: CallState }) {
+      return read(this[STATE]);
+    },
+    enumerable: true,
+    configurable: true,
+  };
+}
+
+function viewOf(state: CallState): RequestView {
+  return (state.view ??= state.source.readRequest());
 }
 
 /** `call.readRawBody`: the engine's bytes, or an `ApplicationError` when it kept none. */
