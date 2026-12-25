@@ -1,0 +1,174 @@
+import { Agent, createServer, request as send } from 'node:http';
+import { once } from 'node:events';
+import { Readable } from 'node:stream';
+import { text } from 'node:stream/consumers';
+import { describe, expect, expectTypeOf, it, vi } from 'vitest';
+import { testClient, testLogger } from '@kiotajs/testing';
+import { Application, HttpError } from '../../src/index.js';
+import {
+  NodeEngine,
+  NodeRequestKey,
+  type NodeEngineOptions,
+} from '../../src/node/index.js';
+
+function make(options?: NodeEngineOptions) {
+  const log = testLogger();
+  const engine = new NodeEngine(options);
+  return { engine, log, app: new Application(engine, { config: {}, log }) };
+}
+
+describe('NodeEngine', () => {
+  it("hands handlers node:http's request and response", async () => {
+    const { app } = make();
+    app
+      .get('/ip', ({ request, scope }) => {
+        expectTypeOf(request.socket.remoteAddress).toEqualTypeOf<
+          string | undefined
+        >();
+        return scope.get(NodeRequestKey) === request;
+      })
+      .get('/own', ({ response }) => {
+        response.writeHead(202, { 'x-own': 'yes' }).end('own');
+      });
+    await using client = await testClient(app);
+    expect(await (await client.get('/ip')).json()).toBe(true);
+    const own = await client.get('/own');
+    expect([own.status, own.headers.get('x-own')]).toEqual([202, 'yes']);
+    expect(await own.text()).toBe('own');
+  });
+
+  it('listens with the server it is given, and shows it while it does', async () => {
+    const { app, engine } = make({
+      createServer: (listener) => createServer({ keepAlive: true }, listener),
+    });
+    let ready = false;
+    app
+      .onReady(() => {
+        ready = engine.server?.listening === true;
+      })
+      .get('/', () => 'home');
+    expect(engine.server).toBeUndefined();
+    await app.start({ host: '127.0.0.1' });
+    expect(ready).toBe(true);
+    await app.stop();
+    expect(engine.server).toBeUndefined();
+  });
+
+  it('rejects when it cannot listen, and can be started once at a time', async () => {
+    const { app } = make();
+    const { port } = await app.start({ host: '127.0.0.1' });
+    const second = make();
+    await expect(second.app.start({ host: '127.0.0.1', port })).rejects.toThrow(
+      /EADDRINUSE/,
+    );
+    await app.stop();
+  });
+
+  it('answers an error nothing answered with a 500, and logs it', async () => {
+    const { app, log } = make();
+    app
+      .get('/broken', () => {
+        throw new Error('secret');
+      })
+      .get('/busy', () => {
+        throw Object.assign(new Error('Try later'), {
+          status: 503,
+          expose: true,
+        });
+      })
+      .get('/refused', () => {
+        throw new HttpError(403);
+      });
+    await using client = await testClient(app);
+    const broken = await client.get('/broken');
+    expect(broken.headers.get('content-type')).toBe(
+      'application/problem+json; charset=utf-8',
+    );
+    expect(await broken.json()).toEqual({
+      type: 'about:blank',
+      title: 'Internal Server Error',
+      status: 500,
+    });
+    expect(await (await client.get('/busy')).json()).toMatchObject({
+      status: 503,
+      detail: 'Try later',
+    });
+    expect((await client.get('/refused')).status).toBe(403);
+    expect(log.lines('error')).toHaveLength(2);
+    expect(log.lines('error')[0]).toBe('error: A request failed:');
+  });
+
+  it('cuts a response whose stream fails halfway, and logs it', async () => {
+    const { app, log } = make();
+    app.get('/', () =>
+      Readable.from(
+        (function* () {
+          yield 'half';
+          throw new Error('disk gone');
+        })(),
+      ),
+    );
+    await using client = await testClient(app);
+    const reading = client.get('/').then((response) => response.text());
+    await expect(reading).rejects.toThrow();
+    await vi.waitFor(() => {
+      expect(log.lines('error')).toEqual([
+        'error: A request failed after its response began:',
+      ]);
+    });
+  });
+
+  it('answers a stream of objects with a 500', async () => {
+    const { app } = make();
+    app.get('/', () => Readable.from([{ a: 1 }]));
+    await using client = await testClient(app);
+    expect((await client.get('/')).status).toBe(500);
+  });
+
+  it('logs an error that comes after the whole response, and leaves that be', async () => {
+    const { app, log } = make();
+    app
+      .get('/', () => 'sent')
+      .onResponse(() => {
+        throw new Error('hook failed');
+      });
+    await using client = await testClient(app);
+    expect(await (await client.get('/')).text()).toBe('sent');
+    await vi.waitFor(() => {
+      expect(log.lines('error')).toEqual([
+        'error: An error came after the response was sent:',
+      ]);
+    });
+  });
+
+  it('keeps the connection usable after refusing a large body', async () => {
+    const { app } = make();
+    app
+      .post('/', ({ readBody }) => readBody((body) => body), { bodyLimit: 10 })
+      .get('/', () => 'next');
+    const { port } = await app.start({ host: '127.0.0.1' });
+    const agent = new Agent({ keepAlive: true, maxSockets: 1 });
+    const sockets = new Set<unknown>();
+    const ask = async (method: string, body?: string): Promise<string> => {
+      const request = send({
+        port,
+        host: '127.0.0.1',
+        method,
+        agent,
+        headers: { 'content-type': 'application/json' },
+      });
+      request.on('socket', (socket) => sockets.add(socket));
+      request.end(body);
+      const [response] = (await once(request, 'response')) as [Readable];
+      return text(response);
+    };
+    try {
+      expect(await ask('POST', `["${'x'.repeat(500_000)}"]`)).toMatch(/413/);
+      expect(await ask('GET')).toBe('next');
+      expect(sockets.size).toBe(1);
+    } finally {
+      agent.destroy();
+      await app.stop();
+    }
+  });
+});
