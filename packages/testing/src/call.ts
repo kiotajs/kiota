@@ -116,7 +116,7 @@ export function testCall<
       response: options.response ?? ({} as ResponseOf<E>),
       method: options.method ?? 'GET',
       path: options.path ?? '/',
-      params: (options.params ?? {}),
+      params: options.params ?? {},
       query: new URLSearchParams(options.query),
       headers: new Headers(options.headers),
       signal: options.signal ?? new AbortController().signal,

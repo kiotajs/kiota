@@ -244,6 +244,7 @@ for (const route of app.routes()) {
   has routes for other methods, through the app's interceptors.
 - `start` builds the container with the engine's request and response keys as `scopeKeys`, so an alias to the
   request is not reported as missing.
-- `HEAD` and `OPTIONS` have no shortcuts: `app.route('OPTIONS', path, handler)` adds one. A `HEAD` request
-  runs the `GET` route, and an `OPTIONS` request that no route answers gets an `Allow` header: with a `200` on Express
-  (see [Express engine](express.md#head-and-options)), and with a `405` on Fastify.
+- `HEAD` and `OPTIONS` have no shortcuts, since the application answers them itself. A `HEAD` request runs the `GET`
+  route and gets its headers without the body. An `OPTIONS` request for a path with routes gets a `204`, with an `Allow`
+  header that lists its methods. `app.route('OPTIONS', path, handler)` adds a route for one instead, and a framework's
+  CORS middleware answers a preflight before the application does.

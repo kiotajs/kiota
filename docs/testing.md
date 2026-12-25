@@ -68,10 +68,14 @@ these docs use `finally`, and their examples run on Node.js 22 as they are.
 
 `new TestEngine()` takes the place of `ExpressEngine`: start the app on it, then send requests with `engine.call(method,
 path, options?)` or its shortcuts `get`, `post`, `put`, `patch` and `delete`. `options.body` is the body as a parsed
-value, which arrives as the JSON it would be sent as (a `Date` as a string), and `options.headers` the headers; abort `options.signal` to act as a client that goes away (`call.signal` follows
-it). Each resolves to the response the app made, `{ sent, status, headers, body }`, with the body as the handler
-returned it, not encoded, so a test compares values. It needs no web framework, so it fits a [`Module`](modules.md)
-written for any engine, and an error the app doesn't answer rejects the call, so the test sees it rather than a `500`.
+value, which arrives as the JSON it would be sent as (a `Date` as a string), and `options.headers` the headers; abort
+`options.signal` to act as a client that goes away (`call.signal` follows it). Each resolves to the response as a client
+reads it, `{ sent, status, headers, body }`: the headers by lower-case name, and the body by its content type, so the
+value of JSON, a string for text, and otherwise a `Uint8Array`. It needs no web framework, so it fits a
+[`Module`](modules.md) written for any engine.
+
+Everything is as on a server, since the application itself matches routes, checks bodies and encodes responses. Only an
+error the app doesn't answer differs: it rejects the call, so the test sees it rather than a `500`.
 
 ```ts
 import { z } from 'zod';
@@ -110,7 +114,7 @@ try {
   await app.start();
 
   console.log(await engine.post('/notes', { body: { text: 'hi' } }));
-  // { sent: true, status: 201, headers: { location: '/notes/1' }, body: { id: 1 } }
+  // { sent: true, status: 201, headers: { location: '/notes/1', 'content-type': 'application/json; charset=utf-8' }, body: { id: 1 } }
   console.log((await engine.get('/notes/1')).body); // { text: 'hi' }
   console.log((await engine.get('/notes/2')).status); // 404
 } finally {
@@ -118,15 +122,14 @@ try {
 }
 ```
 
-Routes match by method and [path](routing.md#path-patterns) as on a server, a `GET` route answers `HEAD`, and a
-malformed escape such as `%E0%A4%A` is a `400`. A test response is complete when the handler returns, so set
-its fields before that. A stream a handler returns is read to its end:
-the body is a string when every chunk is one, otherwise bytes. There are no automatic `OPTIONS` answers, and the engine refuses calls before the app
-starts and after it stops; `stop` waits for the calls in flight. A handler that responds itself sets the response's
-fields, `sent` included, through `call.response` (`TestResponse`), and the request and response are in each scope under
-`TestEngineRequest` and `TestEngineResponse`. `stop({ timeout })` rejects the calls still running after the timeout, as
-a server closes their connections. Use `testClient` with the real engine when what the engine does matters: encoding,
-Express middleware or Fastify plugins, real HTTP.
+To send a body as a client does, such as a malformed or too large one, give its bytes or text as `options.rawBody`, with
+its `content-type` in `options.headers`. A stream a handler returns is read to its end. The engine refuses calls before
+the app starts and after it stops; `stop` waits for the calls in flight, and `stop({ timeout })` rejects those still
+running after the timeout, as a server closes their connections.
+
+A handler that responds itself sets the response's fields, `sent` included, through `call.response` (`TestResponse`),
+before it returns. The request and response are in each scope under `TestEngineRequest` and `TestEngineResponse`. Use
+`testClient` with the real engine when what the server does matters: Express middleware or Fastify plugins, real HTTP.
 
 ## Checking the log
 
@@ -210,5 +213,5 @@ what the code reads; `testCall<ExpressEngine>({ request })` types it. To replace
 install the app's modules, then register each test double with `{ override: true }` before the app starts (see
 [Testing with the container](di/testing.md)).
 
-To check an engine of your own, `@kiotajs/testing` also has `engineChecks`: see [Checking an
+To check an engine of your own, `@kiotajs/testing/engine` has `engineChecks`: see [Checking an
 engine](engines.md#checking-an-engine). For the container on its own, see [Testing with the container](di/testing.md).

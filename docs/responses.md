@@ -2,7 +2,7 @@
 
 > **Package:** `@kiotajs/core`
 
-A handler answers a request by returning a value, which the engine sends, or by responding itself through the engine's
+A handler answers a request by returning a value, which is sent, or by responding itself through the engine's
 response. This page covers both, setting the status and headers, and hooks that run once each response is sent.
 
 ## Return a value
@@ -10,10 +10,24 @@ response. This page covers both, setting the status and headers, and hooks that 
 A handler receives the `Call`: what it needs to read the request on any engine (`method`, `path`, `params`, `query`,
 `headers`, `input` and `readBody`, see [Reading the request](requests.md#reading-the-request)), the
 request's `scope`, and the engine's own `request` and `response` for the rest. **What it returns is the response**, and
-the engine sends it, keeping any status or headers the handler set on `call.response`. To set the status and headers on
+it is sent with any status or headers the handler set on `call.response`. To set the status and headers on
 any engine, return `reply(status, body?, headers?)`: `reply(201, user)`, `reply(204)`. A handler that throws an
-`HttpError` answers with that error (see [Handling errors](errors.md)). A `204`, `205` or `304` has no body in HTTP, so
-one returned with it isn't sent.
+`HttpError` answers with that error (see [Handling errors](errors.md)).
+
+The value decides the body, the same way on every engine:
+
+| Value                                                                         | Sent as                                                     | `content-type`                              |
+| ----------------------------------------------------------------------------- | ----------------------------------------------------------- | ------------------------------------------- |
+| A string                                                                      | Its text, in UTF-8                                          | `text/plain; charset=utf-8`                 |
+| Bytes: a `Buffer`, a `Uint8Array` or another typed array, or an `ArrayBuffer` | The bytes as they are                                       | `application/octet-stream`                  |
+| A readable stream (Node.js or web), or a `Blob`                               | Its bytes: see [Streams and files](#streams-and-files)      | The `Blob`'s, or `application/octet-stream` |
+| `undefined`                                                                   | No body, with a `204` unless the handler set another status | None                                        |
+| Anything else, `null` included                                                | JSON                                                        | `application/json; charset=utf-8`           |
+
+A type the response sets itself wins over these: a string is `text/plain` so that one that echoes input is never served
+as HTML, unless you say so. Text and JSON are always UTF-8, whatever charset the type names. A `204`, `205` or `304` has
+no body in HTTP, so one returned with it isn't sent. Nor is one returned for a `HEAD` request, which runs the `GET`
+route: its response has the same headers.
 
 ## Headers on every response
 
@@ -38,7 +52,7 @@ const app = new Application(engine)
   });
 try {
   await app.start();
-  console.log((await engine.get('/me')).headers); // { 'cache-control': 'no-store' }
+  console.log((await engine.get('/me')).headers['cache-control']); // no-store
   console.log((await engine.get('/secret')).headers['cache-control']); // no-store
   console.log((await engine.get('/nowhere')).headers['cache-control']); // no-store
 } finally {
@@ -47,12 +61,12 @@ try {
 ```
 
 Setting a name again replaces its value; names ignore case. A header the response sets itself wins: a `reply`'s
-`headers`, an `HttpError`'s `headers`, Problem Details' `content-type`, or one the handler set on `call.response` (on an
-engine with `getHeader`, such as Express, Fastify and `TestEngine`). A name or value the engine couldn't send, such as one with a
-line break or a character beyond Latin-1, throws where it is set, and so do `content-length` and `transfer-encoding`,
-which the engine sets for each body. A `content-type` set this way goes on every response that doesn't set its own, JSON
+`headers`, an `HttpError`'s `headers`, Problem Details' `content-type`, or one the handler set on `call.response`. A name
+or value HTTP can't carry, such as one with a line break or a character beyond Latin-1, throws where it is set, and so
+do `content-length` and `transfer-encoding`, which follow from each body. A `content-type` set this way goes on every response that doesn't set its own, JSON
 ones included, so set it only where that is what you want. The headers aren't sent by a handler that responds itself
-through `call.response`, nor with an error the app leaves to the engine (its `500`); set them on `call.response` there.
+through `call.response`, nor with the `500` for [an error nothing answers](errors.md#errors-nothing-answers); set them on
+`call.response` there.
 
 `call.appendHeader(name, value)` adds a value beside the others rather than give a default, for headers that may repeat:
 two cookies, or another `vary` or `link`. A `reply` takes an array for the same: `{ 'set-cookie': ['a=1', 'b=2'] }`.
@@ -60,8 +74,9 @@ Cookies always add up, whether they come from `call.appendHeader`, the `reply` o
 
 ## Streams and files
 
-Return a readable stream (Node.js or web) or a `Blob` to send its bytes, with `reply` for the headers. It is sent as
-`application/octet-stream` unless you give a type or the `Blob` has one. The request's scope stays open until the
+Return a readable stream (Node.js or web) or a `Blob` to send its bytes, with `reply` for the headers. The headers go
+out with its first chunk, so one that fails before it, such as a file that isn't there, is answered as an error; one that
+fails later cuts the connection, so the client sees that the response is incomplete. The request's scope stays open until the
 stream has been sent, and the stream is destroyed when the client goes away, or when an interceptor answers with
 something else and nothing began to read it. Return the stream itself: what
 `file.pipe(response)` returns can't be sent, so after piping, return `respondsItself`.
@@ -93,7 +108,7 @@ try {
 
 A handler can respond itself through `call.response`. When it has done so by the time it returns, it can return
 nothing. **When it responds later** (such as with `response.sendFile(...)`, which sends the file once it has read it, or
-in a callback), **it returns `respondsItself`**, so the engine sends nothing. The app waits for that response to finish (or
+in a callback), **it returns `respondsItself`**, so the application sends nothing. The app waits for that response to finish (or
 the client to go away) before it runs [response hooks](#response-hooks) and closes the request's scope, so a response
 sent later can still use scoped services.
 
@@ -132,9 +147,6 @@ try {
   await client.close();
 }
 ```
-
-How an engine turns a value into a body is up to the engine: see [the Express engine](express.md#responses) and [the
-Fastify engine](fastify.md#responses), whose rules are the same.
 
 ## Check responses against their schemas
 
@@ -208,9 +220,8 @@ mismatch does:
 
 - `'throw'`, the default, fails the request with `ResponseValidationError`, as if the handler had thrown it:
   interceptors see it thrown from `next.handle` (so a transaction interceptor rolls back), your
-  [exception handlers](errors.md#exception-handlers) can answer it, and otherwise it goes to the engine as any error
-  nobody answers. Express logs it and answers a `500` that says nothing about your schemas; `TestEngine` rejects with
-  it, so a failing test shows what didn't match. A body the check can't handle (one `JSON.stringify` throws on, such as
+  [exception handlers](errors.md#exception-handlers) can answer it, and otherwise it is logged and answered with a `500`
+  that says nothing about your schemas. `TestEngine` rejects with it, so a failing test shows what didn't match. A body the check can't handle (one `JSON.stringify` throws on, such as
   a `BigInt`) fails the request too.
 - `'warn'` logs the mismatch to [`app.log`](logging.md) and sends the failing body as it is, fields the schema doesn't
   list included. It never fails a request: a body the check can't handle is logged too. Use it while you add schemas to
@@ -255,8 +266,6 @@ What is checked:
 - **The body as the client gets it.** A value goes through `JSON.stringify` first, so a `Date` is checked as its ISO
   string, which `z.iso.datetime()` accepts, and `toJSON` methods apply. A body that passes is sent as the schema
   returned it, so fields it doesn't list are dropped; one that fails under `'warn'` is sent as the handler returned it.
-  Engine settings that change the JSON, such as Express's `json replacer`, aren't applied to what is
-  checked.
 - **What handlers and exception handlers return**, whether a plain value (with the status set on the response, `200`
   by default) or a `reply(status, body)`. A handler's value is checked as it returns, before the interceptors around it
   see it.
@@ -277,8 +286,8 @@ very large lists, say, document the status without a schema (`{ description }`).
 A route's `responses` say which type a body is sent with, so the document and the response agree:
 
 - the `contentType` a status gives, such as `200: { contentType: 'text/csv' }` for a handler that returns the text;
-- without one, `application/problem+json` for a JSON body with an error status (`4xx` or `5xx`), and otherwise what the
-  engine sends: `text/plain` for a string, `application/json` for any other value.
+- without one, `application/problem+json` for a JSON body with an error status (`4xx` or `5xx`), and otherwise the one
+  [its value has](#return-a-value).
 
 A type the response sets itself wins: in a `reply`'s headers, through `call.setHeader` or `call.response`, or a `Blob`'s
 own. A string whose status gives both a schema and a JSON `contentType` is sent as a JSON string, in quotes. Without a
@@ -291,8 +300,8 @@ handlers](errors.md#exception-handlers) and the Problem Details for an `HttpErro
 To log or measure requests by the status the client got, use `app.onResponse((call, info) => ...)`. It runs once each
 request is answered, unmatched ones included, with:
 
-- `info.status`, the status sent, or `undefined` when the app left an error to the engine (Express then answers it, by
-  default with a `500`);
+- `info.status`, the status sent, or `undefined` for [an error nothing in the app
+  answered](errors.md#errors-nothing-answers), which is answered after the hooks, by default with a `500`;
 - `info.error`, what the handler, an interceptor or a service threw, answered or not (absent when nothing threw);
 - `info.duration`, in milliseconds since the app began handling the request.
 
@@ -327,5 +336,5 @@ try {
 
 Hooks run once the response is complete (for a handler that responds itself, when it finishes, or when the client goes
 away), in the order added, before the request's scope is disposed, so they can still resolve from `call.scope`. The
-response is out by then, so a hook can't change it, and an error a hook throws goes to the engine (for Express, to the
-app's [log](logging.md)) once the other hooks have run.
+response is out by then, so a hook can't change it, and an error a hook throws is written to the app's
+[log](logging.md) once the other hooks have run.

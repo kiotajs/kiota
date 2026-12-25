@@ -48,31 +48,39 @@ with `await using`.
       what
     - `build.ts`, `observers.ts`, `check-options.ts`, `guards.ts`: `build()`, `observe()`, option checks, helpers;
       `site.ts` finds where a registration was made
-  - `src/app/`: the application layer, in folders that each depend only on those before them. ESLint enforces the order
-    (`layers` in `eslint.config.js`).
-    - `errors.ts`, `log.ts`: `ApplicationError`; `Logger`, `Log` and `consoleLogger`
-    - `http/`: HTTP without the app: `path.ts` (the route path syntax, matching, and which paths hide others),
-      `params.ts` (path parameter types), `reply.ts` (`Reply`, `HttpError`), `request.ts` (`RequestView`, reading the
-      query), `schema.ts` (`Schema` and running one), `stream.ts`, `json-value.ts` (a body as its JSON)
-    - `config.ts` (`ConfigKey`, `readConfig`) and `engine.ts` (the `HttpEngine` interface)
-    - `node/`: what engines on a `node:http` server share, exported by `@kiotajs/core/engine`: `connections.ts` (stopping),
-      `message.ts` (requests and responses), `body.ts` (bodies to send) and `errors.ts`
-    - `request/`: answering one request: `call.ts` (`Call`) and `headers.ts` (the headers it adds), `contract.ts` (what a
-      route promises), `handlers.ts` (the types of handlers, interceptors and hooks), `service.ts`, `inject.ts`,
-      `exceptions.ts`, `responses.ts` (checking what is sent), and `pipeline.ts`, which runs them all
-    - `routing/`: adding routes: `module.ts` (`Routes`, `ApplicationSetup`, `Module`), `route.ts` (route and group options),
-      `check-return.ts` (response schemas checked at compile time), `check-options.ts` (checking and merging options),
-      `route-builder.ts` (`RouteBuilder`, which the app extends and a group is), `table.ts` (the routes added)
-    - `application.ts`: `Application`: configuration and the start/stop lifecycle; `application-options.ts`: its options
+  - Around the container, the code is in layers that each use only those before them. ESLint enforces it (`layers` in
+    `eslint.config.js`).
+    - `src/errors.ts` and `src/http/`, what HTTP says, without the app: `path.ts` (the route path syntax, and which paths
+      hide others), `router.ts` (finding a request's route), `request.ts` (`RequestView`, reading the URL and the query),
+      `body.ts` (reading a request's body and its rules), `reply.ts` (`Reply`), `problem.ts` (`HttpError`), `encode.ts` (a
+      reply as the status, headers and body to send), `headers.ts`, `stream.ts`, `schema.ts` (`Schema` and running one),
+      `params.ts` (path parameter types), `json-value.ts` (a body as its JSON)
+    - `src/engine/contract.ts`: `HttpEngine`, `HttpExchange` and `HttpApp`, between the app and a server
+    - `src/node/`, the entry `@kiotajs/core/node`: `engine.ts` (`NodeEngine`) and the parts of any engine on a `node:http`
+      server: `exchange.ts`, `server.ts` (listening), `connections.ts` (stopping), `send.ts`, `body.ts`, `message.ts` and
+      `stream.ts`
+    - `src/app/`: `log.ts` (`Logger`, `consoleLogger`), `config.ts` (`ConfigKey`, `readConfig`), `address.ts`,
+      `stop-signal.ts`, and then:
+    - `src/app/request/`, answering one request: `dispatcher.ts` (what an engine calls: finds the route), `source.ts` (what a
+      call reads), `call.ts` (`Call`), `headers.ts` (the headers it adds), `chain.ts` (a route's interceptors around its
+      handler), `run.ts` (the steps of one request), `exceptions.ts`, `responses.ts` (checking what is sent), `handlers.ts` (the
+      types of handlers, interceptors and hooks), `contract.ts` (what a route promises), `service.ts`, `inject.ts`
+    - `src/app/routing/`, adding routes: `module.ts` (`Routes`, `ApplicationSetup`, `Module`), `route.ts` (route and group
+      options), `check-return.ts` (response schemas checked at compile time), `check-options.ts` (checking and merging
+      options), `route-builder.ts` (`RouteBuilder`, which the app extends and a group is), `table.ts` (the routes added)
+    - `src/app/application.ts`: `Application`: configuration and the start/stop lifecycle; `application-options.ts`: its
+      options
+    - `src/index.ts` and `src/engine/index.ts`: the entries `@kiotajs/core` and `@kiotajs/core/engine`
   - `test/di/` has one file per container feature, with shared fixtures; `test/app/` has one file per `Application`
-    feature, run on `TestEngine` (`fake-engine.ts` records what the app does with it); `declarations.test.ts` keeps
+    feature, run on `TestEngine` (`fake-engine.ts` records what the app does with it); `test/http/` tests its parts alone,
+    and `test/node/` runs `NodeEngine` over real HTTP; `declarations.test.ts` keeps
     internal modules out of the published types and `entry-points.test.ts` keeps the core free of dependencies
 - `packages/express/` (`@kiotajs/express`): `ExpressEngine` and the `ExpressRequest`/`ExpressResponse` tokens; its tests
   run over real HTTP, with `engineChecks` and `testClient`
-- `packages/fastify/` (`@kiotajs/fastify`): `FastifyEngine` (`engine.ts`), with `router.ts` (kiota's routes on Fastify's
-  router), `exchange.ts` (reading a request) and `send.ts` (sending a reply); tested the same way
-- `packages/testing/` (`@kiotajs/testing`): `testClient`, `testCall`, `testLogger`, the in-memory `TestEngine` and `engineChecks`
-  (`conformance.ts`), the behaviours every engine must have
+- `packages/fastify/` (`@kiotajs/fastify`): `FastifyEngine` (`engine.ts`), with `exchange.ts` (one request and reply) and
+  `body.ts` (a body that a plugin decodes); tested the same way
+- `packages/testing/` (`@kiotajs/testing`): `testClient`, `testCall`, `testLogger` and the in-memory `TestEngine`; and in
+  `engine-checks/`, the entry `@kiotajs/testing/engine`, `engineChecks`: the behaviours every engine must have
 - `packages/openapi/` (`@kiotajs/openapi`): `buildOpenApi` (`document.ts`), the `openapi` module (`module.ts`) and
   JSON Schema conversion and components (`schemas.ts`); its tests check each document with
   an OpenAPI 3.1 validator

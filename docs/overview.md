@@ -13,8 +13,9 @@ the hooks, and owns a [container](di/README.md) (`app.container`). It is configu
 stopped once (see [Lifecycle](lifecycle.md)).
 
 **Engine.** The application doesn't serve HTTP itself. An engine does: `ExpressEngine` serves it with Express 5,
-`FastifyEngine` with Fastify 5, and `TestEngine` in memory for tests. The core speaks to every engine through one interface, `HttpEngine`, so the
-same application runs on any of them (see [Writing an engine](engines.md)).
+`FastifyEngine` with Fastify 5, `NodeEngine` with the server of Node.js alone, and `TestEngine` in memory for tests. An
+engine only moves requests and responses: the application decides what they mean, so it behaves the same on any of them
+(see [Writing an engine](engines.md)).
 
 **Container and scope.** The container builds your services and hands each one the services it needs. A service is a
 singleton (one for the app), scoped (one per request) or transient (a new one each time). Each request gets a scope of
@@ -43,18 +44,17 @@ metadata (see [Modules and plugins](modules.md)).
 
 ## The path of a request
 
-1. The engine receives the request and finds its route. A request no route matches goes the same way, with a `404`
-   `HttpError` in place of the handler.
+1. The engine receives the request and hands it to the application, which finds its route. A request no route matches
+   goes the same way, with a `404` `HttpError` in place of the handler.
 2. The application opens a scope for the request, holding the engine's request and response.
 3. The interceptors run, outermost first: the application's, then each enclosing group's, then the route's own.
 4. The input the route declares (its `params`, `query` and `body` schemas) is checked, answering `400` if it is
    invalid. Then the handler runs. If it is a service, it is resolved from the request's scope.
 5. What the handler returns travels back out through the interceptors, which can change it.
 6. If anything threw, the matching exception handler answers it, or an `HttpError` becomes Problem Details. Any other
-   error goes to the engine, which answers it its own way: Express and Fastify send Problem Details, with the error's `4xx` status
-   or a `500`.
-7. The engine sends the response: the value, or `204 No Content` for nothing. A handler that responded itself through
-   the engine's response (returning `respondsItself` when it does so later) has nothing sent for it.
+   error is logged, and answered with a `500` unless an error handler of the engine's framework answers it.
+7. The application turns the value into a status, headers and a body, which the engine sends: JSON, text or bytes, or
+   `204 No Content` for nothing. A handler that responded itself through the engine's response (returning `respondsItself` when it does so later) has nothing sent for it.
 8. Once the response is complete, or the client went away, the [response hooks](responses.md#response-hooks) run, and
    the scope closes, disposing the request's scoped services, such as a transaction.
 

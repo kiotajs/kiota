@@ -6,8 +6,8 @@ A typed dependency injection container and HTTP application core for Node.js, wi
 npm install @kiotajs/core
 ```
 
-The container works on its own. To serve an application, add an engine such as
-[`@kiotajs/express`](https://www.npmjs.com/package/@kiotajs/express) or
+The container works on its own, and `NodeEngine` serves an application with Node.js alone. To serve it with a web
+framework, add [`@kiotajs/express`](https://www.npmjs.com/package/@kiotajs/express) or
 [`@kiotajs/fastify`](https://www.npmjs.com/package/@kiotajs/fastify), and for tests,
 [`@kiotajs/testing`](https://www.npmjs.com/package/@kiotajs/testing):
 
@@ -44,7 +44,15 @@ try {
 }
 ```
 
-To serve HTTP, see the example in the [`@kiotajs/express`](https://www.npmjs.com/package/@kiotajs/express) README.
+An application, served with the HTTP server of Node.js:
+
+```ts no-run
+import { Application } from '@kiotajs/core';
+import { NodeEngine } from '@kiotajs/core/node';
+
+const app = new Application(new NodeEngine()).get('/hello', () => 'Hello!');
+await app.start({ port: 3000 });
+```
 
 ## What it has
 
@@ -61,9 +69,9 @@ To serve HTTP, see the example in the [`@kiotajs/express`](https://www.npmjs.com
   - errors as Problem Details, with `HttpError` and `app.exception`;
   - typed, validated configuration from the environment or settings files, with `app.config` and `readConfig`;
   - a logger, lifecycle hooks, and a graceful `stop`.
-- **For engine authors**, `@kiotajs/core/engine`: the `HttpEngine` and `EngineExchange` interfaces (an engine hands
-  the application each request as an exchange, and the application reads and answers it through that), and the
-  core's own path matching and call building, for engines and test tools.
+- **`NodeEngine`**, in `@kiotajs/core/node`, which serves an application with the HTTP server of Node.js.
+- **For engine authors**, `@kiotajs/core/engine`: the `HttpEngine` interface. An engine moves requests and responses
+  between a server and the application, which decides what they mean, so an application behaves the same on each.
 
 ## Documentation
 

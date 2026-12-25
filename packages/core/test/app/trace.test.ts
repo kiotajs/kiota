@@ -77,9 +77,7 @@ describe('Tracing', () => {
     lines.length = 0;
 
     await engine.send('GET', '/boom').catch(() => undefined);
-    expect(traced(lines)).toContain(
-      'GET /boom: TypeError not answered',
-    );
+    expect(traced(lines)).toContain('GET /boom: TypeError not answered');
   });
 
   it('traces starting and stopping', async () => {
