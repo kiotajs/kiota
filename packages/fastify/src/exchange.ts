@@ -15,18 +15,51 @@ import {
   responseSignal,
 } from '@kiotajs/core/node';
 
+/** The `send` a reply has without the engine. */
+const SEND = Symbol('kiota.send');
+/** Whether a reply's `send` was called: with `onSend` hooks, it sends later. */
+const SENDING = Symbol('kiota.sending');
+
+type WatchedReply = FastifyReply & {
+  [SEND]?: FastifyReply['send'];
+  [SENDING]?: boolean;
+};
+
+/**
+ * Note from now on when `reply.send` is called. The same function does it for
+ * every reply: with one of its own, a reply stays in memory long after its
+ * response is sent.
+ */
+function watchSend(reply: FastifyReply): WatchedReply {
+  const watched: WatchedReply = reply;
+  // Once: a second exchange may follow for the same reply, for its error.
+  if (watched[SEND] === undefined) {
+    // eslint-disable-next-line @typescript-eslint/unbound-method -- Called on the reply again.
+    watched[SEND] = watched.send;
+    watched.send = sendWatched;
+  }
+  watched[SENDING] = false;
+  return watched;
+}
+
+const sendWatched: FastifyReply['send'] = function (
+  this: WatchedReply,
+  ...args
+) {
+  this[SENDING] = true;
+  return this[SEND]?.(...args) ?? this;
+};
+
 /**
  * One Fastify request and reply. The response goes out through
  * `reply.send`, so through Fastify's `onSend` hooks.
  */
 export class FastifyExchange implements HttpExchange {
   readonly request: FastifyRequest;
-  readonly response: FastifyReply;
+  readonly response: WatchedReply;
   readonly method: string;
   readonly url: string;
   readonly #decoded: BodySource | undefined;
-  /** Whether `response.send` was called: with `onSend` hooks, it sends later. */
-  #sending = false;
   /** Whether what it sends is a stream, which may fail. */
   #streaming = false;
 
@@ -37,15 +70,10 @@ export class FastifyExchange implements HttpExchange {
     decoded: BodySource | undefined,
   ) {
     this.request = request;
-    this.response = response;
+    this.response = watchSend(response);
     this.method = request.raw.method ?? 'GET';
     this.url = request.raw.url ?? '/';
     this.#decoded = decoded;
-    const original = response.send.bind(response);
-    response.send = (...args) => {
-      this.#sending = true;
-      return original(...args);
-    };
   }
 
   get headers(): Headers {
@@ -72,7 +100,9 @@ export class FastifyExchange implements HttpExchange {
 
   get headersSent(): boolean {
     const { response } = this;
-    return this.#sending || response.sent || response.raw.headersSent;
+    return (
+      response[SENDING] === true || response.sent || response.raw.headersSent
+    );
   }
 
   header(name: string): string | readonly string[] | undefined {
@@ -86,7 +116,7 @@ export class FastifyExchange implements HttpExchange {
       response.code(status);
       for (const [name, value] of Object.entries(headers)) {
         // Fastify would add a cookie to those set before.
-        response.removeHeader(name);
+        if (name === 'set-cookie') response.removeHeader(name);
         response.header(name, value);
       }
     };

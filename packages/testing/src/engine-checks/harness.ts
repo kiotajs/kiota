@@ -170,9 +170,9 @@ function watch(engine: HttpEngine): ExchangeOf {
     start(
       {
         match: (method, url) => app.match(method, url),
-        handle: (exchange) => {
+        handle: (exchange, match) => {
           exchanges.set(exchange.response, exchange);
-          return app.handle(exchange);
+          return app.handle(exchange, match);
         },
         handleUnmatched: (exchange, error) =>
           app.handleUnmatched(exchange, error),

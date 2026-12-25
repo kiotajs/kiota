@@ -11,6 +11,9 @@ import { isObject, isPromiseLike } from './guards.js';
 import type { Observers } from './observers.js';
 import type { FactoryProvider, Registration } from './registration.js';
 import type { Key } from './token.js';
+import { Roster, type Place } from '../roster.js';
+
+const CLOSED = Promise.resolve();
 
 /** What every store of one container shares. */
 export interface StoreContext {
@@ -41,7 +44,9 @@ export class InstanceStore {
   /** Async instances that have not settled yet. */
   #pending: Set<Promise<void>> | undefined;
   /** Open scopes, oldest first, disposed before this store's own instances. Unused in a scope. */
-  #scopes: Set<InstanceStore> | undefined;
+  #scopes: Roster<InstanceStore> | undefined;
+  /** This scope's place among the container's open ones. */
+  readonly #place: Place<InstanceStore> | undefined;
   #disposal: Promise<void> | undefined;
 
   constructor(
@@ -49,7 +54,7 @@ export class InstanceStore {
     private readonly context: StoreContext,
     private readonly parent?: InstanceStore,
   ) {
-    if (parent) (parent.#scopes ??= new Set()).add(this);
+    if (parent) this.#place = (parent.#scopes ??= new Roster()).add(this);
   }
 
   assertOpen(): void {
@@ -110,8 +115,31 @@ export class InstanceStore {
    * for the container's once that has started: each waits for the other.
    */
   dispose(): Promise<void> {
-    this.#disposal ??= this.#disposeAll();
+    this.#disposal ??= this.#holdsAnything()
+      ? this.#disposeAll()
+      : this.#close();
     return this.#disposal;
+  }
+
+  /** Whether there is anything to dispose, or to wait for. */
+  #holdsAnything(): boolean {
+    return (
+      this.#owned.length > 0 ||
+      (this.#pending?.size ?? 0) > 0 ||
+      this.#scopes?.isEmpty === false
+    );
+  }
+
+  /** Forget the instances, none of which needs disposing: as most requests end. */
+  #close(): Promise<void> {
+    this.instances.clear();
+    this.#leaveParent();
+    return CLOSED;
+  }
+
+  #leaveParent(): void {
+    const { parent } = this;
+    if (parent && this.#place) parent.#scopes?.remove(this.#place);
   }
 
   async #disposeAll(): Promise<void> {
@@ -128,7 +156,7 @@ export class InstanceStore {
         )),
       );
     } finally {
-      if (this.parent) this.parent.#scopes?.delete(this);
+      this.#leaveParent();
     }
     throwDisposalErrors(errors, this.label);
   }
@@ -136,7 +164,7 @@ export class InstanceStore {
   /** Scopes first, newest first: their services may use the singletons. */
   async #disposeScopes(): Promise<unknown[]> {
     const errors: unknown[] = [];
-    for (const scope of [...(this.#scopes ?? [])].reverse()) {
+    for (const scope of (this.#scopes?.toArray() ?? []).reverse()) {
       if (scope.#disposal !== undefined) {
         // Already disposing: wait for it, but its caller gets its errors.
         await scope.#disposal.catch(() => undefined);

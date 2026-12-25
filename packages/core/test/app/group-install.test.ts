@@ -2,7 +2,9 @@ import { describe, expect, expectTypeOf, it } from 'vitest';
 import {
   Application,
   ApplicationError,
+  ConfigKey,
   Token,
+  inject,
   type Module,
   type RouteGroup,
 } from '../../src/index.js';
@@ -117,6 +119,31 @@ describe('Modules installed in a group', () => {
     await expect(engine.send('GET', '/top')).rejects.toBeInstanceOf(Oops);
     expect((await engine.send('GET', '/g/oops')).status).toBe(418);
     expect(events).toEqual(['start', 'response /top', 'response /g/oops']);
+  });
+
+  it('add their settings and the other hooks to the app too', async () => {
+    const events: string[] = [];
+    const Port = new ConfigKey('Port', () => 8080, { section: 'port' });
+    const User = new Token<string>('User');
+    const app = new Application(new FakeEngine(), { config: {} });
+    app.group('/g', (g) =>
+      g.install((setup) => {
+        setup
+          .config(Port)
+          .declareScopeValue(User)
+          .onReady(() => events.push('ready'))
+          .onStopping(() => events.push('stopping'))
+          .onStopped(() => events.push('stopped'))
+          .get(
+            '/user',
+            inject([User], (user) => user),
+          );
+      }),
+    );
+    await app.start();
+    expect(app.container.get(Port)).toBe(8080);
+    await app.stop();
+    expect(events).toEqual(['ready', 'stopping', 'stopped']);
   });
 
   it('refuse a module once the app has started', async () => {

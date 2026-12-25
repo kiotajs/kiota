@@ -120,17 +120,12 @@ export function testCall<
     options.input && Object.freeze({ ...options.input }),
   );
   scope.value(RequestLoggerKey, log).value(CallKey, call);
-  // A copy with every member, getters included, so spreading it keeps them.
-  return Object.defineProperties(
-    {},
-    {
-      ...Object.getOwnPropertyDescriptors(call),
-      responseHeaders: {
-        get: () => headers.toHeaders(),
-        enumerable: true,
-      },
-      dispose: { value: dispose, enumerable: true },
-      [Symbol.asyncDispose]: { value: dispose },
+  return Object.defineProperties(call, {
+    responseHeaders: {
+      get: () => headers.toHeaders(),
+      enumerable: true,
     },
-  ) as TestCall<{ params: P; input: In }>;
+    dispose: { value: dispose, enumerable: true },
+    [Symbol.asyncDispose]: { value: dispose },
+  }) as TestCall<{ params: P; input: In }>;
 }

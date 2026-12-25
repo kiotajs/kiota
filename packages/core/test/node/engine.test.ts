@@ -1,6 +1,6 @@
 import { Agent, createServer, request as send } from 'node:http';
 import { once } from 'node:events';
-import { Readable } from 'node:stream';
+import { Duplex, Readable } from 'node:stream';
 import { text } from 'node:stream/consumers';
 import { describe, expect, expectTypeOf, it, vi } from 'vitest';
 import { testClient, testLogger } from '@kiotajs/testing';
@@ -9,6 +9,8 @@ import {
   NodeResponseKey,
   NodeEngine,
   NodeRequestKey,
+  requestBody,
+  ServerConnections,
   type NodeEngineOptions,
 } from '../../src/node/index.js';
 
@@ -178,4 +180,63 @@ describe('NodeEngine', () => {
       await app.stop();
     }
   });
+});
+
+describe('The parts of an engine on node:http', () => {
+  it('read a body that turned out empty, and that something else read', async () => {
+    const read: unknown[] = [];
+    const server = createServer((request, response) => {
+      request.on('data', () => undefined);
+      request.on('end', () => {
+        void (async () => {
+          for (const late of [false, true]) {
+            if (late) await new Promise((resolve) => setTimeout(resolve, 20));
+            const chunks = requestBody(request)?.bytes;
+            read.push(chunks && (await text(Readable.from(chunks))));
+          }
+        })()
+          .catch((error: unknown) => read.push(error))
+          .finally(() => response.end());
+      });
+    });
+    await once(server.listen(0, '127.0.0.1'), 'listening');
+    const { port } = server.address() as { port: number };
+    const request = send({ port, host: '127.0.0.1', method: 'POST' });
+    request.setHeader('transfer-encoding', 'chunked');
+    const [response] = (await once(request.end(), 'response')) as [Readable];
+    await text(response);
+    server.close();
+    expect(read).toEqual(['', '']);
+  });
+
+  // Bun and Deno don't take one.
+  it.skipIf('Bun' in globalThis || 'Deno' in globalThis)(
+    'let a request finish on a socket that counts no bytes',
+    async () => {
+      let answer: (() => void) | undefined;
+      const server = createServer((request, response) => {
+        connections.track(request, response);
+        answer = () => response.end('done');
+      });
+      const connections = new ServerConnections(server);
+      await once(server.listen(0, '127.0.0.1'), 'listening');
+      let received = '';
+      const socket = new Duplex({
+        read: () => undefined,
+        write: (chunk: Buffer, _encoding, done) => {
+          received += chunk.toString();
+          done();
+        },
+      });
+      server.emit('connection', socket);
+      socket.push('GET / HTTP/1.1\r\nHost: localhost\r\n\r\n');
+      await vi.waitFor(() => {
+        expect(answer).toBeDefined();
+      });
+      const stopped = connections.stop(1000);
+      answer?.();
+      await stopped;
+      expect(received).toContain('done');
+    },
+  );
 });

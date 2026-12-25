@@ -2,8 +2,16 @@
   "extends": "./tsconfig.base.json",
   "compilerOptions": {
     "noEmit": true,
+    "allowImportingTsExtensions": true,
     "customConditions": ["@kiotajs/source"],
     "rootDir": "."
   },
-  "include": ["packages/*/src", "packages/*/test", "test", "*.config.ts"]
+  "include": [
+    "packages/*/src",
+    "packages/*/test",
+    "examples/*/src",
+    "examples/*/test",
+    "test",
+    "*.config.ts"
+  ]
 }

@@ -146,38 +146,7 @@ console.log(timings); // ['Token(Slow) took 20ms', 'Token(Fast) took 0ms'] (roug
 
 An async factory's creation ends when its promise settles, so the time includes the wait.
 
-Or to find which service a hanging shutdown is stuck on, by tracking disposals that began and haven't ended:
-
-```ts
-import { Container, type Key } from '@kiotajs/core';
-
-const nameOf = (key: Key): string =>
-  typeof key === 'function' ? key.name : String(key);
-
-class Worker implements AsyncDisposable {
-  async [Symbol.asyncDispose](): Promise<void> {
-    await new Promise((resolve) => setTimeout(resolve, 50));
-  }
-}
-
-const container = new Container().class(Worker);
-container.get(Worker);
-
-const closing = new Set<Key>();
-container.observe((event) => {
-  if (event.phase !== 'dispose') return;
-  if (event.status === 'begin') closing.add(event.key);
-  else closing.delete(event.key);
-});
-
-const shutdown = container.dispose();
-// In a real app this would be several seconds; the worker here takes 50ms.
-const watchdog = setTimeout(() => {
-  console.log('still closing:', [...closing].map(nameOf)); // still closing: ['Worker']
-}, 10);
-await shutdown;
-clearTimeout(watchdog);
-```
+Or to find which service a hanging shutdown waits for: the one whose `'dispose'` event has begun and hasn't ended.
 
 Notes:
 
@@ -277,7 +246,8 @@ Database as scoped.` A value an interceptor puts in the request's scope, such as
 The container remembers the file, line and column of every `value`, `factory`, `class` and `alias` call (not of
 `scope.value`, which runs on every request). An error that names keys ends with one line per key it knows the registration of, so you can jump
 straight to the code to fix. The same sites are on the error's `sites` property, a `Map` from key to `file:line:column`,
-in the order the keys are named. Paths are relative to the working directory.
+in the order the keys are named. Paths are relative to the working directory. For a duplicate key, it is the earlier
+registration's.
 
 ```text
 No service is registered for Config (while resolving Service -> Repository -> Database). If ...
@@ -285,17 +255,6 @@ No service is registered for Config (while resolving Service -> Repository -> Da
   Repository: registered at src/app.ts:14:4
   Database: registered at src/app.ts:15:4
 ```
-
-Which keys get a line:
-
-| Error                     | Sites listed                                                                          |
-| ------------------------- | ------------------------------------------------------------------------------------- |
-| `NotRegisteredError`      | Every service on the path to the missing key (which has none, being missing).         |
-| `CircularDependencyError` | Every key on the path.                                                                |
-| `ScopeError`              | The services on the path, and the scoped service.                                     |
-| `ServiceNotCreatedError`  | The services on the path, and the one whose factory failed (the exact `multi` entry). |
-| `RegistrationError`       | For a duplicate key, or a key mixing multi and single, the earlier registration.      |
-| `ContainerBuildError`     | Each failure's own lines, indented under it.                                          |
 
 ```ts
 import { Container, RegistrationError, Token } from '@kiotajs/core';
