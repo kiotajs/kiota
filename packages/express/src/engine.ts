@@ -5,7 +5,7 @@ import {
   type Server,
   type ServerResponse,
 } from 'node:http';
-import type { AddressInfo, Socket } from 'node:net';
+import type { AddressInfo } from 'node:net';
 import { Server as TlsServer } from 'node:tls';
 import type { Readable } from 'node:stream';
 import express, {
@@ -27,15 +27,25 @@ import {
   type StopOptions,
 } from '@kiotajs/core';
 import {
+  asBuffer,
+  asStream,
+  discardStream,
+  hasBody,
   isJsonType,
+  requestHeaders,
+  requestQuery,
+  responseFinished,
+  responseSignal,
+  ServerConnections,
+  toClientHttpError,
+  toHttpError,
   type EngineExchange,
   type EngineFallback,
   type EngineRoute,
   type EngineStartOptions,
   type ListenAddress,
 } from '@kiotajs/core/engine';
-import { toHttpError, toClientHttpError } from './errors.js';
-import { asStream, discard, sendStream } from './stream.js';
+import { sendStream } from './stream.js';
 
 /** The current request, in each request's scope. */
 export const ExpressRequest: Token<Request> = new Token<Request>(
@@ -119,24 +129,14 @@ export class ExpressEngine implements HttpEngine<Request, Response> {
   readonly express: Express;
   #log: Logger | undefined;
   #server: Server | undefined;
+  #connections: ServerConnections | undefined;
   #fallback: EngineFallback<Request, Response> | undefined;
   /** Requests whose error the application left to the engine: it had its turn. */
   readonly #leftToExpress = new WeakSet<Request>();
   /** The application's routes, added to `express` as the engine starts. */
   readonly #routes: (() => void)[] = [];
-  /** Responses in progress, so `stop` can end their connections when they finish. */
-  readonly #responses = new Set<ServerResponse>();
-  /** Every open connection, those upgraded to another protocol included. */
-  readonly #openSockets = new Set<Socket>();
-  /**
-   * Connections that sent no request yet, which Node.js doesn't count as
-   * idle, each with the bytes it had read when it opened: a TLS handshake's.
-   */
-  readonly #unusedSockets = new Map<Socket, number>();
   readonly #createServer: (listener: RequestListener) => Server;
   readonly #parsers: Parsers;
-  /** The server while it stops: new responses close their connection. */
-  #closing: Server | undefined;
 
   constructor(options: ExpressEngineOptions = {}) {
     this.express = options.express ?? defaultApp();
@@ -226,31 +226,16 @@ export class ExpressEngine implements HttpEngine<Request, Response> {
         }
         server.off('error', listening);
         this.#server = server;
+        this.#connections = connections;
         const { address, port } = server.address() as AddressInfo;
         const secure = server instanceof TlsServer;
         resolve({ host: address, port, ...(secure ? { secure } : {}) });
       };
       const server = this.#createServer((req, res) => {
-        this.#unusedSockets.delete(req.socket);
-        // Read what nobody read of the body, so that the connection can carry
-        // the next request. Node.js does it only for a body nobody touched,
-        // Deno never. It takes nothing from a reader still at work.
-        res.once('finish', () => {
-          req.resume();
-        });
+        connections.track(req, res);
         this.#serve(req, res);
       });
-      const opened = (socket: Socket): void => {
-        this.#openSockets.add(socket);
-        this.#unusedSockets.set(socket, socket.bytesRead);
-        socket.once('close', () => {
-          this.#openSockets.delete(socket);
-          this.#unusedSockets.delete(socket);
-        });
-      };
-      server.on('connection', opened);
-      // The socket requests come on, in place of the one the handshake used.
-      server.on('secureConnection', opened);
+      const connections = new ServerConnections(server);
       server.once('error', listening);
       const port = options.port ?? 0;
       if (options.host === undefined)
@@ -269,7 +254,6 @@ export class ExpressEngine implements HttpEngine<Request, Response> {
    * answer the errors no error-handling middleware did.
    */
   #serve(req: IncomingMessage, res: ServerResponse): void {
-    this.#track(res);
     const request = req as Request;
     const response = res as Response;
     const done = (error?: unknown): void => {
@@ -322,76 +306,16 @@ export class ExpressEngine implements HttpEngine<Request, Response> {
   }
 
   /**
-   * Keep `res` until it is done. A response that begins while the engine
-   * stops closes its connection; one already begun has its connection
-   * closed once it finishes, so keep-alive clients can't hold `stop` open.
-   */
-  #track(res: ServerResponse): void {
-    if (this.#closing !== undefined) res.setHeader('connection', 'close');
-    this.#responses.add(res);
-    const done = (): void => {
-      this.#responses.delete(res);
-      const closing = this.#closing;
-      // Once Node has released the connection, it is idle: close it.
-      if (closing !== undefined) {
-        setImmediate(() => {
-          this.#closeIdle(closing);
-        });
-      }
-    };
-    res.once('finish', done);
-    res.once('close', done);
-  }
-
-  /**
    * Stop accepting connections and close idle ones, then wait for requests
    * in flight. After `options.timeout` milliseconds, close the connections
    * still open, ending those requests.
    */
   stop(options: StopOptions = {}): Promise<void> {
-    const server = this.#server;
-    if (server === undefined) return Promise.resolve();
+    const connections = this.#connections;
+    if (connections === undefined) return Promise.resolve();
     this.#server = undefined;
-    this.#closing = server;
-    // Responses not begun yet ask the client to close the connection; the
-    // others' connections close once they finish (see `#track`).
-    for (const res of this.#responses) {
-      if (!res.headersSent) res.setHeader('connection', 'close');
-    }
-    return new Promise((resolve, reject) => {
-      const timer =
-        options.timeout === undefined
-          ? undefined
-          : setTimeout(() => {
-              server.closeAllConnections();
-              // Node.js leaves out the upgraded ones.
-              for (const socket of this.#openSockets) socket.destroy();
-            }, options.timeout);
-      server.close((error) => {
-        clearTimeout(timer);
-        this.#closing = undefined;
-        if (error === undefined) resolve();
-        else reject(error);
-      });
-      this.#closeIdle(server);
-      // Such as one a browser opens ahead of need: it may never send any.
-      for (const [socket, atOpening] of this.#unusedSockets) {
-        if (socket.bytesRead === atOpening) socket.destroy();
-      }
-    });
-  }
-
-  /**
-   * Close the connections of `server` with no request in flight. Deno
-   * never counts one as idle again when a request follows a streamed
-   * response on it, which would hold `stop` open; so there, with no
-   * request left, close them all.
-   */
-  #closeIdle(server: Server): void {
-    server.closeIdleConnections();
-    if ('Deno' in globalThis && this.#responses.size === 0) {
-      server.closeAllConnections();
-    }
+    this.#connections = undefined;
+    return connections.stop(options.timeout);
   }
 }
 
@@ -419,21 +343,8 @@ class ExpressExchange implements EngineExchange<Request, Response> {
     return this.response.statusCode;
   }
 
-  /** Resolves on the response's `finish` (all sent) or `close` (connection gone). */
   finished(): Promise<void> {
-    const response = this.response;
-    if (response.writableFinished || response.destroyed) {
-      return Promise.resolve();
-    }
-    return new Promise((resolve) => {
-      const done = (): void => {
-        response.off('finish', done);
-        response.off('close', done);
-        resolve();
-      };
-      response.on('finish', done);
-      response.on('close', done);
-    });
+    return responseFinished(this.response);
   }
 
   respond(reply: Reply): Promise<void> {
@@ -491,21 +402,8 @@ class ExpressExchange implements EngineExchange<Request, Response> {
     await (this.#json ??= run(this.parsers.json, this.request, this.response));
   }
 
-  /**
-   * Aborts on the response's `close` when it wasn't complete: the client
-   * closed the connection, or `stop` did, before the whole response went
-   * out. Never aborts for a complete response.
-   */
   signal(): AbortSignal {
-    const response = this.response;
-    if (response.writableFinished) return new AbortController().signal;
-    // `destroyed`, not `closed`: Deno's Node compatibility has no `closed`.
-    if (response.destroyed) return AbortSignal.abort(clientGone());
-    const controller = new AbortController();
-    response.once('close', () => {
-      if (!response.writableFinished) controller.abort(clientGone());
-    });
-    return controller.signal;
+    return responseSignal(this.response);
   }
 
   /**
@@ -524,21 +422,12 @@ class ExpressExchange implements EngineExchange<Request, Response> {
         params[name] = Array.isArray(value) ? joinWildcard(value) : value;
       }
     }
-    const headers = new Headers();
-    for (const [name, value] of Object.entries(request.headers)) {
-      if (value === undefined) continue;
-      for (const item of Array.isArray(value) ? value : [value]) {
-        headers.append(name, item);
-      }
-    }
-    const url = request.originalUrl;
-    const mark = url.indexOf('?');
     return {
       method: request.method,
       path: request.path,
       params,
-      query: new URLSearchParams(mark === -1 ? '' : url.slice(mark + 1)),
-      headers,
+      query: requestQuery(request.originalUrl),
+      headers: requestHeaders(request),
     };
   }
 }
@@ -552,7 +441,7 @@ class ExpressExchange implements EngineExchange<Request, Response> {
 async function send(response: Response, reply: Reply): Promise<void> {
   const stream = asStream(reply.body);
   if (response.headersSent) {
-    if (stream !== undefined) discard(stream);
+    if (stream !== undefined) discardStream(stream);
     return;
   }
   const begun = (): boolean => response.headersSent;
@@ -597,7 +486,7 @@ async function write(
       }
     };
     if (response.req.method === 'HEAD') {
-      discard(stream);
+      discardStream(stream);
       beginStream();
       response.end();
     } else await sendStream(response, stream, beginStream);
@@ -623,29 +512,8 @@ function joinWildcard(segments: readonly string[]): string {
   return (slash ? segments.slice(0, -1) : segments).join('/');
 }
 
-/** `call.signal`'s reason when the connection closed before the response was complete. */
-function clientGone(): DOMException {
-  return new DOMException(
-    'The connection closed before the response was complete.',
-    'AbortError',
-  );
-}
-
 function method(name: HttpMethod): Lowercase<HttpMethod> {
   return name.toLowerCase() as Lowercase<HttpMethod>;
-}
-
-/**
- * `body` as a `Buffer` when it is bytes (a `Buffer`, another typed array or
- * `DataView`, or an `ArrayBuffer`), sharing its memory; otherwise `undefined`.
- */
-function asBuffer(body: unknown): Buffer | undefined {
-  if (Buffer.isBuffer(body)) return body;
-  if (ArrayBuffer.isView(body)) {
-    return Buffer.from(body.buffer, body.byteOffset, body.byteLength);
-  }
-  if (body instanceof ArrayBuffer) return Buffer.from(body);
-  return undefined;
 }
 
 const rawBodies = new WeakMap<IncomingMessage, Buffer>();
@@ -715,14 +583,6 @@ function run(
     // Only beside a parser that reads: a listener starts the body flowing.
     if (read && request.readableFlowing === true) request.on('data', keep);
   });
-}
-
-function hasBody(request: Request): boolean {
-  const length = request.headers['content-length'];
-  return (
-    request.headers['transfer-encoding'] !== undefined ||
-    (length !== undefined && length !== '0')
-  );
 }
 
 /** The app an engine serves when given none: a plain one, without `X-Powered-By`. */

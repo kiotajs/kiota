@@ -5,8 +5,8 @@ import {
   type InterceptorFunction,
   type Handler as KiotaHandler,
 } from '@kiotajs/core';
+import { toClientHttpError } from '@kiotajs/core/engine';
 import type { ExpressEngine } from './engine.js';
-import { toClientHttpError } from './errors.js';
 
 /**
  * Express middleware as an interceptor, to put it on a group or a route

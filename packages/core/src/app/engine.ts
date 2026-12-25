@@ -196,7 +196,7 @@ export type EngineFallback<Req = unknown, Res = unknown> = (
  * hands each request back as an `EngineExchange`, through which the
  * application reads the request and responds. Any server can run an
  * application by implementing it, as `ExpressEngine` (@kiotajs/express)
- * does for Express.
+ * and `FastifyEngine` (@kiotajs/fastify) do.
  *
  * `Req` and `Res` are the server's own request and response objects. Each
  * request's scope holds them under the `request` and `response` keys, so

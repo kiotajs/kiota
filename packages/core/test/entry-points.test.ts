@@ -42,11 +42,22 @@ describe('The engine entry point', () => {
   it('holds what engines and test tools use, not the app API', async () => {
     const engine = await import('../src/engine.js');
     expect(Object.keys(engine).sort()).toEqual([
+      'ServerConnections',
+      'asBuffer',
+      'asStream',
       'createCall',
+      'discardStream',
+      'hasBody',
       'isJsonType',
       'logLevels',
       'matchPath',
       'parsePath',
+      'requestHeaders',
+      'requestQuery',
+      'responseFinished',
+      'responseSignal',
+      'toClientHttpError',
+      'toHttpError',
     ]);
   });
 });

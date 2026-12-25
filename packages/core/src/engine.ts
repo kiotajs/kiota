@@ -26,3 +26,14 @@ export { matchPath, parsePath } from './app/http/path.js';
 export { isJsonType } from './app/http/media-type.js';
 export type { PathSegment, RoutePath } from './app/http/path.js';
 export { logLevels } from './app/log.js';
+// For an engine on a `node:http` server: the parts any such engine needs.
+export { ServerConnections } from './app/node/connections.js';
+export { asBuffer, asStream, discardStream } from './app/node/body.js';
+export { toClientHttpError, toHttpError } from './app/node/errors.js';
+export {
+  hasBody,
+  requestHeaders,
+  requestQuery,
+  responseFinished,
+  responseSignal,
+} from './app/node/message.js';

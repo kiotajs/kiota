@@ -10,7 +10,7 @@ import tseslint from 'typescript-eslint';
 const layers = [
   ['di/**'],
   ['app/errors', 'app/log', 'app/stop-signal', 'app/http/**'],
-  ['app/config', 'app/engine'],
+  ['app/config', 'app/engine', 'app/node/**'],
   ['app/request/**'],
   ['app/routing/**'],
   ['app/application-options', 'app/application'],
