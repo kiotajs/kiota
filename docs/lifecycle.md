@@ -149,7 +149,7 @@ A module can run code as the app starts and stops:
   migrations, start a background job, or set the engine up from configuration, such as Express middleware whose
   options come from config ([CORS origins](recipes.md#origins-from-configuration), say; `ExpressEngine` adds the
   routes as it starts listening, so that middleware still runs first; Express error handlers, which must come after the
-  routes, go in `onReady`). Hooks run in the order they were added and may
+  routes, go in `onReady`) or a Fastify plugin. Hooks run in the order they were added and may
   be async. If one throws, the app doesn't start.
 - `app.onStopped(hook)` runs when the app stops, after the engine has stopped (no request is running) and before the
   container is disposed (services still work): stop the job, flush a buffer. Hooks run in reverse order, so the last one

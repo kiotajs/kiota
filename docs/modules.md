@@ -13,7 +13,7 @@ hook](lifecycle.md#lifecycle-hooks), or before you set the application up.
 A plugin is a module with settings, so it is a function that takes the settings and returns a module. A module typed
 `Module` works on any engine; one typed `ExpressModule` (`Module<ExpressEngine>`) can use Express's request and response
 types, and the `ExpressEngine` itself as `app.engine`, such as to add Express middleware to
-`app.engine.express`.
+`app.engine.express`. `FastifyModule` is the same for the [Fastify engine](fastify.md#plugins-and-hooks).
 
 ```ts
 import { Application, Token, type Module } from '@kiotajs/core';

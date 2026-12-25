@@ -32,7 +32,7 @@ TypeScript, with the following features:
 
 There are no decorators, no reflection metadata and no code generation: services are plain classes, and modules are
 plain functions that register them. kiota leaves the choices to you. Bring the schema library you prefer, and serve the
-app with Express 5 or, through a small engine interface, any other server. The core has no dependencies.
+app with Express 5 or Fastify 5 or, through a small engine interface, any other server. The core has no dependencies.
 
 ## Example
 
@@ -108,6 +108,7 @@ try {
 | -------------------------------------- | --------------------------------------------------------------------------------- |
 | [`@kiotajs/core`](packages/core)       | The DI container, `Application` and the `HttpEngine` interface. No dependencies.  |
 | [`@kiotajs/express`](packages/express) | `ExpressEngine`, which serves an application with Express 5.                      |
+| [`@kiotajs/fastify`](packages/fastify) | `FastifyEngine`, which serves an application with Fastify 5.                      |
 | [`@kiotajs/testing`](packages/testing) | `testClient`, `testCall`, the in-memory `TestEngine`, and `engineChecks`.         |
 | [`@kiotajs/openapi`](packages/openapi) | An OpenAPI 3.1 document built from the routes' schemas, and a module to serve it. |
 
@@ -115,6 +116,8 @@ try {
 npm install @kiotajs/core @kiotajs/express express
 npm install --save-dev @kiotajs/testing
 ```
+
+To serve the application with Fastify, install `@kiotajs/fastify` and `fastify` in place of the Express ones.
 
 The packages are ESM only and need Node.js 22.13 or later. They share one version and are released together.
 
@@ -129,8 +132,7 @@ The packages are ESM only and need Node.js 22.13 or later. They share one versio
 ## Status
 
 kiota is young and before 1.0: a minor release may still change the API, and each one says how in its changelog. It
-supports Node.js only (its tests also pass on Bun and Deno, which are not supported yet), and Express 5 is its only
-engine so far.
+supports Node.js only (its tests also pass on Bun and Deno, which are not supported yet).
 
 ## Contributing
 

@@ -7,7 +7,8 @@ npm install @kiotajs/core
 ```
 
 The container works on its own. To serve an application, add an engine such as
-[`@kiotajs/express`](https://www.npmjs.com/package/@kiotajs/express), and for tests,
+[`@kiotajs/express`](https://www.npmjs.com/package/@kiotajs/express) or
+[`@kiotajs/fastify`](https://www.npmjs.com/package/@kiotajs/fastify), and for tests,
 [`@kiotajs/testing`](https://www.npmjs.com/package/@kiotajs/testing):
 
 ```sh

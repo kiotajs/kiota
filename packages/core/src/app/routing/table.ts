@@ -25,6 +25,8 @@ export interface Route<Req, Res> {
   readonly handler: HandlerLike<Engine<Req, Res>>;
   /** What `app.routes()` lists for it. */
   readonly info: RouteInfo;
+  /** Its `engine` option, for the engine. */
+  readonly options: object | undefined;
   /** The interceptor lists that apply, outermost first: the app's, each group's, the route's own. */
   readonly interceptors: readonly (readonly InterceptorLike<
     Engine<Req, Res>
@@ -68,6 +70,8 @@ export interface Host<E extends HttpEngine> {
   /** The app, for what a module adds that isn't a route. */
   app(): ApplicationSetup<E>;
   add(route: Route<RequestOf<E>, ResponseOf<E>>): void;
+  /** `HttpEngine.routeOptions` of the app's engine. */
+  engineOptions(): readonly string[] | undefined;
   /** Throw if the app started: it can't `action` any more. */
   assertConfiguring(action: string): void;
 }

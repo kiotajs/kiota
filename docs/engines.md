@@ -4,20 +4,21 @@
 > `engineChecks`
 
 An `Application` doesn't serve HTTP itself: an engine does, through the `HttpEngine` interface. `ExpressEngine`, in
-`@kiotajs/express`, is one. This page is for writing another, on another server. To build an app, start with [Creating a
+`@kiotajs/express`, and `FastifyEngine`, in `@kiotajs/fastify`, are two. This page is for writing another, on another server. To build an app, start with [Creating a
 project](getting-started.md) instead.
 
 An engine implements `HttpEngine<Req, Res>`, where `Req` and `Res` are its server's own request and response objects.
 It and the types around it come from `@kiotajs/core/engine`, the entry point for engine authors and test tools (apps
 need none of it). The application calls `route` and `fallback` as it starts, before the engine's `start`:
 
-| Member                | What the application uses it for                                                                                                                                                                          |
-| --------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `request`, `response` | The keys each request's scope holds the request and response under.                                                                                                                                       |
-| `route(route)`        | Called for each route on `start`. Call `route.handle(exchange)` for each matching request, the first route that matches winning and a `GET` route also answering `HEAD`; throw for a path it can't serve. |
-| `fallback(handle)`    | Called once on `start`. Call `handle(exchange)` for each request nothing else answered, and `handle(exchange, httpError)` for one the server refused itself, such as a malformed path.                    |
-| `start(options)`      | Listen on `options.port` and `options.host`; resolve to `{ host, port }`, with `secure: true` for HTTPS. Report to `options.log` (see below).                                                             |
-| `stop(options)`       | Stop listening, close keep-alive connections as their requests end, and resolve once requests in flight are done; after `options.timeout` ms, close their connections.                                    |
+| Member                | What the application uses it for                                                                                                                                                                                                               |
+| --------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `request`, `response` | The keys each request's scope holds the request and response under.                                                                                                                                                                            |
+| `route(route)`        | Called for each route on `start`. Call `route.handle(exchange)` for each matching request, the first route that matches winning and a `GET` route also answering `HEAD`; throw for a path it can't serve.                                      |
+| `routeOptions`        | Optional: the names a route's `engine` option may have, such as `['config']`; the app refuses the rest. `route` gets the option as `route.options`, and types it: `route(route: EngineRoute<Req, Res, MyOptions>)`.                            |
+| `fallback(handle)`    | Called once on `start`. Call `handle(exchange)` for each request nothing else answered, and `handle(exchange, httpError)` for one the server refused itself, such as a malformed path.                                                         |
+| `start(options)`      | Listen on `options.port` and `options.host`; resolve to `{ host, port }`, with `secure: true` for HTTPS. Report to `options.log` (see below).                                                                                                  |
+| `stop(options)`       | Stop listening, close keep-alive connections as their requests end, and resolve once requests in flight are done; after `options.timeout` ms, close their connections. Called after a start that failed too, to release what the engine holds. |
 
 For each request, the engine makes an `EngineExchange<Req, Res>`: the request and response objects, and what the
 application asks of them while it handles the request. A class with a field for each is the simplest way, and keeps any
@@ -39,9 +40,9 @@ state a request needs (such as its abort signal) in one place:
 
 `route.handle` and the fallback's `handle` run the whole request on the application's side, scope included, and reject
 when it fails. That can happen after the response was sent, when the request's scope fails to dispose: then report the
-error without touching the response. Otherwise answer it the server's way, such as with a `500` (`ExpressEngine` sends
+error without touching the response. Otherwise answer it the server's way, such as with a `500` (`ExpressEngine` and `FastifyEngine` send
 Problem Details, as the app does for an `HttpError`). Either way, report the errors no caller gets back to
-`options.log`, the application's logger, given to `start`: `ExpressEngine` logs both with `log.error`. An engine that
+`options.log`, the application's logger, given to `start`: they log both with `log.error`. An engine that
 hands errors back to a caller, as `TestEngine` rejects its calls, needn't log them.
 
 After a request's handling, the application awaits `finished()` before it runs `onResponse` hooks and disposes the
@@ -65,7 +66,8 @@ interceptors set, its exception handlers and its response hooks. The same goes f
 route runs: pass it to the fallback as an `HttpError` rather than answer it.
 
 `TestEngine` in `@kiotajs/testing` (`packages/testing/src/engine.ts`) is a complete in-memory engine, about 350 lines
-with its `TestExchange`, and `packages/express/src/engine.ts` is a full one on a real server.
+with its `TestExchange`, and `packages/express/src/engine.ts` and `packages/fastify/src/engine.ts` are full
+ones on real servers.
 
 ## Helpers
 
@@ -84,12 +86,24 @@ app's work itself:
   returns it with `headers()`, what its `setHeader` and `appendHeader` gave. `testCall` is made with it, so a unit test's call behaves as a
   request's.
 
+For an engine on a `node:http` server, it has what `ExpressEngine` and `FastifyEngine` share:
+
+| Helper                                                   | What it does                                                                                                                                                                                                                                              |
+| -------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `new ServerConnections(server)`                          | Follows a server's connections, for `stop`: make it before the server listens, call `track(request, response)` for each request before anything answers it, and `stop(timeout)` closes idle and unused connections, waits for the others, then cuts them. |
+| `requestView(request, { path, params, url? })`           | The `RequestView` that `readRequest` returns, its `query` and `headers` made when first read.                                                                                                                                                             |
+| `hasBody(request)`                                       | Whether the request has a body, by its headers.                                                                                                                                                                                                           |
+| `asBuffer(body)`, `asStream(body)`                       | A reply's body as a `Buffer`, if it is bytes, or as a Node.js stream, if it is a stream or a `Blob`; otherwise `undefined`.                                                                                                                               |
+| `discardStream(stream)`                                  | Destroys a stream that won't be sent, whatever error it has.                                                                                                                                                                                              |
+| `responseFinished(response)`, `responseSignal(response)` | The exchange's `finished()` and `signal()`.                                                                                                                                                                                                               |
+| `toHttpError(error)`, `toClientHttpError(error)`         | An error a server's middleware or plugins threw, as the `HttpError` to answer it with: the second only when it is the client's, with a `4xx` `status` or `statusCode`, and `undefined` otherwise.                                                         |
+
 ## Checking an engine
 
-`engineChecks` in `@kiotajs/testing` turns the rules above into checks to run with your test runner: routing (`HEAD` and
+`engineChecks` in `@kiotajs/testing` turns the rules above into checks to run with your test runner: routing (its order, `HEAD` and
 malformed paths included) and the fallback, JSON types and others, malformed and unread bodies, streams, repeated headers, and the exchange's `readRequest`, `readBody`, `respond`, `headersSent`, `statusCode`, `finished` and `signal`,
-errors the app leaves to the engine, and `stop` (waiting for requests in flight, and closing them after `timeout`). Each
-check starts an application on a new engine from `create` and stops it. `ExpressEngine` and `TestEngine` pass them all.
+errors the app leaves to the engine, and `stop` (after a failed start, waiting for requests in flight, and closing them after `timeout`). Each
+check starts an application on a new engine from `create` and stops it. `ExpressEngine`, `FastifyEngine` and `TestEngine` pass them all.
 
 ```ts no-run
 import { describe, it } from 'vitest';
@@ -114,7 +128,8 @@ throws a `EngineCheckError` that names what differed.
 | ----------------------------------------------- | ------------------------------------------------------------------------------------------ |
 | `HttpEngine<Req, Res>`                          | What an engine implements: the first table above.                                          |
 | `EngineExchange<Req, Res>`                      | One request as the engine hands it to the app: the second table above.                     |
-| `EngineRoute<Req, Res>`                         | `{ method, path, handle(exchange) }`, a route as the engine receives it.                   |
+| `EngineRoute<Req, Res, Options>`                | `{ method, path, options?, handle(exchange) }`, a route as the engine receives it.         |
+| `EngineOptionsOf<E>`                            | What a route's `engine` option holds for engine `E`.                                       |
 | `RequestOf<E>`, `ResponseOf<E>`                 | The request and response objects of engine `E`, such as Express's for an `ExpressEngine`.  |
 | `RequestView`                                   | `{ method, path, params, query, headers }`, what `readRequest` returns.                    |
 | `CallSource`, `CreateCallOptions`, `EngineCall` | What `createCall` reads, its options, and what it returns: `{ call, headers }`.            |

@@ -1,12 +1,13 @@
-import { HttpError } from '@kiotajs/core';
+import { HttpError } from '../http/reply.js';
 
 /**
  * `error` as the `HttpError` to answer it with, when it is the client's
- * mistake: an `HttpError` as it is, or an Express-style error with a `4xx`
- * `status` or `statusCode`, such as `express.json()`'s for a malformed
- * body. Its message becomes the `detail` only when it says it may be shown
- * (`expose`), its string `headers` are kept (such as `Allow` on a `405`),
- * and it is the `cause`. `undefined` for any other error.
+ * mistake: an `HttpError` as it is, or an error with a `4xx` `status` or
+ * `statusCode`, as Express middleware and Fastify plugins throw, such as
+ * `express.json()`'s for a malformed body. Its message becomes the `detail`
+ * only when it says it may be shown (`expose`), its string `headers` are
+ * kept (such as `Allow` on a `405`), and it is the `cause`. `undefined` for
+ * any other error.
  */
 export function toClientHttpError(error: unknown): HttpError | undefined {
   if (error instanceof HttpError) return error;
@@ -21,7 +22,7 @@ export function toHttpError(error: unknown): HttpError {
   return toClientHttpError(error) ?? asHttpError(error, statusOf(error) ?? 500);
 }
 
-/** The error status an Express-style error carries, if any. */
+/** The error status an error carries, if any. */
 function statusOf(error: unknown): number | undefined {
   const { status, statusCode } = fields(error);
   const given = typeof status === 'number' ? status : statusCode;

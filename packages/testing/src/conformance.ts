@@ -62,11 +62,11 @@ export interface EngineCheck {
 
 /**
  * The behaviours every `HttpEngine` must have, as checks to run with your
- * test runner: routing (`HEAD` included) and fallback, malformed paths, the
+ * test runner: routing (its order and `HEAD` included) and fallback, malformed paths, the
  * request in web-standard types, bodies (read only when asked for, their
  * errors answered by the app), replies, streams, repeated headers, the response's state for hooks (`headersSent`,
  * `statusCode`, `finished`), `call.signal`, errors the app leaves to the engine, and
- * stopping (waiting for requests, `timeout`). Each check starts an
+ * stopping (after a failed start, waiting for requests, `timeout`). Each check starts an
  * application on a fresh engine and stops it.
  *
  * @example
@@ -145,6 +145,36 @@ export function engineChecks<Req, Res>(
           const plain = await request({ method: 'GET', path: '/plain/' });
           equal(plain.status, 200, '/plain/ status');
           deepEqual(plain.body, { route: 'plain' }, '/plain/ body');
+        },
+      ),
+    ),
+
+    check(
+      'ignores case in the text of a path, and keeps it in parameters',
+      () =>
+        withApp(
+          (app) => app.get('/Users/:id', ({ params }) => ({ id: params.id })),
+          async (request) => {
+            for (const path of ['/users/Ada', '/USERS/Ada']) {
+              const response = await request({ method: 'GET', path });
+              equal(response.status, 200, `${path} status`);
+              deepEqual(response.body, { id: 'Ada' }, `${path} body`);
+            }
+          },
+        ),
+    ),
+
+    check('answers with the first route added of those that match', () =>
+      withApp(
+        (app) =>
+          app
+            .get('/:section/list', ({ params }) => ({ ...params }))
+            .get('/users/:id', ({ params }) => ({ ...params })),
+        async (request) => {
+          const both = await request({ method: 'GET', path: '/users/list' });
+          deepEqual(both.body, { section: 'users' }, '/users/list body');
+          const one = await request({ method: 'GET', path: '/users/7' });
+          deepEqual(one.body, { id: '7' }, '/users/7 body');
         },
       ),
     ),
@@ -702,6 +732,21 @@ export function engineChecks<Req, Res>(
         }
       },
     ),
+
+    check('stops after a start that failed before it listened', async () => {
+      const app = new Application(harness.create(), { config: {} });
+      const failure = new Error('A start hook failed.');
+      app.onStart(() => {
+        throw failure;
+      });
+      const outcome: unknown = await Promise.race([
+        app
+          .start({ host: '127.0.0.1', port: 0 })
+          .catch((error: unknown) => error),
+        new Promise((resolve) => setTimeout(resolve, 1000, 'still starting')),
+      ]);
+      equal(outcome, failure, 'what start rejected with');
+    }),
 
     check('waits for requests in flight when stopping', async () => {
       const engine = harness.create();

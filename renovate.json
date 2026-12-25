@@ -70,6 +70,10 @@
       "matchPackageNames": ["express", "@types/express"]
     },
     {
+      "groupName": "Fastify",
+      "matchPackageNames": ["fastify", "@fastify/**"]
+    },
+    {
       "groupName": "package checks",
       "matchPackageNames": ["publint", "@arethetypeswrong/cli"]
     },

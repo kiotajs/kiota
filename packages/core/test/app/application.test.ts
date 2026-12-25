@@ -1,9 +1,11 @@
+import { Readable } from 'node:stream';
 import { describe, expect, it } from 'vitest';
 import {
   Application,
   ApplicationError,
   Container,
   Token,
+  reply,
   respondsItself,
   ContainerBuildError,
   type Module,
@@ -191,6 +193,23 @@ describe('Application', () => {
       body: 'tea',
     });
     expect(await engine.send('GET', '/forgot')).toMatchObject({ status: 204 });
+  });
+
+  it.each([204, 205, 304])('sends no body with a %i', async (status) => {
+    const stream = Readable.from(['x']);
+    const engine = new FakeEngine();
+    await using app = new Application(engine)
+      .get('/text', () => reply(status, 'x', { 'x-kept': 'yes' }))
+      .get('/stream', () => reply(status, stream));
+    await app.start();
+    expect(await engine.send('GET', '/text')).toEqual({
+      sent: true,
+      status,
+      headers: { 'x-kept': 'yes' },
+      body: undefined,
+    });
+    expect((await engine.send('GET', '/stream')).body).toBeUndefined();
+    expect(stream.destroyed).toBe(true);
   });
 
   it('sends nothing for a handler that returns respondsItself', async () => {
@@ -404,7 +423,7 @@ describe('Application', () => {
 
     await expect(app.start()).rejects.toThrow('port in use');
     expect(disposed).toBe(true);
-    expect(engine.events).toEqual(['engine start']);
+    expect(engine.events).toEqual(['engine start', 'engine stop']);
   });
 
   it('waits for a start in progress before stopping', async () => {
