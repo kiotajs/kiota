@@ -32,8 +32,7 @@ import {
   discardStream,
   hasBody,
   isJsonType,
-  requestHeaders,
-  requestQuery,
+  requestView,
   responseFinished,
   responseSignal,
   ServerConnections,
@@ -422,13 +421,11 @@ class ExpressExchange implements EngineExchange<Request, Response> {
         params[name] = Array.isArray(value) ? joinWildcard(value) : value;
       }
     }
-    return {
-      method: request.method,
+    return requestView(request, {
       path: request.path,
       params,
-      query: requestQuery(request.originalUrl),
-      headers: requestHeaders(request),
-    };
+      url: request.originalUrl,
+    });
   }
 }
 

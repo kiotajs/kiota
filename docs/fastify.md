@@ -83,8 +83,40 @@ Fastify's hooks run around the application:
 3. `onSend` hooks get the body as it goes out: text, a `Buffer` or a stream. `preSerialization` hooks don't run, since
    the JSON is written by then.
 
-A plugin's own options for one route, such as `config`, have no place on a kiota route. A hook made for one route or a
-group works as an [interceptor](interceptors.md) instead, which is a call away:
+### Options for one route
+
+A plugin that has options for one route reads them from the route's `config`. Give it under the route's `engine`
+option, typed as the plugin types it:
+
+```ts
+import rateLimit from '@fastify/rate-limit';
+import { Application } from '@kiotajs/core';
+import { FastifyEngine } from '@kiotajs/fastify';
+import { testClient } from '@kiotajs/testing';
+
+const engine = new FastifyEngine();
+engine.fastify.register(rateLimit, { global: false });
+
+const app = new Application(engine)
+  .get('/', () => 'home')
+  .post('/login', () => 'welcome', {
+    engine: { config: { rateLimit: { max: 1, timeWindow: '1 minute' } } },
+  });
+
+const client = await testClient(app);
+try {
+  console.log((await client.post('/login')).status); // 200
+  console.log((await client.post('/login')).status); // 429
+  console.log((await client.get('/')).status); // 200
+} finally {
+  await client.close();
+}
+```
+
+Hooks find it as `request.routeOptions.config`. It is always that of the route that answers the request, also when
+another route matches the same path.
+
+A hook made for one route or a group works as an [interceptor](interceptors.md) too, which is a call away:
 
 ```ts
 import type { FastifyReply, FastifyRequest } from 'fastify';
@@ -128,8 +160,7 @@ try {
 }
 ```
 
-The hooks that plugins make work the same way, such as `fastify.rateLimit({ max: 5 })` of `@fastify/rate-limit`, or
-`(request) => request.jwtVerify()` with `@fastify/jwt`.
+The hooks that plugins make work the same way, such as `(request) => request.jwtVerify()` with `@fastify/jwt`.
 
 ### Routes of your own
 

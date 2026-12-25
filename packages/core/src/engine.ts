@@ -6,6 +6,7 @@ export type {
   EngineExchange,
   EngineFallback,
   EngineRoute,
+  EngineOptionsOf,
   EngineStartOptions,
   HttpEngine,
   HttpMethod,
@@ -32,8 +33,7 @@ export { asBuffer, asStream, discardStream } from './app/node/body.js';
 export { toClientHttpError, toHttpError } from './app/node/errors.js';
 export {
   hasBody,
-  requestHeaders,
-  requestQuery,
+  requestView,
   responseFinished,
   responseSignal,
 } from './app/node/message.js';

@@ -5,8 +5,7 @@ import {
   discardStream,
   hasBody,
   isJsonType,
-  requestHeaders,
-  requestQuery,
+  requestView,
   responseFinished,
   responseSignal,
   type EngineExchange,
@@ -85,13 +84,7 @@ export class FastifyExchange implements EngineExchange<
 
   readRequest(): RequestView {
     const { raw } = this.request;
-    return {
-      method: this.request.method,
-      path: pathOf(raw),
-      params: this.params,
-      query: requestQuery(raw.url ?? '/'),
-      headers: requestHeaders(raw),
-    };
+    return requestView(raw, { path: pathOf(raw), params: this.params });
   }
 
   /**

@@ -532,6 +532,50 @@ describe('Fastify plugins', () => {
   });
 });
 
+describe("A route's config", () => {
+  it('reaches the plugins and hooks of Fastify, for HEAD too', async () => {
+    const { app } = make();
+    const seen: string[] = [];
+    app.engine.fastify.addHook('onRoute', ({ method, url, config }) => {
+      if (config?.tag !== undefined) {
+        seen.push(`${String(method)} ${url} ${config.tag}`);
+      }
+    });
+    app.engine.fastify.addHook('preHandler', (request, _reply, done) => {
+      const { tag } = request.routeOptions.config;
+      done(tag === 'closed' ? new HttpError(403) : undefined);
+    });
+    app
+      .get('/open', () => 'open', { engine: { config: { tag: 'open' } } })
+      .group('/admin', (group) => {
+        group.get('/', () => 'x', { engine: { config: { tag: 'closed' } } });
+      })
+      .get('/plain', ({ request }) => request.routeOptions.config.url);
+    await using client = await testClient(app);
+    expect(seen).toEqual([
+      'GET /open open',
+      'GET /admin closed',
+      'HEAD /open open',
+      'HEAD /admin closed',
+    ]);
+    expect((await client.get('/open')).status).toBe(200);
+    expect((await client.get('/admin')).status).toBe(403);
+    expect(await (await client.get('/plain')).text()).toBe('/plain');
+  });
+
+  it('is typed as Fastify types it, and only on Fastify', () => {
+    const app = make().app;
+    app.get('/', () => 'x', { engine: { config: { tag: 'a' } } });
+    // @ts-expect-error -- a tag is a string
+    app.get('/a', () => 'x', { engine: { config: { tag: 1 } } });
+    const neutral: Module = (setup) => {
+      // @ts-expect-error -- code for any engine has no engine options
+      setup.get('/b', () => 'x', { engine: { config: { tag: 'a' } } });
+    };
+    expectTypeOf(neutral).toEqualTypeOf<Module>();
+  });
+});
+
 describe('The types of an app on Fastify', () => {
   it('give modules and route helpers the engine and its objects', async () => {
     const admin = (routes: FastifyRoutes<'/admin/:org'>): void => {

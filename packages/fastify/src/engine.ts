@@ -33,7 +33,13 @@ import {
 import { refusal } from './errors.js';
 import { FastifyExchange, type BodyOptions } from './exchange.js';
 import { Payload } from './payload.js';
-import { pathOf, Router, type Match, type Route } from './router.js';
+import {
+  pathOf,
+  Router,
+  type FastifyRouteOptions,
+  type Match,
+  type Route,
+} from './router.js';
 import { send } from './send.js';
 
 /** The key of the current request, in each request's scope. */
@@ -131,6 +137,8 @@ export class FastifyEngine implements HttpEngine<FastifyRequest, FastifyReply> {
   readonly responseKey: Token<FastifyReply> = FastifyReplyKey;
   /** The Fastify instance, for anything the application doesn't cover. */
   readonly fastify: FastifyInstance;
+  /** What a route's `engine` option may set: see `FastifyRouteOptions`. */
+  readonly routeOptions: readonly (keyof FastifyRouteOptions)[] = ['config'];
   #log: Logger | undefined;
   #started = false;
   /** Whether Fastify began to load plugins, so has some to close. */
@@ -142,12 +150,6 @@ export class FastifyEngine implements HttpEngine<FastifyRequest, FastifyReply> {
   readonly #bodies: BodyOptions;
   /** The error handler Fastify begins with, to tell whether you set another. */
   readonly #defaultErrorHandler: FastifyInstance['errorHandler'];
-  /** Requests the application handles or handled: their errors are the engine's to answer. */
-  readonly #handled = new WeakSet<FastifyRequest>();
-  /** The error each request was answered for here, which may come from the application as well. */
-  readonly #answered = new WeakMap<FastifyRequest, unknown>();
-  /** Each request's body, unread: see `#keepBodies`. */
-  readonly #payloads = new WeakMap<FastifyRequest, Payload>();
 
   constructor(options: FastifyEngineOptions = {}) {
     checkOptions(options);
@@ -274,6 +276,14 @@ export class FastifyEngine implements HttpEngine<FastifyRequest, FastifyReply> {
       this.#refused(error, request, reply);
     });
     const router = new Router(this.#routes);
+    const routes = router.fastifyRoutes();
+    if (router.isContested) {
+      scope.addConstraintStrategy({
+        name: CLAIM,
+        storage: () => new Map(),
+        deriveConstraint: (request) => router.claim(request),
+      });
+    }
     const answer = (
       request: FastifyRequest,
       reply: FastifyReply,
@@ -285,15 +295,19 @@ export class FastifyEngine implements HttpEngine<FastifyRequest, FastifyReply> {
         this.#run(request, reply, params, (exchange) => route.handle(exchange));
       }
     };
-    for (const route of router.fastifyRoutes()) {
+    for (const route of routes) {
       scope.route({
         method: route.method,
         url: route.url,
         exposeHeadRoute: false,
+        ...(route.config === undefined ? {} : { config: route.config }),
+        ...(route.claim === undefined
+          ? {}
+          : { constraints: { [CLAIM]: route.claim } }),
         // After the hooks that plugins add to each route, such as
         // `@fastify/compress`'s decoder.
         preParsing: (request, _reply, stream, done) => {
-          this.#payloads.get(request)?.from(stream);
+          stateOf(request).payload?.from(stream);
           done();
         },
         handler: (request, reply) => {
@@ -305,7 +319,7 @@ export class FastifyEngine implements HttpEngine<FastifyRequest, FastifyReply> {
       scope.setNotFoundHandler((request, reply) => {
         const { method, raw } = request;
         // A route's own `reply.callNotFound()` comes here too.
-        const passedOn = this.#handled.has(request);
+        const passedOn = stateOf(request).handled;
         const matched = passedOn ? undefined : router.find(method, pathOf(raw));
         answer(request, reply, matched);
       });
@@ -326,7 +340,7 @@ export class FastifyEngine implements HttpEngine<FastifyRequest, FastifyReply> {
     scope.addHook('preParsing', (request, reply, stream, done) => {
       const payload = new Payload(request.raw, reply.raw);
       payload.from(stream);
-      this.#payloads.set(request, payload);
+      stateOf(request).payload = payload;
       // Fastify would refuse a type it can't read, such as an empty one,
       // even without a body: the application only looks at one it reads.
       const type = request.raw.headers['content-type'];
@@ -362,7 +376,7 @@ export class FastifyEngine implements HttpEngine<FastifyRequest, FastifyReply> {
    */
   #refused(error: unknown, request: FastifyRequest, reply: FastifyReply): void {
     const fallback = this.#fallback;
-    const refused = this.#handled.has(request) ? undefined : refusal(error);
+    const refused = stateOf(request).handled ? undefined : refusal(error);
     if (fallback === undefined || refused === undefined) throw error;
     this.#run(request, reply, {}, (exchange) => fallback(exchange, refused));
   }
@@ -403,9 +417,9 @@ export class FastifyEngine implements HttpEngine<FastifyRequest, FastifyReply> {
       );
     },
   ): void {
-    this.#handled.add(request);
-    const payload =
-      this.#payloads.get(request) ?? new Payload(request.raw, reply.raw);
+    const state = stateOf(request);
+    state.handled = true;
+    const payload = state.payload ?? new Payload(request.raw, reply.raw);
     const exchange = new FastifyExchange(
       request,
       reply,
@@ -427,9 +441,8 @@ export class FastifyEngine implements HttpEngine<FastifyRequest, FastifyReply> {
   #tooLate(error: unknown, exchange: FastifyExchange): boolean {
     const { request, response } = exchange;
     const { raw } = response;
-    if (this.#answered.has(request) && this.#answered.get(request) === error) {
-      return true;
-    }
+    const { answered } = stateOf(request);
+    if (answered !== undefined && answered.error === error) return true;
     if (raw.writableEnded) {
       this.#report('An error came after the response was sent:', error);
       return true;
@@ -446,7 +459,7 @@ export class FastifyEngine implements HttpEngine<FastifyRequest, FastifyReply> {
    * status it has, or `500`. A server error is logged.
    */
   #answer(error: unknown, request: FastifyRequest, reply: FastifyReply): void {
-    this.#answered.set(request, error);
+    stateOf(request).answered = { error };
     const answer = toHttpError(error);
     if (answer.status >= 500) this.#report('A request failed:', error);
     send(reply, answer.toReply()).catch((failure: unknown) => {
@@ -459,6 +472,34 @@ export class FastifyEngine implements HttpEngine<FastifyRequest, FastifyReply> {
   #report(message: string, error: unknown): void {
     (this.#log ?? console).error(message, error);
   }
+}
+
+/** The constraint that gives a contested route its own requests: see `Router.claim`. */
+const CLAIM = 'kiotaRoute';
+
+/** What the engine knows of a request. */
+interface RequestState {
+  /** Its body, unread: see `#keepBodies`. */
+  payload: Payload | undefined;
+  /** Whether the application handles or handled it: its errors are the engine's to answer. */
+  handled: boolean;
+  /** The error it was answered for here, which may come from the application as well. */
+  answered: { readonly error: unknown } | undefined;
+}
+
+const STATE = Symbol('kiota.requestState');
+
+/**
+ * `request`'s state, kept on the request itself: a weak map that every
+ * request goes into makes each garbage collection slower.
+ */
+function stateOf(request: FastifyRequest): RequestState {
+  const holder = request as { [STATE]?: RequestState | undefined };
+  return (holder[STATE] ??= {
+    payload: undefined,
+    handled: false,
+    answered: undefined,
+  });
 }
 
 /** Throw for an option that would break what the engine promises, as an untyped caller may pass. */

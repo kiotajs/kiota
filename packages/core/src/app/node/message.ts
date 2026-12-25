@@ -1,7 +1,64 @@
 import type { IncomingMessage, ServerResponse } from 'node:http';
+import type { RequestView } from '../http/request.js';
+
+/** What the app can't read off the request itself, as its engine knows it. */
+export interface NodeRequestTarget {
+  /** The path, without the query string. */
+  readonly path: string;
+  /** The path parameters; empty when no route matched. */
+  readonly params: Readonly<Record<string, string>>;
+  /** The URL with the query string, such as `/users?page=2`. Defaults to `request.url`. */
+  readonly url?: string;
+}
+
+/**
+ * `request` as the application reads it: an exchange's `readRequest()`. Its
+ * `query` and `headers` are only made when first read, since most handlers
+ * need neither.
+ */
+export function requestView(
+  request: IncomingMessage,
+  target: NodeRequestTarget,
+): RequestView {
+  return new NodeRequestView(request, target);
+}
+
+/**
+ * A class, so that every view shares its getters. In an object literal, each
+ * would have its own, and a hidden class with them, which V8 keeps (and the
+ * request with it) until its next full garbage collection.
+ */
+class NodeRequestView implements RequestView {
+  readonly method: string;
+  readonly path: string;
+  readonly params: Readonly<Record<string, string>>;
+  readonly #request: IncomingMessage;
+  readonly #url: string;
+  #query: URLSearchParams | undefined;
+  #headers: Headers | undefined;
+
+  constructor(
+    request: IncomingMessage,
+    { path, params, url }: NodeRequestTarget,
+  ) {
+    this.method = request.method ?? 'GET';
+    this.path = path;
+    this.params = params;
+    this.#request = request;
+    this.#url = url ?? request.url ?? '/';
+  }
+
+  get query(): URLSearchParams {
+    return (this.#query ??= requestQuery(this.#url));
+  }
+
+  get headers(): Headers {
+    return (this.#headers ??= requestHeaders(this.#request));
+  }
+}
 
 /** `request`'s headers as a `Headers`: a repeated one has all its values. */
-export function requestHeaders(request: IncomingMessage): Headers {
+function requestHeaders(request: IncomingMessage): Headers {
   const headers = new Headers();
   for (const [name, value] of Object.entries(request.headers)) {
     if (value === undefined) continue;
@@ -13,7 +70,7 @@ export function requestHeaders(request: IncomingMessage): Headers {
 }
 
 /** The query string of `url`, such as `/users?page=2`, parsed. */
-export function requestQuery(url: string): URLSearchParams {
+function requestQuery(url: string): URLSearchParams {
   const mark = url.indexOf('?');
   return new URLSearchParams(mark === -1 ? '' : url.slice(mark + 1));
 }
