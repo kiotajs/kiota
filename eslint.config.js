@@ -4,18 +4,37 @@ import eslint from '@eslint/js';
 import tseslint from 'typescript-eslint';
 
 /**
- * The core's layers, lowest first. A file imports from its own layer and
- * those before it, so each can be read without the ones after it.
+ * The core's layers. A file imports from its own layer and the ones it
+ * `uses`, so each can be read without the rest: what HTTP says is in `http`,
+ * which knows neither the application nor any server, and `app` and `node`
+ * know nothing of each other.
  */
-const layers = [
-  ['di/**'],
-  ['errors', 'http/**', 'app/log', 'app/stop-signal'],
-  ['app/config', 'engine/contract', 'node/**'],
-  ['app/request/**'],
-  ['app/routing/**'],
-  ['app/application-options', 'app/application'],
-  ['app/index', 'index', 'engine/index'],
-];
+const layers = {
+  di: { files: ['di/**'], uses: [] },
+  http: { files: ['errors', 'http/**'], uses: [] },
+  contract: { files: ['engine/contract'], uses: ['di', 'http'] },
+  node: { files: ['node/**'], uses: ['di', 'http', 'contract'] },
+  parts: {
+    files: ['app/address', 'app/config', 'app/log', 'app/stop-signal'],
+    uses: ['di', 'http', 'contract'],
+  },
+  request: {
+    files: ['app/request/**'],
+    uses: ['di', 'http', 'contract', 'parts'],
+  },
+  routing: {
+    files: ['app/routing/**'],
+    uses: ['di', 'http', 'contract', 'parts', 'request'],
+  },
+  app: {
+    files: ['app/application-options', 'app/application'],
+    uses: ['di', 'http', 'contract', 'parts', 'request', 'routing'],
+  },
+  entries: {
+    files: ['app/index', 'index', 'engine/index'],
+    uses: ['di', 'http', 'contract', 'parts', 'request', 'routing', 'app'],
+  },
+};
 
 const core = 'packages/core/src/';
 
@@ -26,14 +45,14 @@ const layerOrder = {
     type: 'problem',
     schema: [],
     messages: {
-      up: 'This layer must not depend on {{ target }}, which is above it: see `layers` in eslint.config.js.',
+      uses: 'The {{ layer }} layer does not use {{ target }}: see `layers` in eslint.config.js.',
       unknown: 'Add {{ file }} to `layers` in eslint.config.js.',
     },
   },
   create(context) {
     const layerOf = (/** @type {string} */ file) =>
-      layers.findIndex((globs) =>
-        globs.some((glob) =>
+      Object.entries(layers).find(([, { files }]) =>
+        files.some((glob) =>
           glob.endsWith('/**')
             ? file.startsWith(glob.slice(0, -2))
             : file === glob,
@@ -51,17 +70,20 @@ const layerOrder = {
       const target = posix
         .join(posix.dirname(file), source)
         .replace(/\.js$/, '');
-      if (layerOf(target) > own) {
+      if (own === undefined) return;
+      const [layer, { uses }] = own;
+      const used = layerOf(target)?.[0] ?? target;
+      if (used !== layer && !uses.some((name) => name === used)) {
         context.report({
           loc: node.source?.loc ?? { line: 1, column: 0 },
-          messageId: 'up',
-          data: { target },
+          messageId: 'uses',
+          data: { layer, target },
         });
       }
     };
     return {
       Program() {
-        if (own === -1) {
+        if (own === undefined) {
           context.report({
             loc: { line: 1, column: 0 },
             messageId: 'unknown',

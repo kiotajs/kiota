@@ -1,4 +1,5 @@
-import type { EngineExchange } from '../../engine/contract.js';
+import type { HttpExchange } from '../../engine/contract.js';
+import { FRAMING, assertHeader } from '../../http/headers.js';
 import { Reply, type ResponseHeaders } from '../../http/reply.js';
 
 /** What the calls so far made of one header. */
@@ -45,11 +46,11 @@ export class CallHeaders {
 
   /**
    * `reply` with these headers. For each name, the reply's own values come
-   * first, else those already on the engine's response, else the one from
-   * `setHeader`; the appended ones follow. Cookies on the engine's response
+   * first, else those already on the response, else the one from
+   * `setHeader`; the appended ones follow. Cookies already on the response
    * are kept beside the reply's, since each `set-cookie` stands alone.
    */
-  applyTo<Req, Res>(reply: Reply, exchange: EngineExchange<Req, Res>): Reply {
+  applyTo(reply: Reply, response: Pick<HttpExchange, 'header'>): Reply {
     const own = new Map(
       Object.entries(reply.headers).map(([name, value]) => [
         name.toLowerCase(),
@@ -58,14 +59,12 @@ export class CallHeaders {
     );
     const cookies = own.get(COOKIE);
     if (this.#entries.size === 0 && cookies === undefined) return reply;
-    const sent = (name: string): readonly string[] =>
-      list(exchange.getHeader?.(name));
     if (cookies !== undefined) {
-      cookies.values = [...sent(COOKIE), ...cookies.values];
+      cookies.values = [...list(response.header(COOKIE)), ...cookies.values];
     }
     for (const [lower, { name, set, added }] of this.#entries) {
       const mine = own.get(lower);
-      const before = mine?.values ?? sent(name);
+      const before = mine?.values ?? list(response.header(lower));
       if (added.length > 0) {
         const first = before.length > 0 ? before : list(set);
         own.set(lower, {
@@ -100,29 +99,17 @@ function oneOrMany(values: readonly string[]): string | readonly string[] {
   return values.length === 1 && first !== undefined ? first : values;
 }
 
-/** A header name: an HTTP token (RFC 9110). */
-const HEADER_NAME = /^[!#$%&'*+.^_`|~0-9A-Za-z-]+$/;
-/** What a header value can't hold, as Node.js refuses it: controls (tab aside) and characters above U+00FF. */
-const BAD_VALUE = /[^\t\x20-\x7e\x80-\xff]/;
-/** Headers that describe the body's framing: only the engine sets them. */
-const FRAMING = new Set(['content-length', 'transfer-encoding']);
-
 /**
- * Throw for a header the engine would refuse, so it fails where it was set
- * (and is answered like any error there) rather than as the response goes
- * out; and for the framing headers, which `setHeader` would put on every
- * response whatever its body.
+ * Throw for a header HTTP can't carry, so it fails where it was set (and is
+ * answered like any error there) rather than as the response goes out; and
+ * for the framing headers, which `setHeader` would put on every response
+ * whatever its body.
  */
 function checkHeader(name: string, value: string, method: string): void {
-  if (!HEADER_NAME.test(name)) {
-    throw new TypeError(`Invalid header name: ${JSON.stringify(name)}.`);
-  }
   if (FRAMING.has(name.toLowerCase())) {
     throw new TypeError(
-      `call.${method} can't set ${name}: the engine sets it for each body.`,
+      `call.${method} can't set ${name}: it follows from each body.`,
     );
   }
-  if (typeof value !== 'string' || BAD_VALUE.test(value)) {
-    throw new TypeError(`Invalid value for the header ${name}.`);
-  }
+  assertHeader(name, value);
 }

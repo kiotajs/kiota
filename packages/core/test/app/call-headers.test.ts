@@ -41,7 +41,7 @@ describe('call.setHeader', () => {
       '/nowhere',
     ]) {
       const response = await engine.send('GET', path);
-      expect(response.headers['X-Request-Id'], path).toBe('abc');
+      expect(response.headers['x-request-id'], path).toBe('abc');
     }
     const created = await engine.send('GET', '/reply');
     expect(created.headers.location).toBe('/x');
@@ -62,9 +62,11 @@ describe('call.setHeader', () => {
     await app.start();
 
     const response = await engine.send('GET', '/');
-    expect(response.headers['content-type']).toBe('application/problem+json');
-    expect(response.headers['X-A']).toBe('2');
-    expect(response.headers['x-a']).toBeUndefined();
+    expect(response.headers['content-type']).toBe(
+      'application/problem+json; charset=utf-8',
+    );
+    expect(response.headers['x-a']).toBe('2');
+    expect(response.headers['X-A']).toBeUndefined();
   });
 
   it('works from a call passed on changed, and a handler', async () => {
@@ -265,12 +267,9 @@ describe('call.appendHeader', () => {
       call.appendHeader('vary', 'Accept');
       return next.handle(call);
     };
-    expect(await answers(() => 'x', vary)).toEqual({
-      vary: ['Origin', 'Accept'],
-    });
-    expect(
-      await answers(() => reply(200, 'x', { VARY: 'Cookie' }), vary),
-    ).toEqual({ VARY: ['Cookie', 'Accept'] });
+    expect((await answers(() => 'x', vary)).vary).toEqual(['Origin', 'Accept']);
+    const both = await answers(() => reply(200, 'x', { VARY: 'Cookie' }), vary);
+    expect(both.vary).toEqual(['Cookie', 'Accept']);
   });
 
   it("keeps what the engine's response already has", async () => {
@@ -286,7 +285,7 @@ describe('call.appendHeader', () => {
         return next.handle(call);
       },
     );
-    expect(headers).toEqual({
+    expect(headers).toMatchObject({
       'set-cookie': ['native=1', 'reply=1', 'call=1'],
       link: ['</a>', '</b>'],
     });

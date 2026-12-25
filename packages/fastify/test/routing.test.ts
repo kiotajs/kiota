@@ -1,24 +1,16 @@
 import { describe, expect, it } from 'vitest';
 import { Application } from '@kiotajs/core';
-import { matchPath, parsePath } from '@kiotajs/core/engine';
 import { FastifyEngine } from '../src/index.js';
 
 /** An app whose routes answer with their index and parameters, asked without a socket. */
 async function table(...routes: readonly string[]) {
   const app = new Application(new FastifyEngine(), { config: {} });
-  const added: { method: string; path: string }[] = [];
-  for (const route of routes) {
+  for (const [index, route] of routes.entries()) {
     const [method = '', path = ''] = route.split(' ');
-    const answer = `${String(added.length)} `;
-    try {
-      app.route(method as 'GET', path, ({ params, response }) => {
-        response.header('x-route', encodeURI(answer + JSON.stringify(params)));
-      });
-    } catch {
-      // Hidden by one before it: the app refuses it.
-      continue;
-    }
-    added.push({ method, path });
+    app.route(method as 'GET', path, ({ params, response }) => {
+      const answer = `${String(index)} ${JSON.stringify(params)}`;
+      response.header('x-route', encodeURI(answer));
+    });
   }
   await app.start({ host: '127.0.0.1' });
   return {
@@ -31,22 +23,10 @@ async function table(...routes: readonly string[]) {
       const header = response.headers['x-route'];
       return header === undefined ? undefined : decodeURI(String(header));
     },
-    /** What kiota's rules say: the first route added that matches. */
-    expected: (method: string, path: string): string | undefined => {
-      for (const [index, route] of added.entries()) {
-        const head = method === 'HEAD' && route.method === 'GET';
-        if (route.method !== method && !head) continue;
-        const params = matchPath(parsePath(route.path), path);
-        if (params !== undefined) {
-          return `${String(index)} ${JSON.stringify(params)}`;
-        }
-      }
-      return undefined;
-    },
   };
 }
 
-describe("Routing on Fastify's router", () => {
+describe("Routing behind Fastify's router", () => {
   it('gives a request to the first route added that matches, not the most specific', async () => {
     const { app, ask } = await table('GET /:a/list', 'GET /users/:id');
     expect(await ask('GET', '/users/list')).toBe('0 {"a":"users"}');
@@ -55,8 +35,8 @@ describe("Routing on Fastify's router", () => {
     await app.stop();
   });
 
-  it('finds the route behind one that only Fastify thinks matches', async () => {
-    const { app, ask } = await table('GET /abc', 'GET /:name', 'GET /x%2Fy');
+  it('matches text as kiota does, where Fastify would decode it first', async () => {
+    const { app, ask } = await table('GET /abc', 'GET /:name');
     // `/%61bc` is `/abc` to Fastify's router, and other text to kiota.
     expect(await ask('GET', '/%61bc')).toBe('1 {"name":"abc"}');
     await app.stop();
@@ -110,44 +90,4 @@ describe("Routing on Fastify's router", () => {
       await app.stop();
     },
   );
-
-  it("agrees with kiota's rules on many tables of routes", async () => {
-    const pick = random(7);
-    const inRoutes = ['a', 'B', 'x.y', 'x-y', 'é', '%61', 'a%2Fb', ':p', ':q'];
-    const inPaths = ['a', 'b', 'x.y', 'X-Y', '%C3%A9', '%61', 'a%2fb', '', 'z'];
-    const path = (parts: readonly string[], length: number): string[] =>
-      Array.from({ length }, () => parts[pick(parts.length)] ?? '');
-    for (let round = 0; round < 60; round += 1) {
-      const routes = Array.from({ length: 1 + pick(6) }, () => {
-        // Each parameter needs a name of its own.
-        const parts = path(inRoutes, pick(4)).map((part, index) =>
-          part.startsWith(':') ? part + String(index) : part,
-        );
-        if (pick(4) === 0) parts.push('*rest');
-        const method = ['GET', 'HEAD', 'POST'][pick(3)] ?? 'GET';
-        return `${method} /${parts.join('/')}`;
-      });
-      const { app, ask, expected } = await table(...routes);
-      for (let request = 0; request < 20; request += 1) {
-        const method = ['GET', 'HEAD', 'POST'][pick(3)] ?? 'GET';
-        const url = `/${path(inPaths, pick(4)).join('/')}`;
-        expect(
-          await ask(method, url),
-          `${method} ${url} on ${routes.join(', ')}`,
-        ).toBe(expected(method, url));
-      }
-      await app.stop();
-    }
-  });
 });
-
-/** Numbers below what it is asked for, the same ones each run (mulberry32). */
-function random(seed: number): (below: number) => number {
-  let state = seed;
-  return (below) => {
-    state = (state + 0x6d2b79f5) | 0;
-    let t = Math.imul(state ^ (state >>> 15), 1 | state);
-    t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t;
-    return Math.floor((((t ^ (t >>> 14)) >>> 0) / 2 ** 32) * below);
-  };
-}

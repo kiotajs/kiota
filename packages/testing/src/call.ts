@@ -106,13 +106,6 @@ export function testCall<
 >(options: TestCallOptions<E, P, In> = {}): TestCall<E, P, In> {
   const container = options.container ?? new Container();
   const scope = container.createScope();
-  const view = {
-    method: options.method ?? 'GET',
-    path: options.path ?? '/',
-    params: (options.params ?? {}) as Readonly<Record<string, string>>,
-    query: new URLSearchParams(options.query),
-    headers: new Headers(options.headers),
-  };
   const dispose = async (): Promise<void> => {
     await scope.dispose();
     if (options.container === undefined) await container.dispose();
@@ -121,10 +114,14 @@ export function testCall<
     {
       request: options.request ?? ({} as RequestOf<E>),
       response: options.response ?? ({} as ResponseOf<E>),
-      readRequest: () => view,
+      method: options.method ?? 'GET',
+      path: options.path ?? '/',
+      params: (options.params ?? {}),
+      query: new URLSearchParams(options.query),
+      headers: new Headers(options.headers),
+      signal: options.signal ?? new AbortController().signal,
       readBody: () => parsedBody(options.body),
       readRawBody: () => rawBytes(options.rawBody, options.body),
-      signal: () => options.signal ?? new AbortController().signal,
     },
     {
       scope,

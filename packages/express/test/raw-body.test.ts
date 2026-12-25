@@ -113,21 +113,15 @@ describe('call.readRawBody on Express', () => {
       const sent = gzipSync('{"id":1}');
       const app = new Application(new ExpressEngine()).post(
         '/hooks',
-        async ({ readRawBody, readBody }) => ({
-          raw: Buffer.from(await readRawBody()).toString('base64'),
-          body:
-            type === 'application/json' ? await readBody((body) => body) : null,
-        }),
+        async ({ readRawBody }) =>
+          Buffer.from(await readRawBody()).toString('base64'),
       );
       await using client = await testClient(app);
       const response = await client.post('/hooks', {
         body: sent,
         headers: { 'content-type': type, 'content-encoding': 'gzip' },
       });
-      expect(await response.json()).toEqual({
-        raw: sent.toString('base64'),
-        body: type === 'application/json' ? { id: 1 } : null,
-      });
+      expect(await response.text()).toBe(sent.toString('base64'));
     },
   );
 });

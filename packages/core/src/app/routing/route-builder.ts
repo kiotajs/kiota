@@ -3,14 +3,15 @@ import type { AbstractConstructor, Container, Key } from '../../di/index.js';
 import type { ConfigKey } from '../config.js';
 import type {
   HttpEngine,
-  HttpMethod,
   RequestOf,
   ResponseOf,
 } from '../../engine/contract.js';
 import { ApplicationError } from '../../errors.js';
+import { parseBodyLimit } from '../../http/body.js';
 import type { JoinPath } from '../../http/params.js';
 import { joinPath, parsePath } from '../../http/path.js';
-import type { ProblemOptions } from '../../http/reply.js';
+import type { ProblemOptions } from '../../http/problem.js';
+import type { HttpMethod } from '../../http/request.js';
 import type { Logger } from '../log.js';
 import { answerWith } from '../request/exceptions.js';
 import type {
@@ -142,6 +143,7 @@ export class RouteBuilder<
     assertInput(options);
     assertResponses(options.responses, "A route's");
     assertDocs(options.docs, DOC_OPTIONS, "A route's");
+    const { bodyLimit } = options;
     const routeScope = this.#routeScope;
     const full = parsePath(joinPath(routeScope.prefix, path));
     const info: RouteInfo = Object.freeze({
@@ -158,6 +160,8 @@ export class RouteBuilder<
       info,
       interceptors: [...routeScope.interceptors, own],
       exceptions: routeScope.exceptions,
+      bodyLimit:
+        bodyLimit === undefined ? undefined : parseBodyLimit(bodyLimit),
     });
     return this;
   }

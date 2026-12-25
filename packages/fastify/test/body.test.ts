@@ -8,14 +8,18 @@ import { PassThrough, Readable, Transform } from 'node:stream';
 import { text } from 'node:stream/consumers';
 import { createGunzip, gzipSync } from 'node:zlib';
 import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
-import { Application, reply } from '@kiotajs/core';
+import { Application, reply, type ApplicationOptions } from '@kiotajs/core';
 import { testClient, testLogger } from '@kiotajs/testing';
-import { FastifyEngine, type FastifyEngineOptions } from '../src/index.js';
+import { FastifyEngine } from '../src/index.js';
 
 /** An app on Fastify that logs to `log`, not to the console. */
-function make(options?: FastifyEngineOptions) {
+function make(options?: ApplicationOptions) {
   const log = testLogger();
-  const app = new Application(new FastifyEngine(options), { config: {}, log });
+  const app = new Application(new FastifyEngine(), {
+    config: {},
+    log,
+    ...options,
+  });
   return { app, log };
 }
 
@@ -198,7 +202,7 @@ describe('Request bodies on Fastify', () => {
 });
 
 describe('Request bodies the client gets wrong', () => {
-  it('reads JSON in the charset it names, and refuses one that is not Unicode', async () => {
+  it('reads JSON in UTF-8 only', async () => {
     const { app } = make();
     app.post('/', ({ readBody }) => readBody((body) => body));
     await using client = await testClient(app);
@@ -210,7 +214,7 @@ describe('Request bodies the client gets wrong', () => {
     const text = '{"name":"José"}';
 
     const wide = await post(Buffer.from(text, 'utf16le'), 'utf-16le');
-    expect(await wide.json()).toEqual({ name: 'José' });
+    expect(wide.status).toBe(415);
     const quoted = await post(Buffer.from(text), '"UTF-8"');
     expect(await quoted.json()).toEqual({ name: 'José' });
     const latin = await post(Buffer.from(text, 'latin1'), 'iso-8859-1');
@@ -313,7 +317,7 @@ describe('Request bodies the client gets wrong', () => {
 
 describe('Bodies a preParsing hook decodes', () => {
   /** An app that decodes gzip bodies with a stream of the plainest kind. */
-  function decoding(options?: FastifyEngineOptions) {
+  function decoding(options?: ApplicationOptions) {
     const made = make(options);
     made.app.engine.fastify.addHook(
       'preParsing',

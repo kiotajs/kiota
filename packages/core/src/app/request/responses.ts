@@ -1,6 +1,7 @@
-import { isReply, Reply } from '../../http/reply.js';
+import { BODILESS } from '../../http/encode.js';
+import { isJsonType } from '../../http/headers.js';
+import { isReply, Reply, type ResponseHeaders } from '../../http/reply.js';
 import { toJsonValue } from '../../http/json-value.js';
-import { isJsonType } from '../../http/media-type.js';
 import type { Logger } from '../log.js';
 import { isStream } from '../../http/stream.js';
 import {
@@ -103,8 +104,9 @@ export class ResponseChecker {
 /**
  * `reply`, about to be sent with `status`, with what the route's
  * `responses` say of its type: the `contentType` they give, or
- * `application/problem+json` for the JSON of an error status. `typed` is
- * whether the response has a type already, which wins.
+ * `application/problem+json` for the JSON of an error status. A type the
+ * reply has wins, and so does one of the server's response: `typed` is
+ * whether that has one.
  */
 export function withDeclaredType(
   reply: Reply,
@@ -115,6 +117,7 @@ export function withDeclaredType(
   const { body } = reply;
   const doc = responses?.[status];
   if (doc === undefined || body === undefined || typed) return reply;
+  if (hasType(reply.headers) || BODILESS.has(status)) return reply;
   // A Blob says its own type.
   if (body instanceof Blob && body.type !== '') return reply;
   const json = !unchecked(body) && typeof body !== 'string';
@@ -133,6 +136,12 @@ export function withDeclaredType(
 }
 
 const PROBLEM = 'application/problem+json';
+
+function hasType(headers: ResponseHeaders): boolean {
+  return Object.keys(headers).some(
+    (name) => name.toLowerCase() === 'content-type',
+  );
+}
 
 /** `value` with `body` in its place, a `Reply`'s status and headers kept. */
 function withBody(value: unknown, body: unknown): unknown {

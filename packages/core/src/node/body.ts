@@ -1,50 +1,28 @@
-import { Readable } from 'node:stream';
-import type { ReadableStream } from 'node:stream/web';
+import type { IncomingMessage } from 'node:http';
+import type { BodySource } from '../http/body.js';
 
-/**
- * `body` as a `Buffer` when it is bytes (a `Buffer`, another typed array or
- * `DataView`, or an `ArrayBuffer`), sharing its memory; otherwise `undefined`.
- */
-export function asBuffer(body: unknown): Buffer | undefined {
-  if (Buffer.isBuffer(body)) return body;
-  if (ArrayBuffer.isView(body)) {
-    return Buffer.from(body.buffer, body.byteOffset, body.byteLength);
-  }
-  if (body instanceof ArrayBuffer) return Buffer.from(body);
-  return undefined;
+/** The unread body of `request`, if it comes with one, as its headers say. */
+export function requestBody(request: IncomingMessage): BodySource | undefined {
+  const { headers } = request;
+  const length = headers['content-length'] ?? '0';
+  return length === '0' && headers['transfer-encoding'] === undefined
+    ? undefined
+    : new NodeBody(request);
 }
 
-/** `body` as a Node.js stream when it is a readable stream (Node.js or web) or a `Blob`; otherwise `undefined`. */
-export function asStream(body: unknown): Readable | undefined {
-  if (typeof body !== 'object' || body === null) return undefined;
-  if (body instanceof Readable) return body;
-  if (body instanceof Blob) {
-    return Readable.fromWeb(body.stream());
-  }
-  if ('getReader' in body) return Readable.fromWeb(body as ReadableStream);
-  // A Readable of another copy of the streams library, such as readable-stream.
-  if ('pipe' in body && Symbol.asyncIterator in body) {
-    const source = body as AsyncIterable<unknown> & Partial<Readable>;
-    const stream = Readable.from(source);
-    // Destroying the wrapper before it is read leaves the source open.
-    stream.once('close', () => {
-      source.on?.('error', ignore);
-      source.destroy?.();
-    });
-    return stream;
-  }
-  return undefined;
-}
+/** The body of a `node:http` request that nothing parsed. */
+class NodeBody implements BodySource {
+  readonly #request: IncomingMessage;
+  readonly parsed = undefined;
+  readonly decoded = false;
 
-/**
- * Close a stream nobody will read. One still opening, such as a file, may
- * fail after it is destroyed, and an error with no listener ends the process.
- */
-export function discardStream(stream: Readable): void {
-  stream.on('error', ignore);
-  stream.destroy();
-}
+  constructor(request: IncomingMessage) {
+    this.#request = request;
+  }
 
-function ignore(): void {
-  // Nobody reads the stream.
+  get bytes(): AsyncIterable<Uint8Array> | undefined {
+    if (this.#request.readableDidRead) return undefined;
+    // Destroying the request closes its connection, before a 413 goes out.
+    return this.#request.iterator({ destroyOnReturn: false });
+  }
 }

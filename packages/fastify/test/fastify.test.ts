@@ -241,19 +241,23 @@ describe('FastifyEngine', () => {
     expect(log.lines('error')).toHaveLength(3);
   });
 
-  it('answers OPTIONS and other methods with 405 and the allowed ones', async () => {
+  it('answers OPTIONS and other methods with the allowed ones', async () => {
     const { app } = make();
     app.get('/items', () => []).post('/items', () => reply(201));
     await using client = await testClient(app);
-    const response = await client.request('/items', { method: 'OPTIONS' });
-    expect(response.status).toBe(405);
-    expect(response.headers.get('allow')).toBe('GET, HEAD, POST');
+    for (const [method, status] of [
+      ['OPTIONS', 204],
+      ['DELETE', 405],
+    ] as const) {
+      const response = await client.request('/items', { method });
+      expect(response.status).toBe(status);
+      expect(response.headers.get('allow')).toBe('GET, HEAD, POST');
+    }
   });
 
   it('refuses options it depends on', () => {
     const refused: [Record<string, unknown>, RegExp][] = [
-      [{ routerOptions: { caseSensitive: true } }, /caseSensitive/],
-      [{ ignoreTrailingSlash: false }, /ignoreTrailingSlash/],
+      [{ bodyLimit: 10 }, /application's own `bodyLimit`/],
       [{ http2: true }, /http2/],
       [{ frameworkErrors: () => undefined }, /frameworkErrors/],
     ];
@@ -338,7 +342,7 @@ describe('Errors on Fastify', () => {
     expect(log.lines('error')).toEqual([]);
   });
 
-  it("answers a plugin's client errors through the app, and its others itself", async () => {
+  it("answers a plugin's errors through the app", async () => {
     const { app, log } = make();
     const seen: (number | undefined)[] = [];
     app.engine.fastify.addHook('onRequest', async (request) => {
@@ -372,7 +376,8 @@ describe('Errors on Fastify', () => {
     const failed = await get('500');
     expect(failed.status).toBe(500);
     expect(await failed.text()).not.toContain('no detail');
-    expect(seen).toEqual([200, 429]);
+    // Nothing in the app answered the last one.
+    expect(seen).toEqual([200, 429, undefined]);
     expect(log.lines('error')).toHaveLength(1);
   });
 
@@ -516,6 +521,47 @@ describe('Fastify plugins', () => {
     expect(await (await client.get('/')).text()).toBe('app');
   });
 
+  it("have their routes answer before the app's, for the same path too", async () => {
+    const { app } = make();
+    const { fastify } = app.engine;
+    fastify.get('/own', () => 'native');
+    fastify.get('/files/*', () => 'native file');
+    app
+      .get('/own', () => 'app')
+      .get('/files/:name', () => 'app file')
+      .get('/:page', () => 'app page');
+    await using client = await testClient(app);
+    const get = async (path: string) => (await client.get(path)).text();
+    expect(await get('/own')).toBe('native');
+    expect(await get('/files/a')).toBe('native file');
+    expect(await get('/other')).toBe('app page');
+  });
+
+  it("leave the app a request that a catch-all of theirs would take, when it is one of the app's", async () => {
+    const { app } = make();
+    app.engine.fastify.get('/*', () => 'static');
+    app.get('/items', () => 'items');
+    await using client = await testClient(app);
+    const get = async (path: string) => (await client.get(path)).text();
+    expect(await get('/items')).toBe('items');
+    expect(await get('/index.html')).toBe('static');
+  });
+
+  it("never run a route of the app's that a hook passed over", async () => {
+    const { app } = make();
+    app.engine.fastify.addHook('onRequest', (request, response, done) => {
+      if (request.url.startsWith('/admin')) response.callNotFound();
+      else done();
+    });
+    const seen: unknown[] = [];
+    app
+      .get('/admin/users', () => 'secret')
+      .onResponse((_call, { status }) => seen.push(status));
+    await using client = await testClient(app);
+    expect((await client.get('/admin/users')).status).toBe(404);
+    expect(seen).toEqual([404]);
+  });
+
   it('can answer a request in a hook, so that the app never sees it', async () => {
     const { app } = make();
     let ran = false;
@@ -561,7 +607,7 @@ describe('The types of an app on Fastify', () => {
 
   it('leave out the options the engine sets', () => {
     expectTypeOf<FastifyEngineOptions>().toHaveProperty('trustProxy');
-    expectTypeOf<FastifyEngineOptions>().not.toHaveProperty('caseSensitive');
+    expectTypeOf<FastifyEngineOptions>().not.toHaveProperty('bodyLimit');
     expectTypeOf<FastifyEngineOptions>().not.toHaveProperty('http2');
   });
 });

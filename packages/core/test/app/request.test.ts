@@ -73,9 +73,9 @@ describe('The request view on the call', () => {
     await app.start();
 
     await engine.send('GET', '/quiet');
-    expect(engine.readRequests).toBe(0);
+    expect(engine.headerReads).toBe(0);
     await engine.send('GET', '/');
-    expect(engine.readRequests).toBe(1);
+    expect(engine.headerReads).toBe(1);
   });
 
   it('has no params for an unmatched request', async () => {

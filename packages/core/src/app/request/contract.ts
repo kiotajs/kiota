@@ -1,4 +1,4 @@
-import type { HttpMethod } from '../../engine/contract.js';
+import type { HttpMethod } from '../../http/request.js';
 import type { Schema, StandardSchema } from '../../http/schema.js';
 
 /**

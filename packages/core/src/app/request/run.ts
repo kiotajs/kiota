@@ -1,8 +1,11 @@
 import type { Container, Scope } from '../../di/index.js';
-import type { EngineExchange, HttpEngine } from '../../engine/contract.js';
+import type { HttpExchange, HttpEngine } from '../../engine/contract.js';
 import { ApplicationError } from '../../errors.js';
-import { HttpError, Reply, isReply, respondsItself } from '../../http/reply.js';
+import { encode } from '../../http/encode.js';
+import { HttpError } from '../../http/problem.js';
+import { Reply, isReply, respondsItself } from '../../http/reply.js';
 import {
+  closeStream,
   closeUnread,
   holdError,
   isReadable,
@@ -14,7 +17,7 @@ import {
   levelEnabled,
   type Logger,
 } from '../log.js';
-import { makeCall, type CallState } from './call.js';
+import { makeCall } from './call.js';
 import type { AnyCall, PreparedRoute } from './chain.js';
 import type { ExceptionHandlers } from './exceptions.js';
 import type {
@@ -28,6 +31,7 @@ import {
   withDeclaredType,
   type ResponseChecker,
 } from './responses.js';
+import type { RequestSource } from './source.js';
 
 /** What the requests of one app share. */
 export interface RequestContext<Req, Res> {
@@ -55,7 +59,8 @@ type AnyExceptionHandler<Req, Res> = ExceptionHandler<
 export async function runRequest<Req, Res>(
   context: RequestContext<Req, Res>,
   route: PreparedRoute<Req, Res>,
-  exchange: EngineExchange<Req, Res>,
+  exchange: HttpExchange<Req, Res>,
+  source: RequestSource<Req, Res>,
 ): Promise<void> {
   const { container, engine } = context;
   const log = new RequestLogger(context.log);
@@ -64,17 +69,17 @@ export async function runRequest<Req, Res>(
     .value(engine.requestKey, exchange.request)
     .value(engine.responseKey, exchange.response)
     .value(RequestLog, log);
-  await new RequestRun(context, route, exchange, scope, log).finish();
+  await new RequestRun(context, route, exchange, source, scope, log).finish();
 }
 
 /** One request on its way through the app: what each step of answering it shares. */
 export class RequestRun<Req, Res> {
   readonly #context: RequestContext<Req, Res>;
   readonly #route: PreparedRoute<Req, Res>;
-  readonly #exchange: EngineExchange<Req, Res>;
+  readonly #exchange: HttpExchange<Req, Res>;
+  readonly #source: RequestSource<Req, Res>;
   readonly #call: AnyCall<Req, Res>;
   readonly #headers: CallHeaders;
-  readonly #state: CallState;
   readonly #started = performance.now();
   readonly #trace: Trace;
   /** The streams that were returned, to close those never sent. */
@@ -87,17 +92,18 @@ export class RequestRun<Req, Res> {
   constructor(
     context: RequestContext<Req, Res>,
     route: PreparedRoute<Req, Res>,
-    exchange: EngineExchange<Req, Res>,
+    exchange: HttpExchange<Req, Res>,
+    source: RequestSource<Req, Res>,
     scope: Scope,
     log: RequestLogger,
   ) {
     this.#context = context;
     this.#route = route;
     this.#exchange = exchange;
-    const { call, headers, state } = makeCall(exchange, scope, log);
+    this.#source = source;
+    const { call, headers } = makeCall(source, scope, log);
     this.#call = call;
     this.#headers = headers;
-    this.#state = state;
     // Checked once per request: when trace is off, no message is built.
     this.#trace = tracer(call);
   }
@@ -124,7 +130,7 @@ export class RequestRun<Req, Res> {
     // A handler that responds itself may still be sending: wait, so hooks
     // see the final status and the scope outlives the response.
     await this.#exchange.finished();
-    const status = this.#exchange.statusCode();
+    const { status } = this.#exchange;
     this.#logFault(status);
     this.#trace?.(
       `responded ${String(status)} in ${this.#elapsed().toFixed(1)}ms`,
@@ -174,7 +180,7 @@ export class RequestRun<Req, Res> {
     } catch (error) {
       this.#thrown = { error };
       // Too late to answer: the engine cuts the response.
-      if (this.#exchange.headersSent()) throw error;
+      if (this.#exchange.headersSent) throw error;
       value = await this.#recover(error);
       this.#assertSendable(value);
     }
@@ -185,31 +191,35 @@ export class RequestRun<Req, Res> {
   async #send(value: unknown): Promise<void> {
     const exchange = this.#exchange;
     if (value === respondsItself) return;
-    if (value === undefined) {
-      // It responded itself already, or has nothing to send: say so, rather
-      // than leave the client waiting. A status it set is kept.
-      if (exchange.headersSent()) return;
-      const status = exchange.statusCode() === 200 ? 204 : undefined;
-      await exchange.respond(
-        this.#headers.applyTo(new Reply(status, undefined), exchange),
-      );
-      return;
-    }
-    let reply = this.#headers.applyTo(
-      isReply(value) ? value : new Reply(undefined, value),
-      exchange,
-    );
+    this.#keepStream(value);
+    // Answered through `call.response` already: nothing more is sent.
+    if (exchange.headersSent) return;
+    const reply = this.#headers.applyTo(this.#replyOf(value), exchange);
     const status = this.#statusOf(reply);
-    if (BODILESS.has(status)) {
-      this.#keepStream(reply);
-      reply = new Reply(reply.status, undefined, reply.headers);
-    }
+    const type = exchange.header('content-type');
     const { input } = this.#route;
-    if ('method' in input) {
-      const typed = hasHeader(reply, exchange, 'content-type');
-      reply = withDeclaredType(reply, status, input.responses, typed);
+    const encoded = encode(
+      'method' in input
+        ? withDeclaredType(reply, status, input.responses, type !== undefined)
+        : reply,
+      {
+        status,
+        head: exchange.method === 'HEAD',
+        type: typeof type === 'object' ? type[0] : type,
+      },
+    );
+    // Left out, as for `HEAD`.
+    if (encoded.body === undefined && isStream(reply.body)) {
+      closeStream(reply.body);
     }
-    await exchange.respond(reply);
+    await exchange.send(encoded);
+  }
+
+  /** `value` as a reply. Nothing at all says so, with a 204, unless the handler set a status. */
+  #replyOf(value: unknown): Reply {
+    if (isReply(value)) return value;
+    const empty = value === undefined && this.#exchange.status === 200;
+    return new Reply(empty ? 204 : undefined, value);
   }
 
   /**
@@ -254,7 +264,7 @@ export class RequestRun<Req, Res> {
       }
       if (value !== undefined) return value;
       // It responded itself through `call.response`.
-      if (this.#exchange.headersSent()) return undefined;
+      if (this.#exchange.headersSent) return undefined;
     }
     if (error instanceof HttpError) {
       this.#trace?.(`${describe(error)} answered with its own response`, error);
@@ -269,7 +279,7 @@ export class RequestRun<Req, Res> {
    * report the error its own way.
    */
   async #leave(error: unknown): Promise<void> {
-    if (this.#isCancelled(error)) {
+    if (this.#source.wasCutBy(error)) {
       this.#trace?.(
         'the client went away; the request ended unanswered',
         error,
@@ -291,7 +301,7 @@ export class RequestRun<Req, Res> {
   #logFault(status: number): void {
     if (this.#thrown === undefined || status < 500) return;
     const { error } = this.#thrown;
-    if (error instanceof HttpError || this.#isCancelled(error)) return;
+    if (error instanceof HttpError || this.#source.wasCutBy(error)) return;
     this.#call.log.error('A request failed:', error);
   }
 
@@ -331,7 +341,7 @@ export class RequestRun<Req, Res> {
     if (!('method' in input)) return value;
     if (value === undefined || value === respondsItself) return value;
     // Answered through `call.response` already: the value is never sent.
-    if (this.#exchange.headersSent()) return value;
+    if (this.#exchange.headersSent) return value;
     return this.#context.responses.check(
       value,
       this.#statusOf(value),
@@ -349,7 +359,7 @@ export class RequestRun<Req, Res> {
   #assertSendable(value: unknown): void {
     const body = bodyOf(value);
     if (!isStream(body) || isReadable(body)) return;
-    if (this.#exchange.headersSent()) return;
+    if (this.#exchange.headersSent) return;
     throw new ApplicationError(
       "A stream that can't be read was returned as a response. Return the readable stream itself, or return `respondsItself` after piping it to call.response.",
     );
@@ -366,16 +376,7 @@ export class RequestRun<Req, Res> {
   /** The status `value` is sent with. */
   #statusOf(value: unknown): number {
     const own = isReply(value) ? value.status : undefined;
-    return own ?? this.#exchange.statusCode();
-  }
-
-  /**
-   * Whether `error` is the reason `call.signal` aborted with, as `fetch` and
-   * `throwIfAborted()` reject: the request was cut short by the client.
-   */
-  #isCancelled(error: unknown): boolean {
-    const { signal } = this.#state;
-    return signal !== undefined && signal.aborted && error === signal.reason;
+    return own ?? this.#exchange.status;
   }
 
   #elapsed(): number {
@@ -422,21 +423,6 @@ function thrownIfError(value: unknown): unknown {
 /** The body `value` sends. */
 function bodyOf(value: unknown): unknown {
   return isReply(value) ? value.body : value;
-}
-
-/** The statuses whose responses HTTP gives no body: what a handler returned with one isn't sent. */
-const BODILESS: ReadonlySet<number> = new Set([204, 205, 304]);
-
-/** Whether `reply`, or the engine's response already, has the header `name` (in lower case). */
-function hasHeader<Req, Res>(
-  reply: Reply,
-  exchange: EngineExchange<Req, Res>,
-  name: string,
-): boolean {
-  return (
-    Object.keys(reply.headers).some((own) => own.toLowerCase() === name) ||
-    exchange.getHeader?.(name) !== undefined
-  );
 }
 
 /**

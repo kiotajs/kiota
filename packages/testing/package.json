@@ -23,6 +23,11 @@
       "types": "./dist/index.d.ts",
       "default": "./dist/index.js"
     },
+    "./engine": {
+      "@kiotajs/source": "./src/engine-checks/index.ts",
+      "types": "./dist/engine-checks/index.d.ts",
+      "default": "./dist/engine-checks/index.js"
+    },
     "./package.json": "./package.json"
   },
   "files": [

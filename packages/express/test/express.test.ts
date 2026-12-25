@@ -21,7 +21,8 @@ import {
   type ExpressModule,
   type ExpressRoutes,
 } from '../src/index.js';
-import { testClient } from '@kiotajs/testing';
+import type { HttpApp } from '@kiotajs/core/engine';
+import { testClient, testLogger } from '@kiotajs/testing';
 import { key } from '../../core/test/keys.js';
 
 class Greeter {
@@ -265,11 +266,25 @@ describe('ExpressEngine', () => {
 
   it('can be stopped twice and started again', async () => {
     const engine = new ExpressEngine();
-    await engine.start({ host: '127.0.0.1', log: console });
+    const answer = (
+      text: string,
+    ): HttpApp<express.Request, express.Response> => ({
+      match: () => ({}),
+      handle: ({ response }) => {
+        response.send(text);
+        return Promise.resolve();
+      },
+      handleUnmatched: () => Promise.resolve(),
+      fail: () => Promise.resolve(),
+    });
+    await engine.start(answer('first'), { host: '127.0.0.1' });
     await engine.stop();
     await engine.stop();
-    const { port } = await engine.start({ host: '127.0.0.1', log: console });
-    expect(port).toBeGreaterThan(0);
+    const { port } = await engine.start(answer('second'), {
+      host: '127.0.0.1',
+    });
+    const response = await fetch(`http://127.0.0.1:${String(port)}/`);
+    expect(await response.text()).toBe('second');
     await engine.stop();
   });
 
@@ -384,14 +399,14 @@ describe('ExpressEngine', () => {
     expect((await request('/users', { method: 'POST' })).status).toBe(400);
   });
 
-  it('leaves OPTIONS to Express, which answers with the allowed methods', async () => {
+  it('answers OPTIONS with the allowed methods', async () => {
     await using app = new Application(new ExpressEngine())
       .get('/users', () => [])
       .post('/users', () => reply(201));
     const request = await serve(app);
 
     const options = await request('/users', { method: 'OPTIONS' });
-    expect(options.status).toBe(200);
+    expect(options.status).toBe(204);
     expect(options.headers.get('allow')).toBe('GET, HEAD, POST');
   });
 
@@ -511,7 +526,7 @@ describe('ExpressEngine', () => {
     expect(String(errors[0])).toMatch(/boom/);
   });
 
-  it("answers Express's own client errors as problem details, without logging them", async () => {
+  it('answers client errors as problem details, without logging them', async () => {
     const errors: unknown[] = [];
     await using app = new Application(new ExpressEngine(), {
       log: recordErrors(errors),
@@ -540,6 +555,7 @@ describe('ExpressEngine', () => {
       type: 'about:blank',
       title: 'Bad Request',
       status: 400,
+      detail: 'The path has a malformed escape.',
     });
     expect(errors).toEqual([]);
   });
@@ -994,14 +1010,78 @@ describe('ExpressModule', () => {
   });
 
   it.each(['case sensitive routing', 'strict routing'])(
-    'refuses an app with %s, which would change what paths match',
+    'matches its own routes the same in an app with %s',
     async (setting) => {
-      const app = new Application(
-        new ExpressEngine({ express: express().enable(setting) }),
-      ).get('/', () => 'never');
-      await expect(app.start()).rejects.toThrow(setting);
+      const base = express().enable(setting);
+      base.get('/Own', (_req, res) => {
+        res.send('own');
+      });
+      const app = new Application(new ExpressEngine({ express: base })).get(
+        '/Users',
+        () => 'users',
+      );
+      await using client = await testClient(app);
+      expect((await client.get('/users/')).status).toBe(200);
+      expect((await client.get('/Own')).status).toBe(200);
+      const own = await client.get('/own/');
+      expect(own.status).toBe(404);
     },
   );
+
+  it('never runs a route that middleware passed over', async () => {
+    const base = express();
+    base.use('/admin', (_req, _res, next) => {
+      next('router');
+    });
+    const seen: unknown[] = [];
+    const app = new Application(new ExpressEngine({ express: base }))
+      .get('/admin/users', () => 'secret')
+      .onResponse((_call, { status }) => seen.push(status));
+    await using client = await testClient(app);
+    expect((await client.get('/admin/users')).status).toBe(404);
+    expect((await client.post('/admin/users')).status).toBe(405);
+    expect(seen).toEqual([404, 405]);
+  });
+
+  it('runs a route once when an error handler answers nothing', async () => {
+    let runs = 0;
+    const engine = new ExpressEngine();
+    const app = new Application(engine, { log: testLogger() })
+      .get('/', () => {
+        runs += 1;
+        throw new Error('broken');
+      })
+      .onReady(() => {
+        const ignore: express.ErrorRequestHandler = (
+          _error,
+          _req,
+          _res,
+          next,
+        ) => {
+          next();
+        };
+        engine.express.use(ignore);
+      });
+    await using client = await testClient(app);
+    expect((await client.get('/')).status).toBe(404);
+    expect(runs).toBe(1);
+  });
+
+  it("leaves OPTIONS to Express for the Express app's own routes", async () => {
+    const base = express();
+    base.get('/own', (_req, res) => {
+      res.send('own');
+    });
+    const app = new Application(new ExpressEngine({ express: base })).get(
+      '/ours',
+      () => 'ours',
+    );
+    await using client = await testClient(app);
+    const own = await client.request('/own', { method: 'OPTIONS' });
+    expect(own.headers.get('allow')).toBe('GET, HEAD');
+    const ours = await client.request('/ours', { method: 'OPTIONS' });
+    expect(ours.status).toBe(204);
+  });
 
   it("can't be installed on an app typed for another engine", () => {
     const module: ExpressModule = () => undefined;

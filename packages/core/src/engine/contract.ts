@@ -1,12 +1,6 @@
 import type { Key } from '../di/index.js';
-import type { HttpError, Reply } from '../http/reply.js';
-import type { Logger } from '../app/log.js';
-import type { RoutePath } from '../http/path.js';
-import type { RequestView } from '../http/request.js';
-
-/** The HTTP methods an application can route. */
-export type HttpMethod =
-  'GET' | 'POST' | 'PUT' | 'PATCH' | 'DELETE' | 'HEAD' | 'OPTIONS';
+import type { BodyRequest } from '../http/body.js';
+import type { EncodedResponse } from '../http/encode.js';
 
 /**
  * The request object of the engine `E`, such as Express's `Request` for an
@@ -24,22 +18,12 @@ export type ResponseOf<E> =
   // eslint-disable-next-line @typescript-eslint/no-unused-vars -- only Res is wanted
   E extends HttpEngine<infer _Req, infer Res> ? Res : unknown;
 
-/** Where and how an engine listens. */
+/** Where an engine listens. */
 export interface ListenOptions {
   /** Defaults to `0`: any free port. Read the one chosen from the returned address. */
   readonly port?: number;
   /** Defaults to every interface. */
   readonly host?: string;
-}
-
-/** What the application passes to `HttpEngine.start`: where to listen, and where to report. */
-export interface EngineStartOptions extends ListenOptions {
-  /**
-   * The application's logger. Report to it the errors the engine can't hand
-   * back to anyone, such as one a route's `handle` rejected with after the
-   * response was complete, or one the server answered with a `500`.
-   */
-  readonly log: Logger;
 }
 
 /** How an engine stops. */
@@ -62,141 +46,122 @@ export interface ListenAddress {
   readonly secure?: boolean;
 }
 
-/** Where an application listens, as `app.start` resolves and `onReady` hooks get it. */
-export interface ApplicationAddress extends ListenAddress {
-  /**
-   * The address as a URL, such as `http://127.0.0.1:3000` or
-   * `http://[::]:3000` (IPv6 hosts in brackets): for logging, or for
-   * sending the app requests.
-   */
-  readonly url: string;
-}
-
-/** `address` with its URL. */
-export function withUrl(address: ListenAddress): ApplicationAddress {
-  const { host, port, secure } = address;
-  const shown = host.includes(':') ? `[${host}]` : host;
-  const scheme = secure === true ? 'https' : 'http';
-  return { ...address, url: `${scheme}://${shown}:${String(port)}` };
-}
-
 /**
- * One request as an engine hands it to the application: the server's own
- * request and response objects, and what the application asks of them.
- * An engine makes one for each request and passes it to a route's
- * `handle` (or the fallback).
+ * One request and its response, as an engine hands them to the application:
+ * the request as it came, and a way to send the response the application
+ * decided on. An engine makes one for each request. A class suits it, with
+ * getters for what most requests never ask for, such as `headers`.
  */
-export interface EngineExchange<Req = unknown, Res = unknown> {
-  /** The server's request object: `call.request`, which the scope holds under `requestKey`. */
+export interface HttpExchange<
+  Req = unknown,
+  Res = unknown,
+> extends BodyRequest {
+  /** The server's own request object: `call.request`, which the scope holds under `requestKey`. */
   readonly request: Req;
-  /** The server's response object: `call.response`, which the scope holds under `responseKey`. */
+  /** The server's own response object: `call.response`, which the scope holds under `responseKey`. */
   readonly response: Res;
+  /** The method, in capitals, such as `GET`. */
+  readonly method: string;
+  /** The URL as it came, such as `/users/7?page=2`. */
+  readonly url: string;
+  /** Read at most once, when something asks for a header. */
+  readonly headers: Headers;
   /**
-   * The request's method, path, path parameters, query and headers, in
-   * web-standard types, for the call's fields of the same names. Called at
-   * most once, the first time one of them is read.
+   * The body, unread, or `undefined` for a request without one. Read
+   * nothing before the application does: a request it refuses, or has no
+   * route for, never has its body read.
    */
-  readRequest(): RequestView;
+  readonly body: BodyRequest['body'];
   /**
-   * Read and parse the request's body (JSON as a value), or give `undefined`
-   * when it has none. Called at most once, the first time `call.readBody` or
-   * the route's `body` schema asks, so read nothing before: a request that
-   * an interceptor refuses, or that no route matches, never has its body
-   * parsed. Throw an `HttpError` for a body that can't be read, such as a
-   * `400` for malformed JSON, a `413` for one too large, or a `415` for one
-   * whose type the engine doesn't parse (`isJsonType` tells JSON); the
-   * application answers it like any other.
+   * Aborts when the client goes away before the response is complete: it
+   * closed the connection, or `stop` closed it. The reason is a
+   * `DOMException` named `AbortError`. Once the response is complete it
+   * never aborts. Read at most once, which may be after the client left: it
+   * has aborted then.
    */
-  readBody(): unknown;
+  readonly signal: AbortSignal;
+  /** The status the response has so far, or was sent with: 200 unless something set another. */
+  readonly status: number;
+  /** Whether the response has begun, so that it is too late to answer otherwise. */
+  readonly headersSent: boolean;
   /**
-   * The request body's bytes exactly as they arrived, such as for checking
-   * a webhook's signature, an empty array when it has none, or `undefined`
-   * when the engine can't give them. Called at most once, before or after
-   * `readBody`, and not at all unless asked for. Optional: without it,
-   * `call.readRawBody` rejects.
+   * The header `name` (in lower case) as the response has it so far, such
+   * as one the server's middleware set.
    */
-  readRawBody?(): Uint8Array | undefined | Promise<Uint8Array | undefined>;
+  header(name: string): string | readonly string[] | undefined;
   /**
-   * A signal that aborts when the client goes away before the response is
-   * complete (it closed the connection, or `stop` closed it), for
-   * `call.signal`. Once the response is complete it never aborts. Abort it
-   * with a `DOMException` named `AbortError` as the reason. Called at most
-   * once, the first time `call.signal` is read, which may be after the
-   * client left: abort at once then. Optional: without it, `call.signal`
-   * never aborts.
+   * Send `response` exactly: its status, its headers in place of any the
+   * response has by those names, and its body, or none. Called at most once,
+   * and not once `headersSent` is true. For a stream, send the status and
+   * headers with its first chunk, so that one that fails before it can still
+   * be answered otherwise: reject then, and when it fails later. Resolve once
+   * it is sent. Destroy it, and resolve, when the client goes away.
    */
-  signal?(): AbortSignal;
+  send(response: EncodedResponse): Promise<void>;
   /**
-   * Send a response, unless one was already sent: set `reply.status` (if
-   * given) and `reply.headers` (replacing any of the same name; an array is
-   * one header line for each value), then send `reply.body`: nothing when
-   * `undefined`, a readable stream (Node.js or web) or a `Blob` as its bytes.
-   * Send no body for a `HEAD` request. For a stream, resolve once it is
-   * sent, reject if it fails, and destroy it if the client goes away. Not called when a handler responded itself: when it
-   * returned `respondsItself`, or `undefined` once `headersSent` is true.
-   */
-  respond(reply: Reply): void | Promise<void>;
-  /**
-   * Whether the response has begun (headers sent). An error after that
-   * can't be answered, so the application rethrows it from `handle`.
-   */
-  headersSent(): boolean;
-  /**
-   * The header `name` (any case) as already set on the response object, by
-   * a handler or the server's own middleware, or `undefined`. The
-   * application doesn't replace such a header with one from
-   * `call.setHeader`, and adds those from `call.appendHeader` to it.
-   * Optional: without it, the call's headers replace it.
-   */
-  getHeader?(name: string): string | readonly string[] | undefined;
-  /** The response's status, as sent (or set so far), for `onResponse` hooks. */
-  statusCode(): number;
-  /**
-   * Resolve once the response is complete, or its connection closed. The
-   * application waits for it before running `onResponse` hooks and
-   * disposing the request's scope, so a handler that responds itself later
-   * (streaming, or in a callback) still has its scoped services. Resolve at
-   * once for a response already complete.
+   * Resolve once the response is complete or its connection closed, at once
+   * after either. The application waits for it before it disposes the
+   * request's scope, so a handler that responds itself later still has its
+   * services.
    */
   finished(): Promise<void>;
-}
-
-/**
- * A route as the application hands it to an engine. `handle` runs the
- * application's side of a request (scope, interceptors, handler, response)
- * and rejects when any of it fails, for the engine to report its own way.
- * It can also reject after the response was sent, when disposing the
- * request's scope fails: report that without touching the response.
- */
-export interface EngineRoute<Req = unknown, Res = unknown> {
-  readonly method: HttpMethod;
   /**
-   * The path to match, parsed: its `segments`, or its `encoded` text for a
-   * server whose router compares URLs as they come and reads `/users/:id` and `/files/*path` the same way. It
-   * matches ignoring case and one trailing slash (see `matchPath`).
+   * Close the connection of a response that began and can't be completed,
+   * so that the client sees it is cut short. `false` when it is complete:
+   * then do nothing.
    */
-  readonly path: RoutePath;
-  handle(exchange: EngineExchange<Req, Res>): Promise<void>;
+  cut(): boolean;
+}
+
+/** The application, as an engine sees it. */
+export interface HttpApp<Req = unknown, Res = unknown> {
+  /**
+   * The path parameters of the route that answers a request, or `undefined`
+   * when none does, for an engine whose server has routes of its own too:
+   * those can answer it then.
+   */
+  match(
+    method: string,
+    url: string,
+  ): Readonly<Record<string, string>> | undefined;
+  /**
+   * Answer a request, from its interceptors to its response hooks: with the
+   * route that matches it, or as `handleUnmatched` does.
+   *
+   * Rejects with an error nothing in the application answered. Give it to
+   * the server's own error handling, if it has any, and at the end to
+   * `fail`.
+   */
+  handle(exchange: HttpExchange<Req, Res>): Promise<void>;
+  /**
+   * Answer a request without a route, even when one matches it: for what the
+   * server's own routes and middleware left, or refused. The app's
+   * interceptors run, then it is `error`, one the server had with it,
+   * answered as if a handler threw it; or else a `404`, a `405` for a path
+   * with other methods, or the answer to `OPTIONS`. Rejects as `handle`
+   * does.
+   */
+  handleUnmatched(
+    exchange: HttpExchange<Req, Res>,
+    error?: unknown,
+  ): Promise<void>;
+  /**
+   * End a request with an error nothing answered: Problem Details with the
+   * error's own error status, or `500`. When the response has begun, its
+   * connection is cut. The error is logged, unless it is the client's. Never
+   * rejects.
+   */
+  fail(exchange: HttpExchange<Req, Res>, error: unknown): Promise<void>;
 }
 
 /**
- * Runs the application for a request no route answered. Given an `error`,
- * it answers that instead of a `404`: for a request the server refused
- * itself, such as a `400` for a malformed path, so that it still passes
- * through the app's interceptors, exception handlers and response hooks.
- */
-export type EngineFallback<Req = unknown, Res = unknown> = (
-  exchange: EngineExchange<Req, Res>,
-  error?: HttpError,
-) => Promise<void>;
-
-/**
- * The HTTP server under an `Application`. The application knows nothing of
- * the server it runs on: it hands the engine its routes, and the engine
- * hands each request back as an `EngineExchange`, through which the
- * application reads the request and responds. Any server can run an
- * application by implementing it, as `ExpressEngine` (@kiotajs/express)
- * and `FastifyEngine` (@kiotajs/fastify) do.
+ * The HTTP server under an `Application`. It moves requests and responses
+ * between a server and the application, which decides what they mean: the
+ * route, the errors, the body's rules, and each response's status, headers
+ * and bytes. So an application behaves the same on every engine. Any server
+ * can run one by implementing this, as `NodeEngine` (@kiotajs/core/node),
+ * `ExpressEngine` (@kiotajs/express) and `FastifyEngine` (@kiotajs/fastify)
+ * do.
  *
  * `Req` and `Res` are the server's own request and response objects. Each
  * request's scope holds them under `requestKey` and `responseKey`, so
@@ -207,24 +172,8 @@ export interface HttpEngine<Req = unknown, Res = unknown> {
   readonly requestKey: Key<Req>;
   /** The key each request's scope holds the response under. */
   readonly responseKey: Key<Res>;
-  /**
-   * Add a route. Called for every route as the application starts, before
-   * its start hooks and `start`.
-   * Requests go to the first route added that matches. A `GET` route also
-   * answers `HEAD` requests, without a body.
-   */
-  route(route: EngineRoute<Req, Res>): void;
-  /**
-   * Run `handle` for every request nothing else answered: no route, and
-   * none of the server's own handling (such as automatic `OPTIONS`
-   * responses or middleware added later), and with an `HttpError` for a
-   * request the server refused before a route could run, such as for a
-   * malformed escape in the path. Called once as the application starts,
-   * before `start`.
-   */
-  fallback(handle: EngineFallback<Req, Res>): void;
-  /** Start listening, reporting to `options.log` from now on. */
-  start(options: EngineStartOptions): Promise<ListenAddress>;
+  /** Start listening, and give each request to `app`. */
+  start(app: HttpApp<Req, Res>, options: ListenOptions): Promise<ListenAddress>;
   /**
    * Stop accepting connections, and resolve once in-flight requests are
    * done. Close keep-alive connections as their requests end, so a client

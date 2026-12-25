@@ -141,18 +141,18 @@ describe('Response validation', () => {
         ([name]) => name.toLowerCase() === 'content-type',
       )?.[1];
     };
-    expect(await type('/csv')).toBe('text/csv');
-    expect(await type('/own')).toBe('text/x');
-    expect(await type('/call')).toBe('text/y');
-    expect(await type('/blob')).toBeUndefined();
-    expect(await type('/gone')).toBe('application/problem+json');
-    expect(await type('/taken')).toBe('application/json');
-    expect(await type('/text')).toBeUndefined();
+    expect(await type('/csv')).toBe('text/csv; charset=utf-8');
+    expect(await type('/own')).toBe('text/x; charset=utf-8');
+    expect(await type('/call')).toBe('text/y; charset=utf-8');
+    expect(await type('/blob')).toBe('text/z');
+    expect(await type('/gone')).toBe('application/problem+json; charset=utf-8');
+    expect(await type('/taken')).toBe('application/json; charset=utf-8');
+    expect(await type('/text')).toBe('text/plain; charset=utf-8');
     expect(await type('/empty')).toBeUndefined();
-    // A JSON value, so it goes out as JSON text.
+    // A JSON value, so it goes out as JSON text, not as the text itself.
     expect(await engine.send('GET', '/string')).toMatchObject({
-      headers: { 'content-type': 'application/json' },
-      body: '"on"',
+      headers: { 'content-type': 'application/json; charset=utf-8' },
+      body: 'on',
     });
   });
 
@@ -499,7 +499,8 @@ describe('Response validation', () => {
       .get('/big', (): unknown => ({ id: 1n }), { responses: { 200: Order } })
       .get('/schema', () => ({ id: 'o1' }), { responses: { 200: throwing } });
     await app.start();
-    expect((await engine.send('GET', '/big')).body).toEqual({ id: 1n });
+    // JSON can't hold it, so it can't be sent either.
+    await expect(engine.send('GET', '/big')).rejects.toThrow('BigInt');
     expect((await engine.send('GET', '/schema')).body).toEqual({ id: 'o1' });
     expect(log.warnings).toEqual([
       'GET /big sent 200; its body could not be checked:',

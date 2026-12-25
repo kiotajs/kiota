@@ -86,9 +86,15 @@ describe("Fastify's server", () => {
 
   it('starts once', async () => {
     const { engine } = make();
-    const options = { host: '127.0.0.1', log: testLogger() };
-    await engine.start(options);
-    await expect(engine.start(options)).rejects.toThrow(/already started/);
+    const app = {
+      match: () => undefined,
+      handle: () => Promise.resolve(),
+      handleUnmatched: () => Promise.resolve(),
+      fail: () => Promise.resolve(),
+    };
+    const options = { host: '127.0.0.1' };
+    await engine.start(app, options);
+    await expect(engine.start(app, options)).rejects.toThrow(/already started/);
     await engine.stop();
     await engine.stop();
   });

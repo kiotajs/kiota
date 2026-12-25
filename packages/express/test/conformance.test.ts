@@ -1,4 +1,4 @@
-import { engineChecks } from '@kiotajs/testing';
+import { engineChecks } from '@kiotajs/testing/engine';
 import { describe, it } from 'vitest';
 import { ExpressEngine } from '../src/index.js';
 

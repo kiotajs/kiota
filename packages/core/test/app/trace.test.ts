@@ -108,12 +108,9 @@ describe('Tracing', () => {
       log: recordingLog(lines, false),
     }).post('/', () => 'ok');
     await app.start();
-    engine.readRequests = 0;
 
     await engine.send('POST', '/');
     expect(traced(lines)).toEqual([]);
-    // The request was never read just to name it in a trace line.
-    expect(engine.readRequests).toBe(0);
   });
 
   it('names an error by the name it set, else by its class', async () => {

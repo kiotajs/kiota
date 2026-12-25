@@ -1,6 +1,9 @@
 import type { Readable } from 'node:stream';
 import type { ReadableStream } from 'node:stream/web';
 
+/** A body sent as it is read: a readable stream (Node.js or web) or a `Blob`. */
+export type BodyStream = Readable | ReadableStream | Blob;
+
 /** Whether `stream` can be read for its bytes, rather than only written to. */
 export function isReadable(stream: object): boolean {
   return (
@@ -21,20 +24,25 @@ export function isStream(body: unknown): body is object {
   );
 }
 
+/** Close a stream that won't be sent. */
+export function closeStream(stream: object): void {
+  if ('getReader' in stream) {
+    const web = stream as ReadableStream;
+    if (!web.locked) web.cancel().catch(() => undefined);
+    return;
+  }
+  (stream as Partial<Readable>).destroy?.();
+}
+
 /**
  * Close a stream nobody began to read, such as a file a handler returned
  * and an interceptor answered over, which would stay open. One somebody
  * reads, such as into another stream, is theirs to close.
  */
 export function closeUnread(stream: object): void {
-  if ('getReader' in stream) {
-    const web = stream as ReadableStream;
-    if (!web.locked) web.cancel().catch(() => undefined);
-    return;
-  }
-  const node = stream as Partial<Readable>;
   // `null` until something reads, pipes or listens.
-  if (node.readableFlowing === null) node.destroy?.();
+  const { readableFlowing } = stream as Partial<Readable>;
+  if ('getReader' in stream || readableFlowing === null) closeStream(stream);
 }
 
 /**

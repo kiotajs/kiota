@@ -64,7 +64,7 @@ describe('call.readBody', () => {
     expect(await engine.send('POST', '/', { name: 7 })).toEqual({
       sent: true,
       status: 400,
-      headers: { 'content-type': 'application/problem+json' },
+      headers: { 'content-type': 'application/problem+json; charset=utf-8' },
       body: {
         type: 'about:blank',
         title: 'Bad Request',

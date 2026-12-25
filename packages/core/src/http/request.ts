@@ -1,10 +1,10 @@
 import { validate, type Schema } from './schema.js';
 
-/**
- * What every engine can tell about a request, in web-standard types, so
- * code reads the request the same way on any engine. An engine builds one
- * in `EngineExchange.readRequest`.
- */
+/** The HTTP methods an application can route. */
+export type HttpMethod =
+  'GET' | 'POST' | 'PUT' | 'PATCH' | 'DELETE' | 'HEAD' | 'OPTIONS';
+
+/** What a call reads of its request, in web-standard types, so code reads it the same way on any engine. */
 export interface RequestView {
   /** The method, in capitals, such as `GET`. */
   readonly method: string;
@@ -19,6 +19,34 @@ export interface RequestView {
   readonly query: URLSearchParams;
   /** The request headers; `get` ignores case. */
   readonly headers: Headers;
+}
+
+/** The parts of a request's URL. */
+export interface RequestTarget {
+  /** The path, as it came: escapes are not decoded. */
+  readonly path: string;
+  /** The query string without its `?`; empty for none. */
+  readonly search: string;
+}
+
+/**
+ * The path and query string of a request's URL, such as `/users?page=2`:
+ * also of an absolute one, as a client of a proxy sends
+ * (`GET http://host/users`).
+ */
+export function readTarget(url: string): RequestTarget {
+  const hash = url.indexOf('#');
+  const target = hash === -1 ? url : url.slice(0, hash);
+  const mark = target.indexOf('?');
+  const path = mark === -1 ? target : target.slice(0, mark);
+  return {
+    path: path.startsWith('/') ? path : withoutOrigin(path),
+    search: mark === -1 ? '' : target.slice(mark + 1),
+  };
+}
+
+function withoutOrigin(url: string): string {
+  return url.replace(/^[a-z][a-z\d+.-]*:\/\/[^/]*/i, '') || '/';
 }
 
 /**

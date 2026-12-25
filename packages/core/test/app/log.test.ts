@@ -29,7 +29,7 @@ describe('Application log', () => {
     vi.restoreAllMocks();
   });
 
-  it('is in the container under Log, and given to the engine', async () => {
+  it('is in the container under Log', async () => {
     const lines: string[] = [];
     const log = recordingLog(lines);
     const engine = new FakeEngine();
@@ -38,7 +38,7 @@ describe('Application log', () => {
     expect(app.log).toBe(log);
     expect(app.container.get(Log)).toBe(log);
     await app.start({ port: 8080 });
-    expect(engine.startOptions).toEqual({ port: 8080, log });
+    expect(engine.startOptions).toEqual({ port: 8080 });
   });
 
   it('logs the address the app listens on', async () => {

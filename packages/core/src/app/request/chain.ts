@@ -18,6 +18,8 @@ export interface RouteSetup<Req, Res> {
   readonly interceptors: readonly InterceptorLike<HttpEngine<Req, Res>>[];
   /** The route's contract; empty for the 404. */
   readonly input: RouteInputSchemas | RouteContract;
+  /** The largest body it reads, in bytes. */
+  readonly bodyLimit: number;
   /** The exception handlers that apply, nearest (the route's innermost group) first, the app's last. */
   readonly exceptions: readonly ExceptionHandlers<Req, Res>[];
 }
@@ -32,6 +34,7 @@ export type Chain<Req, Res> = (
 export interface PreparedRoute<Req, Res> {
   readonly chain: Chain<Req, Res>;
   readonly input: RouteInputSchemas | RouteContract;
+  readonly bodyLimit: number;
   readonly exceptions: readonly ExceptionHandlers<Req, Res>[];
 }
 
@@ -44,6 +47,7 @@ export function prepareRoute<Req, Res>({
   handler,
   interceptors,
   input,
+  bodyLimit,
   exceptions,
 }: RouteSetup<Req, Res>): PreparedRoute<Req, Res> {
   const handle = asHandler(handler);
@@ -53,7 +57,7 @@ export function prepareRoute<Req, Res>({
     (inner, interceptor) => around(asInterceptor(interceptor), inner),
     last,
   );
-  return { chain, input, exceptions };
+  return { chain, input, bodyLimit, exceptions };
 }
 
 /** `inner` with `intercept` around it. */

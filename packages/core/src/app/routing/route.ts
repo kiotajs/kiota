@@ -76,6 +76,11 @@ export interface RouteOptions<
    */
   readonly interceptors?: readonly InterceptorLike<E>[];
   /**
+   * The largest request body the route reads, such as `'10mb'` for uploads,
+   * in place of the app's (see `ApplicationOptions.bodyLimit`).
+   */
+  readonly bodyLimit?: number | string;
+  /**
    * The responses the route sends, by status. What the handler returns must
    * fit them, and is checked at run time (see `ApplicationOptions.onResponseMismatch`).
    */

@@ -1,8 +1,8 @@
 /*
  * Route paths. kiota defines their syntax and what they match, and parses
- * them here only, so a route means the same on every engine: engines, the
- * duplicate and hidden-route checks and tools such as `@kiotajs/openapi`
- * all read the parsed segments. `PathParams` is the same syntax for types.
+ * them here only: the router, the duplicate and hidden-route checks and
+ * tools such as `@kiotajs/openapi` all read the parsed segments.
+ * `PathParams` is the same syntax for types.
  */
 import { ApplicationError } from '../errors.js';
 
@@ -19,8 +19,6 @@ export type PathSegment =
 export interface RoutePath {
   /** The path as the route gave it, prefixes included, such as `/users/:id`. */
   readonly text: string;
-  /** `text` as a request's URL has it: `/caf%C3%A9` for `/café`. */
-  readonly encoded: string;
   /** Its segments; none for `/`. */
   readonly segments: readonly PathSegment[];
 }
@@ -71,7 +69,7 @@ export function parsePath(text: string): RoutePath {
     names.add(name);
     return { kind, name };
   });
-  return { text, encoded: encodeText(text), segments };
+  return { text, segments };
 }
 
 /** `path` without one trailing slash. */
@@ -79,38 +77,15 @@ function trimSlash(path: string): string {
   return path.length > 1 && path.endsWith('/') ? path.slice(0, -1) : path;
 }
 
-/**
- * The path parameters of the request path `path` when `route` matches it,
- * such as `{ id: '7' }` for `/users/:id` and `/users/7`, decoded; or
- * `undefined` when it doesn't. One trailing slash is ignored, literal
- * segments match in any case, a parameter matches one non-empty segment and
- * a wildcard the non-empty rest, joined with `/`. Throws a `URIError` for a
- * malformed escape, such as `%E0%A4%A`: pass it to the fallback as a `400`.
- * For an engine with no router of its own, such as `TestEngine`.
- */
-export function matchPath(
-  route: RoutePath,
-  path: string,
-): Record<string, string> | undefined {
-  const trimmed = trimSlash(path);
-  const got = trimmed === '/' ? [] : trimmed.slice(1).split('/');
-  const params: Record<string, string> = {};
-  for (const [index, segment] of route.segments.entries()) {
-    if (segment.kind === 'wildcard') {
-      const rest = got.slice(index);
-      if (rest.join('') === '') return undefined;
-      params[segment.name] = rest.map(decodeURIComponent).join('/');
-      return params;
-    }
-    const value = got[index];
-    if (value === undefined || value === '') return undefined;
-    if (segment.kind === 'param') {
-      params[segment.name] = decodeURIComponent(value);
-    } else if (comparable(segment) !== fold(value)) {
-      return undefined;
-    }
+/** Whether each escape in the request path `path` can be decoded, unlike `%E0%A4%A`. */
+export function isWellFormed(path: string): boolean {
+  if (!path.includes('%')) return true;
+  try {
+    decodeURIComponent(path);
+    return true;
+  } catch {
+    return false;
   }
-  return route.segments.length === got.length ? params : undefined;
 }
 
 /** Whether two route paths match the same requests: only their parameters' names differ. */
@@ -154,14 +129,14 @@ const comparables = new WeakMap<PathSegment, string>();
 function comparable(segment: PathSegment & { kind: 'literal' }): string {
   let text = comparables.get(segment);
   if (text === undefined) {
-    text = fold(segment.text);
+    text = compareKey(segment.text);
     comparables.set(segment, text);
   }
   return text;
 }
 
-/** `text` such that two segments that match the same requests are equal. */
-function fold(text: string): string {
+/** `text`, a segment's, such that two that match the same requests are equal: encoded, in lower case. */
+export function compareKey(text: string): string {
   return encodeText(text).toLowerCase();
 }
 

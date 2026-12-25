@@ -1,4 +1,4 @@
-import { HttpError } from './reply.js';
+import { HttpError } from './problem.js';
 
 /** One problem a schema found, as Standard Schema reports it. */
 export interface SchemaIssue {
