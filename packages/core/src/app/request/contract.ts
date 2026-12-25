@@ -1,5 +1,5 @@
-import type { HttpMethod } from '../engine.js';
-import type { Schema, StandardSchema } from '../http/schema.js';
+import type { HttpMethod } from '../../engine/contract.js';
+import type { Schema, StandardSchema } from '../../http/schema.js';
 
 /**
  * The schemas a route declares for its input. The app checks each one

@@ -8,7 +8,7 @@ import {
   StopSignal,
   type Logger,
 } from '../../src/index.js';
-import type { EngineRoute } from '../../src/engine.js';
+import type { EngineRoute } from '../../src/engine/index.js';
 import {
   testLogger,
   type TestRequest,

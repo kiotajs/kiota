@@ -40,7 +40,7 @@ describe('The core package', () => {
 
 describe('The engine entry point', () => {
   it('holds what engines and test tools use, not the app API', async () => {
-    const engine = await import('../src/engine.js');
+    const engine = await import('../src/engine/index.js');
     expect(Object.keys(engine).sort()).toEqual([
       'ServerConnections',
       'asBuffer',

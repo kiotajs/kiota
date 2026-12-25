@@ -1,4 +1,4 @@
-import type { HttpEngine } from '../engine.js';
+import type { HttpEngine } from '../../engine/contract.js';
 import type {
   RouteContract,
   RouteInputSchemas,

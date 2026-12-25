@@ -1,13 +1,13 @@
-import { isReply, Reply } from '../http/reply.js';
-import { toJsonValue } from '../http/json-value.js';
-import { isJsonType } from '../http/media-type.js';
+import { isReply, Reply } from '../../http/reply.js';
+import { toJsonValue } from '../../http/json-value.js';
+import { isJsonType } from '../../http/media-type.js';
 import type { Logger } from '../log.js';
-import { isStream } from '../http/stream.js';
+import { isStream } from '../../http/stream.js';
 import {
   check,
   type StandardSchema,
   type ValidationIssue,
-} from '../http/schema.js';
+} from '../../http/schema.js';
 import type { ResponseSpec, RouteResponses } from './contract.js';
 
 /**

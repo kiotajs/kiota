@@ -6,11 +6,11 @@ import type {
   HttpMethod,
   RequestOf,
   ResponseOf,
-} from '../engine.js';
-import { ApplicationError } from '../errors.js';
-import type { JoinPath } from '../http/params.js';
-import { joinPath, parsePath } from '../http/path.js';
-import type { ProblemOptions } from '../http/reply.js';
+} from '../../engine/contract.js';
+import { ApplicationError } from '../../errors.js';
+import type { JoinPath } from '../../http/params.js';
+import { joinPath, parsePath } from '../../http/path.js';
+import type { ProblemOptions } from '../../http/reply.js';
 import type { Logger } from '../log.js';
 import { answerWith } from '../request/exceptions.js';
 import type {

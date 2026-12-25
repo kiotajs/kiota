@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { z } from 'zod';
 import { Application, ApplicationError } from '../../src/index.js';
-import type { EngineExchange } from '../../src/engine.js';
+import type { EngineExchange } from '../../src/engine/index.js';
 import {
   TestEngine,
   testCall,

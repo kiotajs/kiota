@@ -17,8 +17,8 @@ import {
   type RequestOf,
   type ResponseOf,
   type StopOptions,
-} from './engine.js';
-import { ApplicationError } from './errors.js';
+} from '../engine/contract.js';
+import { ApplicationError } from '../errors.js';
 import {
   Log,
   RequestLog,
@@ -26,11 +26,12 @@ import {
   levelEnabled,
   type Logger,
 } from './log.js';
-import { HttpError } from './http/reply.js';
+import { HttpError } from '../http/reply.js';
 import type { ApplicationOptions } from './application-options.js';
 import type { Call } from './request/call.js';
 import type { ResponseHook } from './request/handlers.js';
-import { RequestPipeline } from './request/pipeline.js';
+import { prepareRoute } from './request/chain.js';
+import { runRequest, type RequestContext } from './request/run.js';
 import { ResponseChecker, type ResponseMismatch } from './request/responses.js';
 import { StopSignal } from './stop-signal.js';
 import type { RouteInfo } from './routing/route.js';
@@ -267,20 +268,20 @@ export class Application<E extends HttpEngine = HttpEngine>
       scopeKeys,
     );
     const responses = new ResponseChecker(this.#onMismatch, this.log);
-    const pipeline = new RequestPipeline(
-      this.#engine,
-      this.container,
-      this.#onResponse,
-      this.log,
+    const context: RequestContext<RequestOf<E>, ResponseOf<E>> = {
+      engine: this.#engine,
+      container: this.container,
+      onResponse: this.#onResponse,
+      log: this.log,
       responses,
-    );
+    };
     for (const route of this.#table.routes) {
       const interceptors = route.interceptors.flat();
       this.#trace(() => {
         const count = interceptors.length;
         return `Route ${route.method} ${route.path.text}${count === 0 ? '' : `, with ${String(count)} interceptor${count === 1 ? '' : 's'}`}`;
       });
-      const prepared = pipeline.prepare({
+      const prepared = prepareRoute({
         handler: route.handler,
         interceptors,
         input: route.info,
@@ -289,14 +290,14 @@ export class Application<E extends HttpEngine = HttpEngine>
       this.#engine.route({
         method: route.method,
         path: route.path,
-        handle: (exchange) => pipeline.handle(prepared, exchange),
+        handle: (exchange) => runRequest(context, prepared, exchange),
       });
     }
     // Unmatched requests go through the app's own interceptors and
     // exception handlers to a 404, or a 405 where another method has a route; so do those the engine refused, to the
     // engine's error.
     const unmatched = (handler: (call: Call) => never) =>
-      pipeline.prepare({
+      prepareRoute({
         handler,
         interceptors: appInterceptors,
         input: {},
@@ -306,7 +307,8 @@ export class Application<E extends HttpEngine = HttpEngine>
       throw notFound(method, this.#table.methodsFor(path));
     });
     this.#engine.fallback((exchange, error) =>
-      pipeline.handle(
+      runRequest(
+        context,
         error === undefined
           ? missing
           : unmatched(() => {

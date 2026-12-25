@@ -1,8 +1,8 @@
 import type { Key } from '../di/index.js';
-import type { HttpError, Reply } from './http/reply.js';
-import type { Logger } from './log.js';
-import type { RoutePath } from './http/path.js';
-import type { RequestView } from './http/request.js';
+import type { HttpError, Reply } from '../http/reply.js';
+import type { Logger } from '../app/log.js';
+import type { RoutePath } from '../http/path.js';
+import type { RequestView } from '../http/request.js';
 
 /** The HTTP methods an application can route. */
 export type HttpMethod =

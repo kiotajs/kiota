@@ -1,10 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import {
-  hides,
-  matchPath,
-  parsePath,
-  samePath,
-} from '../../src/app/http/path.js';
+import { hides, matchPath, parsePath, samePath } from '../../src/http/path.js';
 
 describe('parsePath', () => {
   it('takes text a URL encodes, written either way', () => {

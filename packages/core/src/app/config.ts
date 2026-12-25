@@ -1,6 +1,6 @@
 import type { Key } from '../di/index.js';
 import { Token, describeKey } from '../di/token.js';
-import { check, type ValidationIssue, type Schema } from './http/schema.js';
+import { check, type ValidationIssue, type Schema } from '../http/schema.js';
 
 /**
  * Where configuration comes from: names to values, such as `process.env`

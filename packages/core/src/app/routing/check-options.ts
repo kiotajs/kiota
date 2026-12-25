@@ -1,7 +1,7 @@
 import { Token } from '../../di/index.js';
 import { describeKey } from '../../di/token.js';
-import { ApplicationError } from '../errors.js';
-import type { ProblemOptions } from '../http/reply.js';
+import { ApplicationError } from '../../errors.js';
+import type { ProblemOptions } from '../../http/reply.js';
 import type { RouteInputSchemas } from '../request/contract.js';
 import { ServiceRef } from '../request/service.js';
 import type {

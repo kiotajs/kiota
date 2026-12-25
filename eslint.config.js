@@ -9,12 +9,12 @@ import tseslint from 'typescript-eslint';
  */
 const layers = [
   ['di/**'],
-  ['app/errors', 'app/log', 'app/stop-signal', 'app/http/**'],
-  ['app/config', 'app/engine', 'app/node/**'],
+  ['errors', 'http/**', 'app/log', 'app/stop-signal'],
+  ['app/config', 'engine/contract', 'node/**'],
   ['app/request/**'],
   ['app/routing/**'],
   ['app/application-options', 'app/application'],
-  ['app/index', 'index', 'engine'],
+  ['app/index', 'index', 'engine/index'],
 ];
 
 const core = 'packages/core/src/';

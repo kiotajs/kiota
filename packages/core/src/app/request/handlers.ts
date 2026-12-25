@@ -1,5 +1,9 @@
-import type { HttpEngine, RequestOf, ResponseOf } from '../engine.js';
-import type { Params } from '../http/params.js';
+import type {
+  HttpEngine,
+  RequestOf,
+  ResponseOf,
+} from '../../engine/contract.js';
+import type { Params } from '../../http/params.js';
 import type { Call, CallInput, CallOf } from './call.js';
 import type { ServiceRef } from './service.js';
 

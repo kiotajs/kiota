@@ -1,5 +1,5 @@
-import type { EngineExchange } from '../engine.js';
-import { Reply, type ResponseHeaders } from '../http/reply.js';
+import type { EngineExchange } from '../../engine/contract.js';
+import { Reply, type ResponseHeaders } from '../../http/reply.js';
 
 /** What the calls so far made of one header. */
 interface Entry {

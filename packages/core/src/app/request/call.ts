@@ -4,19 +4,19 @@ import type {
   HttpEngine,
   RequestOf,
   ResponseOf,
-} from '../engine.js';
-import type { Params } from '../http/params.js';
-import { ApplicationError } from '../errors.js';
+} from '../../engine/contract.js';
+import type { Params } from '../../http/params.js';
+import { ApplicationError } from '../../errors.js';
 import { CallHeaders } from './headers.js';
-import type { ResponseHeaders } from '../http/reply.js';
+import type { ResponseHeaders } from '../../http/reply.js';
 import {
   RequestLog,
   RequestLogger,
   type LogFields,
   type Logger,
 } from '../log.js';
-import type { RequestView } from '../http/request.js';
-import { validate, type Schema } from '../http/schema.js';
+import type { RequestView } from '../../http/request.js';
+import { validate, type Schema } from '../../http/schema.js';
 
 /**
  * The checked input of a request, as `call.input` holds it: `body`,
