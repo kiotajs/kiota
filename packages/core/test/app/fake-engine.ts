@@ -31,7 +31,7 @@ export class FakeEngine extends TestEngine {
   protected override exchange(
     request: TestRequest,
     response: TestResponse,
-  ): HttpExchange<TestRequest, TestResponse> {
+  ): HttpExchange {
     const exchange = super.exchange(request, response);
     return Object.create(exchange, {
       headers: {
@@ -50,7 +50,7 @@ export class FakeEngine extends TestEngine {
   }
 
   override async start(
-    app: HttpApp<TestRequest, TestResponse>,
+    app: HttpApp,
     options: ListenOptions,
   ): Promise<ListenAddress> {
     this.startOptions = options;

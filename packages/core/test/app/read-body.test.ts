@@ -153,11 +153,15 @@ describe('call.readBody', () => {
       )
       .group('/answered', (group) => {
         group.exception(TypeError, 500);
-        group.post('/', () => 'never', {
-          body: () => {
-            throw fault;
+        group.post(
+          '/',
+          {
+            body: () => {
+              throw fault;
+            },
           },
-        });
+          () => 'never',
+        );
       });
     await app.start();
     await expect(engine.send('POST', '/left', {})).rejects.toBe(fault);

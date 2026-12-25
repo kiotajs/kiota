@@ -11,9 +11,7 @@ import {
 } from './harness.js';
 
 /** What a client gets. */
-export function responseChecks<Req, Res>(
-  bench: Bench<Req, Res>,
-): readonly EngineCheck[] {
+export function responseChecks(bench: Bench): readonly EngineCheck[] {
   return [
     check('sends text, JSON and bytes with their content type', () =>
       bench.withApp(
@@ -191,9 +189,9 @@ export function responseChecks<Req, Res>(
         (app, exchangeOf) =>
           app
             .get('/', () => reply(202, 'accepted'))
-            .onResponse(({ response }, info) => {
+            .onResponse((call, info) => {
               seen.info = info;
-              seen.headersSent = exchangeOf(response)?.headersSent;
+              seen.headersSent = exchangeOf(call)?.headersSent;
             }),
         async (request) => {
           const response = await request({ method: 'GET', path: '/' });
@@ -209,8 +207,8 @@ export function responseChecks<Req, Res>(
       let before: boolean | undefined;
       return bench.withApp(
         (app, exchangeOf) =>
-          app.get('/', ({ response }) => {
-            before = exchangeOf(response)?.headersSent;
+          app.get('/', (call) => {
+            before = exchangeOf(call)?.headersSent;
             return 'ok';
           }),
         async (request) => {

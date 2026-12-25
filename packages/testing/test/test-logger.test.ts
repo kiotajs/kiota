@@ -7,20 +7,17 @@ describe('testLogger', () => {
     vi.restoreAllMocks();
   });
 
-  it('records each call, with its data', () => {
+  it('records each call, with its fields', () => {
     const log = testLogger();
     const error = new Error('boom');
     log.info('Listening');
-    log.error('A request failed:', error);
+    log.error({ err: error }, 'A request failed');
     expect(log.entries).toEqual([
-      { level: 'info', message: 'Listening', data: [] },
-      { level: 'error', message: 'A request failed:', data: [error] },
+      { level: 'info', message: 'Listening', fields: {} },
+      { level: 'error', message: 'A request failed', fields: { err: error } },
     ]);
-    expect(log.lines()).toEqual([
-      'info: Listening',
-      'error: A request failed:',
-    ]);
-    expect(log.lines('error')).toEqual(['error: A request failed:']);
+    expect(log.lines()).toEqual(['info: Listening', 'error: A request failed']);
+    expect(log.lines('error')).toEqual(['error: A request failed']);
     log.clear();
     expect(log.entries).toEqual([]);
   });
@@ -45,9 +42,9 @@ describe('testLogger', () => {
     }
     expect(log.lines()).toEqual([
       'info: Listening on http://127.0.0.1:3000',
-      'error: A request failed:',
+      'error: A request failed',
     ]);
-    expect(log.entries[1]?.data).toEqual([new Error('boom')]);
+    expect(log.entries[1]?.fields).toEqual({ err: new Error('boom') });
   });
 
   it('prints from the given level up, as well as recording', () => {
@@ -55,9 +52,9 @@ describe('testLogger', () => {
     const info = vi.spyOn(console, 'info').mockImplementation(() => undefined);
     const log = testLogger({ print: 'warn' });
     log.info('quiet');
-    log.warn('loud', 1);
+    log.warn({ size: 1 }, 'loud');
     expect(info).not.toHaveBeenCalled();
-    expect(warn).toHaveBeenCalledWith('loud', 1);
+    expect(warn).toHaveBeenCalledWith('loud', { size: 1 });
     expect(log.lines()).toEqual(['info: quiet', 'warn: loud']);
   });
 
@@ -69,7 +66,7 @@ describe('testLogger', () => {
       .spyOn(console, 'trace')
       .mockImplementation(() => undefined);
     const log = testLogger({ print: 'trace' });
-    log.trace('matched', { route: '/' });
+    log.trace({ route: '/' }, 'matched');
     expect(log.lines('trace')).toEqual(['trace: matched']);
     expect(debug).toHaveBeenCalledWith('matched', { route: '/' });
     expect(trace).not.toHaveBeenCalled();

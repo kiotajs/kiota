@@ -10,10 +10,10 @@ import type {
 import { NodeExchange } from './exchange.js';
 import { NodeServer, type CreateServer } from './server.js';
 
-/** The current request, in each request's scope. */
+/** The key of the current request, in each request's scope. */
 export const NodeRequestKey: Token<IncomingMessage> =
   new Token<IncomingMessage>('node.Request');
-/** The current response, in each request's scope. */
+/** The key of the current response, in each request's scope. */
 export const NodeResponseKey: Token<ServerResponse> = new Token<ServerResponse>(
   'node.Response',
 );
@@ -31,13 +31,14 @@ export interface NodeEngineOptions {
 
 /**
  * Serves an `Application` with the HTTP server of Node.js, and nothing
- * else: no framework, and no dependency. `call.request` and `call.response`
- * are its `IncomingMessage` and `ServerResponse`.
+ * else: no framework, and no dependency. Each request's scope holds its
+ * `IncomingMessage` and `ServerResponse`, under `NodeRequestKey` and
+ * `NodeResponseKey`.
  *
  * @example
  * const app = new Application(new NodeEngine());
  */
-export class NodeEngine implements HttpEngine<IncomingMessage, ServerResponse> {
+export class NodeEngine implements HttpEngine {
   readonly requestKey: Token<IncomingMessage> = NodeRequestKey;
   readonly responseKey: Token<ServerResponse> = NodeResponseKey;
   readonly #server: NodeServer;
@@ -56,10 +57,7 @@ export class NodeEngine implements HttpEngine<IncomingMessage, ServerResponse> {
     return this.#server.server;
   }
 
-  start(
-    app: HttpApp<IncomingMessage, ServerResponse>,
-    options: ListenOptions,
-  ): Promise<ListenAddress> {
+  start(app: HttpApp, options: ListenOptions): Promise<ListenAddress> {
     return this.#server.listen((request, response) => {
       const exchange = new NodeExchange(request, response);
       app.handle(exchange).catch((error: unknown) => app.fail(exchange, error));

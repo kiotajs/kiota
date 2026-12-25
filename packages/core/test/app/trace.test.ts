@@ -13,8 +13,8 @@ import { key } from '../keys.js';
 function recordingLog(lines: string[], trace = true): Logger {
   const record =
     (level: LogLevel) =>
-    (message: string): void => {
-      lines.push(`${level}: ${message}`);
+    (...line: unknown[]): void => {
+      lines.push(`${level}: ${String(line.at(-1))}`);
     };
   return {
     trace: record('trace'),

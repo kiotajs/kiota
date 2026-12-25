@@ -8,9 +8,14 @@ import { PassThrough, Readable, Transform } from 'node:stream';
 import { text } from 'node:stream/consumers';
 import { createGunzip, gzipSync } from 'node:zlib';
 import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
-import { Application, reply, type ApplicationOptions } from '@kiotajs/core';
+import {
+  inject,
+  Application,
+  reply,
+  type ApplicationOptions,
+} from '@kiotajs/core';
 import { testClient, testLogger } from '@kiotajs/testing';
-import { FastifyEngine } from '../src/index.js';
+import { FastifyReplyKey, FastifyEngine } from '../src/index.js';
 
 /** An app on Fastify that logs to `log`, not to the console. */
 function make(options?: ApplicationOptions) {
@@ -29,9 +34,9 @@ describe('Request bodies on Fastify', () => {
   it('reads a body only when asked, so after the interceptors', async () => {
     const { app } = make({ bodyLimit: 1_000 });
     app
-      .post('/closed', ({ readBody }) => readBody((body) => body), {
-        interceptors: [() => reply(401)],
-      })
+      .post('/closed', { interceptors: [() => reply(401)] }, ({ readBody }) =>
+        readBody((body) => body),
+      )
       .post('/open', ({ readBody }) => readBody((body) => body))
       .post('/raw', async ({ readRawBody }) => (await readRawBody()).length);
     await using client = await testClient(app);
@@ -356,7 +361,7 @@ describe('Bodies a preParsing hook decodes', () => {
   it('keeps the connection usable when it is not read to its end', async () => {
     const { app } = decoding({ bodyLimit: 1_000 });
     app
-      .post('/refused', () => 'never', { interceptors: [() => reply(401)] })
+      .post('/refused', { interceptors: [() => reply(401)] }, () => 'never')
       .post('/large', ({ readBody }) => readBody((body) => body))
       .get('/', () => 'next');
     const { port } = await app.start({ host: '127.0.0.1' });
@@ -484,8 +489,8 @@ describe('Streams on Fastify', () => {
       expect(log.entries.filter(({ level }) => level === 'error')).toEqual([
         {
           level: 'error',
-          message: 'A request failed after its response began:',
-          data: [failure],
+          message: 'A request failed after its response began',
+          fields: { err: failure },
         },
       ]);
     });
@@ -514,7 +519,7 @@ describe('Streams on Fastify', () => {
     await expect(read).rejects.toThrow();
     await new Promise((resolve) => setTimeout(resolve, 30));
     expect(log.lines('error')).toEqual([
-      'error: A request failed after its response began:',
+      'error: A request failed after its response began',
     ]);
   });
 
@@ -561,10 +566,13 @@ describe('Streams on Fastify', () => {
     app
       .get('/head', open)
       .get('/header', () => reply(200, open(), { 'x-bad': 'a\nb' }))
-      .get('/sent', ({ response }) => {
-        response.send('sent');
-        return open();
-      });
+      .get(
+        '/sent',
+        inject([FastifyReplyKey], (response) => {
+          response.send('sent');
+          return open();
+        }),
+      );
     await using client = await testClient(app);
     await client.request('/head', { method: 'HEAD' });
     await client.get('/header');

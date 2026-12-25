@@ -14,7 +14,7 @@ import { sendResponse } from './send.js';
 export class NodeExchange<
   Req extends IncomingMessage = IncomingMessage,
   Res extends ServerResponse = ServerResponse,
-> implements HttpExchange<Req, Res> {
+> implements HttpExchange {
   readonly request: Req;
   readonly response: Res;
   readonly method: string;

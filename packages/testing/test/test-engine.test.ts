@@ -1,18 +1,20 @@
 import { describe, expect, it } from 'vitest';
 import { z } from 'zod';
-import { Application, HttpError, reply, type Module } from '@kiotajs/core';
 import {
-  TestEngine,
-  TestEngineRequest,
-  type TestResponse,
-} from '../src/index.js';
+  inject,
+  Application,
+  HttpError,
+  reply,
+  type Module,
+} from '@kiotajs/core';
+import { TestResponseKey, TestEngine, TestRequestKey } from '../src/index.js';
 
 const users: Module = (app) => {
   app
     .get(
       '/users/:id',
-      ({ input, query }) => ({ id: input.params.id, full: query.has('full') }),
       { params: z.object({ id: z.coerce.number() }) },
+      ({ input, query }) => ({ id: input.params.id, full: query.has('full') }),
     )
     .post('/users', async (call) => {
       const { name } = await call.readBody(z.object({ name: z.string() }));
@@ -99,10 +101,12 @@ describe('TestEngine', () => {
 
   it('lets a handler respond itself through the response', async () => {
     await using ctx = await started((app) => {
-      app.get('/', ({ response }) => {
-        const res = response as TestResponse;
-        Object.assign(res, { sent: true, status: 418, body: 'teapot' });
-      });
+      app.get(
+        '/',
+        inject([TestResponseKey], (response) => {
+          Object.assign(response, { sent: true, status: 418, body: 'teapot' });
+        }),
+      );
     });
     const { engine } = ctx;
 
@@ -114,7 +118,7 @@ describe('TestEngine', () => {
 
   it('holds the request in the scope under TestEngineRequest', async () => {
     await using ctx = await started((app) => {
-      app.get('/', ({ scope }) => scope.get(TestEngineRequest).url);
+      app.get('/', ({ scope }) => scope.get(TestRequestKey).url);
     });
     const { engine } = ctx;
 

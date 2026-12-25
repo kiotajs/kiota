@@ -97,8 +97,8 @@ describe('A params schema', () => {
     const engine = new FakeEngine();
     await using started = new Application(engine).get(
       '/numbers/:n',
-      ({ input }) => ({ double: input.params.n * 2 }),
       { params: z.object({ n: z.coerce.number().int() }) },
+      ({ input }) => ({ double: input.params.n * 2 }),
     );
     await started.start();
     expect((await engine.send('GET', '/numbers/21')).body).toEqual({
@@ -117,7 +117,6 @@ describe('A params schema', () => {
     const engine = new FakeEngine();
     await using started = new Application(engine).get(
       '/:id',
-      ({ input }) => input.params,
       {
         params: (value: unknown) => {
           if ((value as { id?: unknown }).id !== '7')
@@ -125,6 +124,7 @@ describe('A params schema', () => {
           return 7;
         },
       },
+      ({ input }) => input.params,
     );
     await started.start();
     expect((await engine.send('GET', '/7')).body).toBe(7);
@@ -201,8 +201,8 @@ describe('A query schema', () => {
     const engine = new FakeEngine();
     await using app = new Application(engine).get(
       '/posts',
-      ({ input }) => input.query,
       { query: Page },
+      ({ input }) => input.query,
     );
     await app.start();
 
@@ -221,8 +221,8 @@ describe('A query schema', () => {
     const engine = new FakeEngine();
     await using app = new Application(engine).get(
       '/posts',
-      ({ input }) => input.query,
       { query: Page },
+      ({ input }) => input.query,
     );
     await app.start();
 
@@ -238,7 +238,6 @@ describe('A query schema', () => {
     const engine = new FakeEngine();
     await using app = new Application(engine).get(
       '/n',
-      ({ input }) => input.query,
       {
         query: (query: unknown) => {
           const { n } = query as { n?: string };
@@ -246,6 +245,7 @@ describe('A query schema', () => {
           return Number(n);
         },
       },
+      ({ input }) => input.query,
     );
     await app.start();
 
@@ -258,13 +258,13 @@ describe('A query schema', () => {
     const tags = z.preprocess(toList, z.array(z.string()));
     await using app = new Application(engine).get(
       '/n',
-      ({ input }) => input.query,
       {
         query: z.object({
           tag: tags,
           other: z.preprocess(toList, z.array(z.string()).default([])),
         }),
       },
+      ({ input }) => input.query,
     );
     await app.start();
 
@@ -284,11 +284,11 @@ describe('A query schema', () => {
     let query: object = {};
     await using app = new Application(engine).get(
       '/q',
+      { query: (value: unknown) => value as object },
       ({ input }) => {
         query = input.query;
         return null;
       },
-      { query: (value: unknown) => value as object },
     );
     await app.start();
 

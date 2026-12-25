@@ -8,9 +8,8 @@ import {
   type Call,
   type Handler,
   type RouteResponses,
-  type Routes,
+  type RouteGroup,
 } from '../../src/index.js';
-import type { TestEngine } from '@kiotajs/testing';
 import { FakeEngine } from './fake-engine.js';
 
 const Item = z.object({ name: z.string(), quantity: z.number() });
@@ -23,13 +22,13 @@ describe('Input schemas in route options', () => {
     let handled = 0;
     await using app = new Application(engine).post(
       '/items',
+      { body: Item },
       ({ input }) => {
         handled += 1;
         const item = input.body;
         expectTypeOf(item).toEqualTypeOf<{ name: string; quantity: number }>();
         return `${item.name} x${String(item.quantity)}`;
       },
-      { body: Item },
     );
     await app.start();
 
@@ -49,13 +48,13 @@ describe('Input schemas in route options', () => {
     const engine = new FakeEngine();
     await using app = new Application(engine).get(
       '/items',
+      { query: Page },
       ({ input }) => {
         expectTypeOf(input).toEqualTypeOf<{
           readonly query: { page: number };
         }>();
         return input.query;
       },
-      { query: Page },
     );
     await app.start();
 
@@ -71,15 +70,6 @@ describe('Input schemas in route options', () => {
     let seenByInterceptor: unknown;
     await using app = new Application(engine).get(
       '/items/:id',
-      ({ params, input }) => {
-        expectTypeOf(input.params).toEqualTypeOf<{ id: number }>();
-        expectTypeOf(params).toEqualTypeOf<{ readonly id: string }>();
-        return {
-          id: input.params.id,
-          next: input.params.id + 1,
-          raw: params.id,
-        };
-      },
       {
         params: ById,
         // Typed, since an inline interceptor that isn't would have
@@ -90,6 +80,15 @@ describe('Input schemas in route options', () => {
             return next.handle(call);
           },
         ],
+      },
+      ({ params, input }) => {
+        expectTypeOf(input.params).toEqualTypeOf<{ id: number }>();
+        expectTypeOf(params).toEqualTypeOf<{ readonly id: string }>();
+        return {
+          id: input.params.id,
+          next: input.params.id + 1,
+          raw: params.id,
+        };
       },
     );
     await app.start();
@@ -113,6 +112,7 @@ describe('Input schemas in route options', () => {
     const engine = new FakeEngine();
     await using app = new Application(engine).post(
       '/items/:id',
+      { params: ById },
       async (call) => {
         const copy = { ...call, extra: true };
         const item = await copy.readBody(Item);
@@ -122,7 +122,6 @@ describe('Input schemas in route options', () => {
           scope: 'get' in copy.scope,
         };
       },
-      { params: ById },
     );
     await app.start();
 
@@ -134,14 +133,18 @@ describe('Input schemas in route options', () => {
 
   it('runs interceptors before the check, so they answer first', async () => {
     const engine = new FakeEngine();
-    await using app = new Application(engine).post('/items', () => 'ok', {
-      body: Item,
-      interceptors: [
-        () => {
-          throw new HttpError(401);
-        },
-      ],
-    });
+    await using app = new Application(engine).post(
+      '/items',
+      {
+        body: Item,
+        interceptors: [
+          () => {
+            throw new HttpError(401);
+          },
+        ],
+      },
+      () => 'ok',
+    );
     await app.start();
 
     expect((await engine.send('POST', '/items', {})).status).toBe(401);
@@ -152,9 +155,9 @@ describe('Input schemas in route options', () => {
     await using app = new Application(engine)
       .post(
         '/declared',
+        { body: Item },
         async ({ readBody }) =>
           (await readBody(z.object({ name: z.string() }))).name,
-        { body: Item },
       )
       .post('/plain', async ({ readBody, query }) => {
         const item = await readBody(Item);
@@ -194,12 +197,16 @@ describe('Input schemas in route options', () => {
     }
     const engine = new FakeEngine();
     await using app = new Application(engine)
-      .post('/service', service(Plain), {
-        body: Item,
-        docs: { summary: 'Service' },
-      })
-      .post('/object', { handle: () => 'object' }, { body: Item })
-      .post('/function', (call: Call) => call.method, { body: Item });
+      .post(
+        '/service',
+        {
+          body: Item,
+          docs: { summary: 'Service' },
+        },
+        service(Plain),
+      )
+      .post('/object', { body: Item }, { handle: () => 'object' })
+      .post('/function', { body: Item }, (call: Call) => call.method);
     app.container.class(Plain);
     await app.start();
 
@@ -207,8 +214,8 @@ describe('Input schemas in route options', () => {
     expect((await engine.send('POST', '/service', item)).body).toEqual(item);
     // A params schema leaves params as strings, so these fit too.
     const other = new Application(new FakeEngine());
-    other.get('/service/:id', service(Plain), { params: ById });
-    other.get('/function/:id', (call: Call) => call.params, { params: ById });
+    other.get('/service/:id', { params: ById }, service(Plain));
+    other.get('/function/:id', { params: ById }, (call: Call) => call.params);
     expect((await engine.send('POST', '/object', item)).body).toBe('object');
     expect((await engine.send('POST', '/function', item)).body).toBe('POST');
   });
@@ -217,13 +224,15 @@ describe('Input schemas in route options', () => {
     const app = new Application(new FakeEngine());
 
     expect(() =>
-      app.post('/null', () => 'x', { query: null as unknown as typeof Page }),
+      app.post('/null', { query: null as unknown as typeof Page }, () => 'x'),
     ).toThrow(ApplicationError);
 
     expect(() =>
-      app.post('/', () => 'x', {
-        body: { name: 'string' } as unknown as typeof Item,
-      }),
+      app.post(
+        '/',
+        { body: { name: 'string' } as unknown as typeof Item },
+        () => 'x',
+      ),
     ).toThrow(
       new ApplicationError(
         "A route's body schema must be a Standard Schema (such as a Zod schema) or a function.",
@@ -236,7 +245,7 @@ describe('app.routes()', () => {
   it('lists each route with its full path, input and documentation', () => {
     const Order = z.object({ id: z.string() });
     const app = new Application(new FakeEngine())
-      .get('/health', () => 'ok', { docs: { hidden: true } })
+      .get('/health', { docs: { hidden: true } }, () => 'ok')
       .group(
         '/admin',
         {
@@ -251,18 +260,22 @@ describe('app.routes()', () => {
             '/shops/:shopId',
             { docs: { tags: ['shops'] } },
             (shops) => {
-              shops.post('/orders', () => 'created', {
-                body: Item,
-                responses: { 201: Order, 401: { description: 'Signed out' } },
-                interceptors: [(call, next) => next.handle(call)],
-                docs: {
-                  summary: 'Create an order',
-                  tags: ['orders', 'admin'],
-                  operationId: 'createOrder',
-                  deprecated: true,
-                  extensions: { 'x-owner': 'orders' },
+              shops.post(
+                '/orders',
+                {
+                  body: Item,
+                  responses: { 201: Order, 401: { description: 'Signed out' } },
+                  interceptors: [(call, next) => next.handle(call)],
+                  docs: {
+                    summary: 'Create an order',
+                    tags: ['orders', 'admin'],
+                    operationId: 'createOrder',
+                    deprecated: true,
+                    extensions: { 'x-owner': 'orders' },
+                  },
                 },
-              });
+                () => 'created',
+              );
             },
           );
         },
@@ -271,10 +284,21 @@ describe('app.routes()', () => {
     const routes = app.routes();
 
     expect(routes).toEqual([
-      { method: 'GET', path: '/health', docs: { hidden: true } },
+      {
+        method: 'GET',
+        path: '/health',
+        segments: [{ kind: 'literal', text: 'health' }],
+        docs: { hidden: true },
+      },
       {
         method: 'POST',
         path: '/admin/shops/:shopId/orders',
+        segments: [
+          { kind: 'literal', text: 'admin' },
+          { kind: 'literal', text: 'shops' },
+          { kind: 'param', name: 'shopId' },
+          { kind: 'literal', text: 'orders' },
+        ],
         body: Item,
         responses: { 201: Order, 401: { description: 'Signed out' } },
         docs: {
@@ -298,11 +322,11 @@ describe('app.routes()', () => {
       (old) => {
         old
           .get('/a', () => 'a')
-          .get('/b', () => 'b', { docs: { deprecated: false } });
+          .get('/b', { docs: { deprecated: false } }, () => 'b');
       },
     );
 
-    expect(app.routes()).toEqual([
+    expect(app.routes()).toMatchObject([
       {
         method: 'GET',
         path: '/old/a',
@@ -345,7 +369,7 @@ describe('app.routes()', () => {
       new ApplicationError("A group's tags must be an array of strings."),
     );
     expect(() =>
-      app.get('/b', () => 'b', { responses: 7 as unknown as RouteResponses }),
+      app.get('/b', { responses: 7 as unknown as RouteResponses }, () => 'b'),
     ).toThrow(new ApplicationError("A route's responses must be an object."));
   });
 
@@ -363,7 +387,7 @@ describe('app.routes()', () => {
 });
 
 describe('Group prefixes in route helpers', () => {
-  type ShopRoutes = Routes<'/shops/:shopId', TestEngine>;
+  type ShopRoutes = RouteGroup<'/shops/:shopId'>;
 
   it('types a helper with its full prefix', async () => {
     function shopOrders(shops: ShopRoutes): void {
@@ -408,11 +432,9 @@ describe('Group prefixes in route helpers', () => {
   });
 
   it('types a helper for any engine with the prefix alone', async () => {
-    expectTypeOf<ShopRoutes>().toEqualTypeOf<
-      Routes<'/shops/:shopId', TestEngine>
-    >();
+    expectTypeOf<ShopRoutes>().toEqualTypeOf<RouteGroup<'/shops/:shopId'>>();
 
-    function settings(routes: Routes<`${string}/:shopId`>): void {
+    function settings(routes: RouteGroup<`${string}/:shopId`>): void {
       routes.get('/settings', ({ params }) => params.shopId);
     }
     const engine = new FakeEngine();
@@ -429,7 +451,7 @@ describe('Group prefixes in route helpers', () => {
   });
 
   it('types a reusable helper with a prefix pattern', async () => {
-    function settings(routes: Routes<`${string}/:shopId`, TestEngine>): void {
+    function settings(routes: RouteGroup<`${string}/:shopId`>): void {
       routes.get('/settings', ({ params }) => {
         expectTypeOf(params.shopId).toEqualTypeOf<string>();
         return params.shopId;
@@ -452,9 +474,7 @@ describe('Group prefixes in route helpers', () => {
     const shopOrders = (shops: ShopRoutes): void => {
       shops.get('/', () => 'shop');
     };
-    const nested = (
-      shops: Routes<'/admin/shops/:shopId', TestEngine>,
-    ): void => {
+    const nested = (shops: RouteGroup<'/admin/shops/:shopId'>): void => {
       shops.get('/info', () => 'admin shop');
     };
 
@@ -479,20 +499,24 @@ describe('Unknown options', () => {
       return 'stopped';
     };
     expect(() =>
-      app().get('/', () => 'secret', {
-        intercepts: [guard],
-        docs: { summary: 's' },
-      }),
+      app().get(
+        '/',
+        {
+          intercepts: [guard],
+          docs: { summary: 's' },
+        },
+        () => 'secret',
+      ),
     ).toThrow('A route has no option "intercepts". Did you mean interceptors?');
     expect(() =>
-      app().get('/', () => 'x', { Boddy: Item, docs: { summary: 's' } }),
+      app().get('/', { Boddy: Item, docs: { summary: 's' } }, () => 'x'),
     ).toThrow('Did you mean body?');
     expect(guarded).toBe(0);
   });
 
   it('lists the options when none is close', () => {
     expect(() =>
-      app().get('/', () => 'x', { middleware: [], docs: { summary: 's' } }),
+      app().get('/', { middleware: [], docs: { summary: 's' } }, () => 'x'),
     ).toThrow(
       'A route has no option "middleware". The options are interceptors, body, query, params, bodyLimit, responses, docs.',
     );
@@ -500,11 +524,11 @@ describe('Unknown options', () => {
 
   it('says where an option that describes the route belongs', () => {
     const options = { body: Item, summary: 's' };
-    expect(() => app().get('/', () => 'x', options)).toThrow(
+    expect(() => app().get('/', options, () => 'x')).toThrow(
       'A route has no option "summary". It describes the route: put it under docs, { docs: { summary: ... } }.',
     );
     const docs = { summary: 's', sumary: 's' };
-    expect(() => app().get('/', () => 'x', { docs })).toThrow(
+    expect(() => app().get('/', { docs }, () => 'x')).toThrow(
       'A route\'s docs has no option "sumary". Did you mean summary?',
     );
     const summary = { summary: 's' };

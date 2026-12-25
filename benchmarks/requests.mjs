@@ -60,11 +60,11 @@ function routes(app) {
   const pass = (call, next) => next.handle(call);
   return app
     .get('/plain', () => 'ok')
-    .get('/intercepted', () => 'ok', { interceptors: [pass, pass, pass] })
+    .get('/intercepted', { interceptors: [pass, pass, pass] }, () => 'ok')
     .get('/scoped', service(Handler))
-    .post('/body', ({ input }) => input.body.id, { body: Item })
+    .post('/body', { body: Item }, ({ input }) => input.body.id)
     .get('/list', () => items)
-    .get('/checked', () => items, { responses: { 200: z.array(Item) } });
+    .get('/checked', { responses: { 200: z.array(Item) } }, () => items);
 }
 
 const log = consoleLogger({ level: 'warn' });

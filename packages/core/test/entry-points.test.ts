@@ -39,13 +39,19 @@ describe('The core package', () => {
 });
 
 describe('The engine entry point', () => {
-  it('holds what engines and test tools use, not the app API', async () => {
+  it('holds what engines use, not the app API', async () => {
     const engine = await import('../src/engine/index.js');
-    expect(Object.keys(engine).sort()).toEqual([
-      'createCall',
-      'logLevels',
-      'parsePath',
-      'toClientHttpError',
+    expect(Object.keys(engine)).toEqual(['toClientHttpError']);
+  });
+});
+
+describe('The testing entry point', () => {
+  it('holds what @kiotajs/testing takes from the core', async () => {
+    const testing = await import('../src/testing/index.js');
+    expect(Object.keys(testing).sort()).toEqual([
+      'sentBytes',
+      'sentValue',
+      'testCall',
     ]);
   });
 });

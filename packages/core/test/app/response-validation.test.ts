@@ -1,7 +1,8 @@
 import { describe, expect, it } from 'vitest';
 import { z } from 'zod';
-import { testLogger } from '@kiotajs/testing';
+import { TestResponseKey, testLogger } from '@kiotajs/testing';
 import {
+  inject,
   Application,
   ApplicationError,
   HttpError,
@@ -24,7 +25,7 @@ function recordingLog(): Logger & { readonly warnings: string[] } {
     debug: ignore,
     info: ignore,
     error: ignore,
-    warn: (message: string) => warnings.push(message),
+    warn: (...line: unknown[]) => warnings.push(String(line.at(-1))),
   };
 }
 
@@ -33,10 +34,8 @@ describe('Response validation', () => {
     const engine = new FakeEngine();
     await using app = new Application(engine).get(
       '/',
+      { responses: { 200: Order } },
       (): unknown => ({ id: 1 }),
-      {
-        responses: { 200: Order },
-      },
     );
     await app.start();
     await expect(engine.send('GET', '/')).rejects.toThrow(
@@ -58,25 +57,37 @@ describe('Response validation', () => {
     const User = z.object({ id: z.string() });
     const responses = { 200: User, 203: z.object({ tag: z.string() }) };
     await using app = new Application(engine)
-      .get('/cached', () => ({ id: 'u1' }), {
-        responses,
-        interceptors: [() => ({ id: 'u2', passwordHash: 'x' })],
-      })
-      .get('/changed', () => ({ id: 'u1' }), {
-        responses,
-        interceptors: [
-          async (call, next) => {
-            const user = (await next.handle(call)) as object;
-            return { ...user, id: 7 };
-          },
-        ],
-      })
-      .get('/status', () => ({ id: 'u1' }), {
-        responses,
-        interceptors: [
-          async (call, next) => reply(203, await next.handle(call)),
-        ],
-      });
+      .get(
+        '/cached',
+        {
+          responses,
+          interceptors: [() => ({ id: 'u2', passwordHash: 'x' })],
+        },
+        () => ({ id: 'u1' }),
+      )
+      .get(
+        '/changed',
+        {
+          responses,
+          interceptors: [
+            async (call, next) => {
+              const user = (await next.handle(call)) as object;
+              return { ...user, id: 7 };
+            },
+          ],
+        },
+        () => ({ id: 'u1' }),
+      )
+      .get(
+        '/status',
+        {
+          responses,
+          interceptors: [
+            async (call, next) => reply(203, await next.handle(call)),
+          ],
+        },
+        () => ({ id: 'u1' }),
+      );
     await app.start();
     expect((await engine.send('GET', '/cached')).body).toEqual({ id: 'u2' });
     await expect(engine.send('GET', '/changed')).rejects.toThrow(/sent 200/);
@@ -91,7 +102,7 @@ describe('Response validation', () => {
         const value = await next.handle(call);
         return reply(200, value, { 'x-seen': 'yes' });
       })
-      .get('/', () => ({ amount: 1250 }), { responses: { 200: Price } });
+      .get('/', { responses: { 200: Price } }, () => ({ amount: 1250 }));
     await app.start();
     expect(await engine.send('GET', '/')).toMatchObject({
       headers: { 'x-seen': 'yes' },
@@ -108,32 +119,32 @@ describe('Response validation', () => {
       409: { schema: Problem, contentType: 'application/json' },
     };
     await using app = new Application(engine)
-      .get('/csv', () => 'a,b', { responses: csv })
-      .get('/own', () => reply(200, 'a;b', { 'Content-Type': 'text/x' }), {
-        responses: csv,
+      .get('/csv', { responses: csv }, () => 'a,b')
+      .get('/own', { responses: csv }, () =>
+        reply(200, 'a;b', { 'Content-Type': 'text/x' }),
+      )
+      .get('/call', { responses: csv }, (call) => {
+        call.setHeader('content-type', 'text/y');
+        return 'a';
       })
       .get(
-        '/call',
-        (call) => {
-          call.setHeader('content-type', 'text/y');
-          return 'a';
-        },
+        '/blob',
         { responses: csv },
+        () => new Blob(['x'], { type: 'text/z' }),
       )
-      .get('/blob', () => new Blob(['x'], { type: 'text/z' }), {
-        responses: csv,
-      })
-      .get('/gone', () => reply(404, { reason: 'x' }), { responses })
-      .get('/taken', () => reply(409, { reason: 'x' }), { responses })
-      .get('/text', () => reply(400, 'no'), {
-        responses: { 400: z.string() },
-      })
-      .get('/string', () => 'on', {
-        responses: {
-          200: { schema: z.string(), contentType: 'application/json' },
+      .get('/gone', { responses }, () => reply(404, { reason: 'x' }))
+      .get('/taken', { responses }, () => reply(409, { reason: 'x' }))
+      .get('/text', { responses: { 400: z.string() } }, () => reply(400, 'no'))
+      .get(
+        '/string',
+        {
+          responses: {
+            200: { schema: z.string(), contentType: 'application/json' },
+          },
         },
-      })
-      .get('/empty', () => undefined, { responses: { 204: csv[200] } });
+        () => 'on',
+      )
+      .get('/empty', { responses: { 204: csv[200] } }, () => undefined);
     await app.start();
     const type = async (path: string): Promise<unknown> => {
       const { headers } = await engine.send('GET', path);
@@ -165,9 +176,10 @@ describe('Response validation', () => {
       .onResponse((_call, info) => {
         outcomes.push(info);
       })
-      .get('/orders/:id', (): unknown => ({ id: 7, placedAt: 'yesterday' }), {
-        responses: { 200: Order },
-      });
+      .get('/orders/:id', { responses: { 200: Order } }, (): unknown => ({
+        id: 7,
+        placedAt: 'yesterday',
+      }));
     await app.start();
 
     // Left to the engine, as any error nobody answers: this one rejects.
@@ -196,7 +208,7 @@ describe('Response validation', () => {
       log,
     })
       .exception(Error, 500)
-      .get('/', (): unknown => ({ id: 1 }), { responses: { 200: Order } });
+      .get('/', { responses: { 200: Order } }, (): unknown => ({ id: 1 }));
     await app.start();
     const { status, body } = await engine.send('GET', '/');
     expect(status).toBe(500);
@@ -207,8 +219,8 @@ describe('Response validation', () => {
     });
     expect(log.entries.filter(({ level }) => level === 'error')).toMatchObject([
       {
-        message: 'A request failed:',
-        data: [expect.any(ResponseValidationError)],
+        message: 'A request failed',
+        fields: { err: expect.any(ResponseValidationError) as unknown },
       },
     ]);
   });
@@ -217,9 +229,10 @@ describe('Response validation', () => {
     const engine = new FakeEngine();
     await using app = new Application(engine, {
       onResponseMismatch: 'throw',
-    }).get('/', () => ({ id: 'o1', placedAt: new Date(0) }), {
-      responses: { 200: Order },
-    });
+    }).get('/', { responses: { 200: Order } }, () => ({
+      id: 'o1',
+      placedAt: new Date(0),
+    }));
     await app.start();
     const { status, body } = await engine.send('GET', '/');
     expect(status).toBe(200);
@@ -232,22 +245,28 @@ describe('Response validation', () => {
     await using app = new Application(engine, {
       onResponseMismatch: 'throw',
     })
-      .post('/created', () => reply(201, { id: 'o1' }), {
-        responses: { 200: z.string(), 201: z.object({ id: z.string() }) },
-      })
-      .post('/wrong', (): unknown => reply(201, 'o1'), {
-        responses: { 201: z.object({ id: z.string() }) },
-      })
-      .post('/undocumented', () => reply(202, 'anything'), {
-        responses: { 201: z.object({ id: z.string() }) },
-      })
+      .post(
+        '/created',
+        { responses: { 200: z.string(), 201: z.object({ id: z.string() }) } },
+        () => reply(201, { id: 'o1' }),
+      )
+      .post(
+        '/wrong',
+        { responses: { 201: z.object({ id: z.string() }) } },
+        (): unknown => reply(201, 'o1'),
+      )
+      .post(
+        '/undocumented',
+        { responses: { 201: z.object({ id: z.string() }) } },
+        () => reply(202, 'anything'),
+      )
       .post(
         '/status',
-        ({ response }) => {
+        { responses: { 201: z.object({ id: z.string() }) } },
+        inject([TestResponseKey], (response) => {
           response.status = 201;
           return 'o1';
-        },
-        { responses: { 201: z.object({ id: z.string() }) } },
+        }),
       );
     await app.start();
     expect((await engine.send('POST', '/created')).status).toBe(201);
@@ -280,10 +299,8 @@ describe('Response validation', () => {
     await using app = new Application(engine, {
       onResponseMismatch: 'throw',
     })
-      .get('/empty', () => reply(200), { responses: { 200: Order } })
-      .get('/binary', () => new Uint8Array([1]), {
-        responses: { 200: Order },
-      })
+      .get('/empty', { responses: { 200: Order } }, () => reply(200))
+      .get('/binary', { responses: { 200: Order } }, () => new Uint8Array([1]))
       .get('/none', () => ({ id: 1 }));
     await app.start();
     expect((await engine.send('GET', '/empty')).status).toBe(200);
@@ -301,17 +318,17 @@ describe('Response validation', () => {
       .exception(NotFound, () => reply(404, { reason: 42 }))
       .get(
         '/gone',
+        { responses: { 404: z.object({ reason: z.string() }) } },
         () => {
           throw new NotFound();
         },
-        { responses: { 404: z.object({ reason: z.string() }) } },
       )
       .get(
         '/problem',
+        { responses: { 404: z.object({ reason: z.string() }) } },
         () => {
           throw new HttpError(404);
         },
-        { responses: { 404: z.object({ reason: z.string() }) } },
       );
     await app.start();
     await expect(engine.send('GET', '/gone')).rejects.toThrow(/sent 404/);
@@ -328,10 +345,10 @@ describe('Response validation', () => {
       })
       .get(
         '/gone',
+        { responses: { 404: z.object({ reason: z.string() }) } },
         () => {
           throw new HttpError(404);
         },
-        { responses: { 404: z.object({ reason: z.string() }) } },
       );
     await app.start();
     await expect(engine.send('GET', '/gone')).rejects.toThrow(
@@ -346,7 +363,7 @@ describe('Response validation', () => {
       onResponseMismatch: 'throw',
     })
       .exception(ResponseValidationError, () => reply(503, 'mismatch'))
-      .get('/', (): unknown => ({ id: 1 }), { responses: { 200: Order } });
+      .get('/', { responses: { 200: Order } }, (): unknown => ({ id: 1 }));
     await app.start();
     expect(await engine.send('GET', '/')).toMatchObject({
       status: 503,
@@ -360,7 +377,7 @@ describe('Response validation', () => {
     await using app = new Application(engine, {
       onResponseMismatch: 'warn',
       log,
-    }).get('/', (): unknown => ({ id: 1 }), { responses: { 200: Order } });
+    }).get('/', { responses: { 200: Order } }, (): unknown => ({ id: 1 }));
     await app.start();
     expect((await engine.send('GET', '/')).body).toEqual({ id: 1 });
     expect(log.warnings).toEqual([
@@ -378,18 +395,13 @@ describe('Response validation', () => {
         seen.push(value);
         return value;
       })
-      .get('/me', () => ({ id: 'u1', name: 'Ada', passwordHash: 'x' }), {
-        responses: { 200: User },
-      })
-      .get(
-        '/new',
-        () =>
-          reply(
-            201,
-            { id: 'u2', name: 'Lin', token: 't' },
-            { location: '/u2' },
-          ),
-        { responses: { 201: User } },
+      .get('/me', { responses: { 200: User } }, () => ({
+        id: 'u1',
+        name: 'Ada',
+        passwordHash: 'x',
+      }))
+      .get('/new', { responses: { 201: User } }, () =>
+        reply(201, { id: 'u2', name: 'Lin', token: 't' }, { location: '/u2' }),
       );
     await app.start();
 
@@ -415,9 +427,10 @@ describe('Response validation', () => {
       });
       await using app = new Application(engine, {
         onResponseMismatch: responses,
-      }).get('/', () => ({ amount: 1250, cost: 900 }), {
-        responses: { 200: Price },
-      });
+      }).get('/', { responses: { 200: Price } }, () => ({
+        amount: 1250,
+        cost: 900,
+      }));
       await app.start();
       expect((await engine.send('GET', '/')).body).toEqual({
         amount: 12.5,
@@ -430,9 +443,11 @@ describe('Response validation', () => {
     const engine = new FakeEngine();
     await using app = new Application(engine, {
       onResponseMismatch: 'throw',
-    }).get('/', () => ({ id: 'o1', note: 'kept' }), {
-      responses: { 200: z.looseObject({ id: z.string() }) },
-    });
+    }).get(
+      '/',
+      { responses: { 200: z.looseObject({ id: z.string() }) } },
+      () => ({ id: 'o1', note: 'kept' }),
+    );
     await app.start();
     expect((await engine.send('GET', '/')).body).toEqual({
       id: 'o1',
@@ -454,7 +469,7 @@ describe('Response validation', () => {
           return reply(502, 'rolled back');
         }
       })
-      .get('/', (): unknown => ({ id: 1 }), { responses: { 200: Order } });
+      .get('/', { responses: { 200: Order } }, (): unknown => ({ id: 1 }));
     await app.start();
     expect(await engine.send('GET', '/')).toMatchObject({
       status: 502,
@@ -469,12 +484,12 @@ describe('Response validation', () => {
       onResponseMismatch: 'throw',
     }).get(
       '/',
-      ({ response }): unknown => {
+      { responses: { 200: Order } },
+      inject([TestResponseKey], (response): unknown => {
         response.sent = true;
         response.body = 'sent';
         return { id: 1 };
-      },
-      { responses: { 200: Order } },
+      }),
     );
     await app.start();
     expect((await engine.send('GET', '/')).body).toBe('sent');
@@ -496,15 +511,15 @@ describe('Response validation', () => {
       onResponseMismatch: 'warn',
       log,
     })
-      .get('/big', (): unknown => ({ id: 1n }), { responses: { 200: Order } })
-      .get('/schema', () => ({ id: 'o1' }), { responses: { 200: throwing } });
+      .get('/big', { responses: { 200: Order } }, (): unknown => ({ id: 1n }))
+      .get('/schema', { responses: { 200: throwing } }, () => ({ id: 'o1' }));
     await app.start();
     // JSON can't hold it, so it can't be sent either.
     await expect(engine.send('GET', '/big')).rejects.toThrow('BigInt');
     expect((await engine.send('GET', '/schema')).body).toEqual({ id: 'o1' });
     expect(log.warnings).toEqual([
-      'GET /big sent 200; its body could not be checked:',
-      'GET /schema sent 200; its body could not be checked:',
+      'GET /big sent 200; its body could not be checked',
+      'GET /schema sent 200; its body could not be checked',
     ]);
   });
 
@@ -512,7 +527,7 @@ describe('Response validation', () => {
     const engine = new FakeEngine();
     await using app = new Application(engine, {
       onResponseMismatch: 'throw',
-    }).get('/big', (): unknown => ({ id: 1n }), { responses: { 200: Order } });
+    }).get('/big', { responses: { 200: Order } }, (): unknown => ({ id: 1n }));
     await app.start();
     await expect(engine.send('GET', '/big')).rejects.toThrow(TypeError);
   });

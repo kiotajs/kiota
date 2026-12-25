@@ -2,37 +2,37 @@ import { Token } from '../../di/index.js';
 import { describeKey } from '../../di/token.js';
 import { ApplicationError } from '../../errors.js';
 import type { ProblemOptions } from '../../http/problem.js';
-import type { RouteInputSchemas } from '../request/contract.js';
+import type { RouteDoc, RouteInputSchemas } from '../request/contract.js';
 import { ServiceRef } from '../request/service.js';
-import type {
-  GroupDoc,
-  GroupOptions,
-  RouteDoc,
-  RouteOptions,
-} from './route.js';
+import type { GroupDoc, GroupOptions, RouteOptions } from './route.js';
 
 /*
  * Checks what routes and groups are given, as they are added, and passes a
  * group's options on to its routes.
  */
 
+/** Whether `value` is something a route can run: a function, an object with `method`, or `service(key)`. */
+export function isTarget(
+  value: unknown,
+  method: 'handle' | 'intercept',
+): boolean {
+  if (typeof value === 'function' || value instanceof ServiceRef) return true;
+  return (
+    typeof value === 'object' &&
+    value !== null &&
+    typeof (value as Record<string, unknown>)[method] === 'function'
+  );
+}
+
 /**
- * Throw unless `value` is something a route can run: a function, an object
- * with `method`, or `service(key)`. A key alone is refused, so it isn't
- * mistaken for a function to call.
+ * Throw unless `value` is something a route can run. A key alone is refused,
+ * so it isn't mistaken for a function to call.
  */
 export function assertTarget(
   value: unknown,
   method: 'handle' | 'intercept',
 ): void {
-  if (typeof value === 'function' || value instanceof ServiceRef) return;
-  if (
-    typeof value === 'object' &&
-    value !== null &&
-    typeof (value as Record<string, unknown>)[method] === 'function'
-  ) {
-    return;
-  }
+  if (isTarget(value, method)) return;
   const [what, member] =
     method === 'handle'
       ? ['A handler', 'a handle()']

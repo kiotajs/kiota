@@ -1,4 +1,4 @@
-import type { Request, Response } from 'express';
+import type { Request } from 'express';
 import { describe, expect, expectTypeOf, it } from 'vitest';
 import { z } from 'zod';
 import {
@@ -6,18 +6,19 @@ import {
   Container,
   DisposedError,
   HttpError,
+  Token,
+  CallKey,
   ValidationError,
+  type Handler,
   type Call,
-  type HttpEngine,
   type Interceptor,
   type Params,
-  type Handler,
 } from '@kiotajs/core';
 import { TestEngine, testCall } from '../src/index.js';
 import { key } from '../../core/test/keys.js';
 
-/** An engine on Express's request and response, as `ExpressEngine` is. */
-type Express = HttpEngine<Request, Response>;
+/** An engine's key for its request, as `ExpressRequestKey` is. */
+const RequestKey = new Token<Request>('Request');
 
 class Names {
   readonly #names = new Map([['7', 'Ada']]);
@@ -26,10 +27,11 @@ class Names {
   }
 }
 
-class UserHandler implements Handler<Express> {
+type UserCall = Call<{ params: { id: string } }>;
+
+class UserHandler implements Handler<{ params: { id: string } }> {
   constructor(private readonly names: Names) {}
-  handle({ request }: Call<Express>): unknown {
-    const id = String(request.params.id);
+  handle({ params: { id } }: UserCall): unknown {
     const name = this.names.find(id);
     if (name === undefined) throw new HttpError(404);
     return { id, name };
@@ -61,16 +63,18 @@ describe('testCall', () => {
 
   it('hands a handler the request without an app', async () => {
     const handler = new UserHandler(new Names());
-    await using call = testCall<Express>({
-      request: { params: { id: '7' } } as unknown as Request,
-    });
+    await using call = testCall({ params: { id: '7' } });
     expect(await handler.handle(call)).toEqual({ id: '7', name: 'Ada' });
   });
 
-  it('defaults the request and response to empty objects', async () => {
-    await using call = testCall();
-    expect(call.request).toEqual({});
-    expect(call.response).toEqual({});
+  it('has the call in its scope, as a request does, and no route', async () => {
+    await using call = testCall({ path: '/7' });
+    expect(call.scope.get(CallKey).path).toBe('/7');
+    expect(call.route).toBeUndefined();
+    const app = new Application(new TestEngine()).get('/:id', () => 'ok');
+    const [route] = app.routes();
+    await using routed = testCall(route === undefined ? {} : { route });
+    expect(routed.route?.path).toBe('/:id');
   });
 
   it('resolves from a scope of the container given', async () => {
@@ -102,21 +106,22 @@ describe('testCall', () => {
   });
 
   it('runs an interceptor with a stub for next', async () => {
-    const auth: Interceptor<Express> = {
+    const auth: Interceptor = {
       intercept: (call, next) => {
-        if (call.request.get('x-user') === undefined) throw new HttpError(401);
+        if (call.scope.get(RequestKey).get('x-user') === undefined)
+          throw new HttpError(401);
         return next.handle(call);
       },
     };
-    await using anonymous = testCall<Express>({
-      request: { get: () => undefined } as unknown as Request,
-    });
+    const request = (user?: string) =>
+      ({ get: () => user }) as unknown as Request;
+    await using anonymous = testCall();
+    anonymous.scope.value(RequestKey, request());
     expect(() => auth.intercept(anonymous, { handle: () => 'ok' })).toThrow(
       HttpError,
     );
-    await using ada = testCall<Express>({
-      request: { get: () => 'ada' } as unknown as Request,
-    });
+    await using ada = testCall();
+    ada.scope.value(RequestKey, request('ada'));
     expect(auth.intercept(ada, { handle: () => 'ok' })).toBe('ok');
   });
 });
@@ -147,9 +152,7 @@ describe('testCall request view', () => {
 
 describe('testCall params', () => {
   it('takes the type of the params given, to fit a typed handler', async () => {
-    const show = ({
-      params,
-    }: Call<HttpEngine, { readonly id: string }>): string => params.id;
+    const show = ({ params }: UserCall): string => params.id;
     await using call = testCall({ params: { id: '7' } });
     expectTypeOf(call.params).toEqualTypeOf<{ id: string }>();
     expect(show(call)).toBe('7');
@@ -160,11 +163,9 @@ describe('testCall params', () => {
   it('gives the checked input given, to fit a handler typed for its route', async () => {
     const handler = ({
       input,
-    }: Call<
-      HttpEngine,
-      Params,
-      { readonly body: { name: string }; readonly query: { page: number } }
-    >): string => `${input.body.name} ${String(input.query.page)}`;
+    }: Call<{
+      input: { body: { name: string }; query: { page: number } };
+    }>): string => `${input.body.name} ${String(input.query.page)}`;
 
     await using call = testCall({
       input: { body: { name: 'tea' }, query: { page: 2 } },

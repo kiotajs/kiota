@@ -1,4 +1,4 @@
-import type { HttpEngine, Module } from '@kiotajs/core';
+import type { Module } from '@kiotajs/core';
 import {
   buildDocument,
   type OpenApiDocument,
@@ -34,9 +34,7 @@ export interface OpenApiModuleOptions extends OpenApiOptions {
  * as authentication for an admin API's document), and it describes only
  * the routes under that prefix.
  */
-export function openapi<E extends HttpEngine = HttpEngine>(
-  options: OpenApiModuleOptions,
-): Module<E> {
+export function openapi(options: OpenApiModuleOptions): Module {
   return (app) => {
     let document: OpenApiDocument | undefined;
     const { path = '/openapi.json', onBuild, ...build } = options;
@@ -59,9 +57,11 @@ export function openapi<E extends HttpEngine = HttpEngine>(
       await onBuild?.(document);
     });
     if (path !== false) {
-      app.get(path, () => document, {
-        docs: { hidden: true, summary: 'This OpenAPI document' },
-      });
+      app.get(
+        path,
+        { docs: { hidden: true, summary: 'This OpenAPI document' } },
+        () => document,
+      );
     }
   };
 }

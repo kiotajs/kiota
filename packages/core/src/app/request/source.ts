@@ -6,11 +6,7 @@ import type { RequestTarget, RequestView } from '../../http/request.js';
  * What a call reads its request from. Its members are read only when the
  * call's are.
  */
-export interface CallSource<Req = unknown, Res = unknown> extends RequestView {
-  /** The server's request object: `call.request`. */
-  readonly request: Req;
-  /** The server's response object: `call.response`. */
-  readonly response: Res;
+export interface CallSource extends RequestView {
   /** `call.signal`. */
   readonly signal: AbortSignal;
   /** The body's value, for `call.readBody` to check. */
@@ -20,15 +16,11 @@ export interface CallSource<Req = unknown, Res = unknown> extends RequestView {
 }
 
 /** One request of an engine, as its call reads it: each part made when first read, once. */
-export class RequestSource<Req, Res>
-  implements CallSource<Req, Res>, BodyRequest
-{
-  readonly request: Req;
-  readonly response: Res;
+export class RequestSource implements CallSource, BodyRequest {
   readonly method: string;
   readonly path: string;
   readonly params: Readonly<Record<string, string>>;
-  readonly #exchange: HttpExchange<Req, Res>;
+  readonly #exchange: HttpExchange;
   readonly #search: string;
   readonly #bodyLimit: number;
   #query: URLSearchParams | undefined;
@@ -37,13 +29,11 @@ export class RequestSource<Req, Res>
   #reader: RequestBody | undefined;
 
   constructor(
-    exchange: HttpExchange<Req, Res>,
+    exchange: HttpExchange,
     { path, search }: RequestTarget,
     params: Readonly<Record<string, string>>,
     bodyLimit: number,
   ) {
-    this.request = exchange.request;
-    this.response = exchange.response;
     this.method = exchange.method;
     this.path = path;
     this.params = params;

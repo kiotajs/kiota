@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
-import { Application, HttpError, reply } from '../../src/index.js';
+import { inject, Application, HttpError, reply } from '../../src/index.js';
 import { FakeEngine } from './fake-engine.js';
+import { TestResponseKey } from '@kiotajs/testing';
 
 class DbError extends Error {}
 class NotFoundError extends Error {}
@@ -14,8 +15,8 @@ describe('Exception handlers', () => {
       .exception(NotFoundError, (error) =>
         reply(404, `missing: ${error.message}`),
       )
-      .exception(UserNotFoundError, (error, { request }) =>
-        reply(404, `no user: ${error.message} (${request.url})`),
+      .exception(UserNotFoundError, (error, { path }) =>
+        reply(404, `no user: ${error.message} (${path})`),
       )
       .get('/thing', () => {
         throw new NotFoundError('thing');
@@ -106,10 +107,13 @@ describe('Errors once the response has begun', () => {
         mapped = true;
         return 'mapped';
       })
-      .get('/', ({ response }) => {
-        response.sent = true; // as if the handler started writing
-        throw new HttpError(404);
-      });
+      .get(
+        '/',
+        inject([TestResponseKey], (response) => {
+          response.sent = true; // as if the handler started writing
+          throw new HttpError(404);
+        }),
+      );
     await app.start();
 
     await expect(engine.send('GET', '/')).rejects.toThrow(HttpError);
@@ -137,7 +141,8 @@ describe('Exception handlers that send nothing', () => {
   it('accepts a handler that responded itself', async () => {
     const engine = new FakeEngine();
     await using app = new Application(engine)
-      .exception(DbError, (_error, { response }) => {
+      .exception(DbError, (_error, { scope }) => {
+        const response = scope.get(TestResponseKey);
         response.sent = true;
         response.body = 'handled';
       })
@@ -272,9 +277,7 @@ describe('Errors thrown by exception handlers', () => {
       .get('/mapped', () => {
         throw new ConflictError('x');
       })
-      .get('/route', () => 'ok', {
-        interceptors: [() => new HttpError(401)],
-      });
+      .get('/route', { interceptors: [() => new HttpError(401)] }, () => 'ok');
     await app.start();
 
     const forbidden = await engine.send('GET', '/handler');

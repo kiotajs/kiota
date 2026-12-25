@@ -1,37 +1,31 @@
+import { Container } from '../di/index.js';
+import type { Params } from '../http/params.js';
+import type { ResponseHeaders } from '../http/reply.js';
+import { RequestLogger, RequestLoggerKey, consoleLogger } from '../app/log.js';
+import type { Logger } from '../app/log.js';
 import {
-  Container,
-  consoleLogger,
+  CallKey,
+  makeCall,
   type Call,
+  type CallFields,
   type CallInput,
-  type HttpEngine,
-  type Logger,
-  type Params,
-  type ResponseHeaders,
-} from '@kiotajs/core';
-import {
-  createCall,
-  type RequestOf,
-  type ResponseOf,
-} from '@kiotajs/core/engine';
-import { parsedBody, rawBytes } from './body.js';
+} from '../app/request/call.js';
+import type { RouteInfo } from '../app/request/contract.js';
+import { sentBytes, sentValue } from './body.js';
 
+/** Options for `testCall`. */
 export interface TestCallOptions<
-  E extends HttpEngine = HttpEngine,
   P extends object = Params,
   In extends CallInput = CallInput,
 > {
-  /** The request the handler sees, such as `{ params: { id: '7' } } as Request`. Defaults to `{}`. */
-  readonly request?: RequestOf<E>;
-  /** The response the handler sees. Defaults to `{}`. */
-  readonly response?: ResponseOf<E>;
   /** `call.method`. Defaults to `GET`. */
   readonly method?: string;
   /** `call.path`, without a query string. Defaults to `/`. */
   readonly path?: string;
   /**
-   * `call.params`: `{ id: '7' }`. Defaults to none.
-   * The call's `params` take its type, so the call fits a handler typed for
-   * its route, such as `Call<HttpEngine, { readonly id: string }>`.
+   * `call.params`: `{ id: '7' }`. Defaults to none. The call's `params`
+   * take its type, so the call fits a handler typed for its route, such as
+   * `Call<{ params: { id: string } }>`.
    */
   readonly params?: P;
   /** `call.query`: `'page=2'`, `{ page: '2' }` or a `URLSearchParams`. Defaults to none. */
@@ -58,6 +52,8 @@ export interface TestCallOptions<
    * none.
    */
   readonly input?: In;
+  /** `call.route`: the route, such as one of `app.routes()`. Defaults to `undefined`, as for a request no route matches. */
+  readonly route?: RouteInfo;
   /**
    * The container the call's scope is made from: register the services, or
    * test doubles, that the code under test resolves from `call.scope`.
@@ -73,12 +69,8 @@ export interface TestCallOptions<
 }
 
 /** A `Call` made by `testCall`, that disposes its scope when disposed. */
-export interface TestCall<
-  E extends HttpEngine = HttpEngine,
-  P extends object = Params,
-  In extends CallInput = CallInput,
->
-  extends Call<E, P, In>, AsyncDisposable {
+export interface TestCall<T extends CallFields = CallFields>
+  extends Call<T>, AsyncDisposable {
   /** The headers `setHeader` and `appendHeader` gave so far, by the name last given for each. */
   readonly responseHeaders: ResponseHeaders;
   /** Dispose the call's scope, and its container when `testCall` made it. Idempotent. */
@@ -90,56 +82,55 @@ export interface TestCall<
  * or an engine: `await handler.handle(testCall({ params: { id: '7' } }))`.
  * Its scope comes from `options.container`. `method`, `path`, `params`,
  * `query` and `headers` are what the call reports of the request. The
- * call is built by the core's own `createCall`, as the app builds one:
- * `readBody` checks `body` as a request's is checked, answering an invalid
- * one with the same `HttpError` 400, and `setHeader` refuses what the app
- * refuses. Route schemas aren't run: give what they would have returned
- * as `input`.
- * Type the engine, `testCall<ExpressEngine>({ request })`, for a handler
- * written for it. Dispose the call (`call.dispose()`, or `await using`) to
- * dispose its scope, and the container too when `testCall` made it.
+ * call is made as the app makes one: `readBody` checks `body` as a request's
+ * is checked, answering an invalid one with the same `HttpError` 400, and
+ * `setHeader` refuses what the app refuses. Route schemas aren't run: give
+ * what they would have returned as `input`.
+ *
+ * Give the scope what else the code takes from it, such as the engine's
+ * request: `call.scope.value(ExpressRequestKey, request)`. Dispose the call
+ * (`call.dispose()`, or `await using`) to dispose its scope, and the
+ * container too when `testCall` made it.
  */
 export function testCall<
-  E extends HttpEngine = HttpEngine,
   P extends object = Params,
   const In extends CallInput = CallInput,
->(options: TestCallOptions<E, P, In> = {}): TestCall<E, P, In> {
+>(options: TestCallOptions<P, In> = {}): TestCall<{ params: P; input: In }> {
   const container = options.container ?? new Container();
   const scope = container.createScope();
   const dispose = async (): Promise<void> => {
     await scope.dispose();
     if (options.container === undefined) await container.dispose();
   };
-  const made = createCall<RequestOf<E>, ResponseOf<E>, P, In>(
+  const log = new RequestLogger(options.log ?? consoleLogger());
+  const { call, headers } = makeCall(
     {
-      request: options.request ?? ({} as RequestOf<E>),
-      response: options.response ?? ({} as ResponseOf<E>),
       method: options.method ?? 'GET',
       path: options.path ?? '/',
       params: options.params ?? {},
       query: new URLSearchParams(options.query),
       headers: new Headers(options.headers),
       signal: options.signal ?? new AbortController().signal,
-      readBody: () => parsedBody(options.body),
-      readRawBody: () => rawBytes(options.rawBody, options.body),
+      readBody: () => sentValue(options.body),
+      readRawBody: () => sentBytes(options.rawBody ?? options.body),
     },
-    {
-      scope,
-      log: options.log ?? consoleLogger(),
-      ...(options.input === undefined ? {} : { input: options.input }),
-    },
+    scope,
+    log,
+    options.route,
+    options.input && Object.freeze({ ...options.input }),
   );
+  scope.value(RequestLoggerKey, log).value(CallKey, call);
   // A copy with every member, getters included, so spreading it keeps them.
   return Object.defineProperties(
     {},
     {
-      ...Object.getOwnPropertyDescriptors(made.call),
+      ...Object.getOwnPropertyDescriptors(call),
       responseHeaders: {
-        get: () => made.headers(),
+        get: () => headers.toHeaders(),
         enumerable: true,
       },
       dispose: { value: dispose, enumerable: true },
       [Symbol.asyncDispose]: { value: dispose },
     },
-  ) as TestCall<E, P, In>;
+  ) as TestCall<{ params: P; input: In }>;
 }

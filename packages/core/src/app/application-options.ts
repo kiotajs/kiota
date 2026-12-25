@@ -31,7 +31,7 @@ export interface ApplicationOptions {
   /**
    * Where the app and its engine report: the address they listen on, and
    * errors no one else can answer. It is `app.log`, and the container holds
-   * it under the `Log` key. Defaults to `consoleLogger()`,
+   * it under `LoggerKey`. Defaults to `consoleLogger()`,
    * which writes `debug` and above to `console`, in tests too; pass
    * `testLogger()` (@kiotajs/testing) to record what a test logs.
    */

@@ -27,8 +27,12 @@ const layers = {
     uses: ['di', 'http', 'contract', 'parts', 'request'],
   },
   app: {
-    files: ['app/application-options', 'app/application'],
+    files: ['app/application-options', 'app/application', 'app/lifecycle'],
     uses: ['di', 'http', 'contract', 'parts', 'request', 'routing'],
+  },
+  testing: {
+    files: ['testing/**'],
+    uses: ['di', 'http', 'parts', 'request'],
   },
   entries: {
     files: ['app/index', 'index', 'engine/index'],

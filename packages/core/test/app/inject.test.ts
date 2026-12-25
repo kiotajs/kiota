@@ -63,7 +63,7 @@ describe('inject', () => {
     const app = new Application(engine)
       .intercept(
         inject([Prefix], (prefix, call, next) => {
-          expectTypeOf(call).toEqualTypeOf<Call<FakeEngine>>();
+          expectTypeOf(call).toEqualTypeOf<Call>();
           call.scope.value(User, { name: prefix });
           return next.handle(call);
         }),
@@ -92,12 +92,12 @@ describe('inject', () => {
       .group('/admin', (admin) =>
         admin.get(
           '/',
-          inject([key('config'), User], () => 'never'),
           {
             interceptors: [
               inject([Prefix], (_p, call, next) => next.handle(call)),
             ],
           },
+          inject([key('config'), User], () => 'never'),
         ),
       );
     app.container.class(Products);
@@ -135,23 +135,23 @@ describe('inject', () => {
     new Application(new FakeEngine())
       .get(
         '/ok',
-        inject([Products], () => ({ id: 'p1' })),
         { responses: { 200: Product } },
+        inject([Products], () => ({ id: 'p1' })),
       )
       .get(
         '/bad',
+        { responses: { 200: Product } },
         // @ts-expect-error: id is a number, the schema says string
         inject([Products], () => ({ id: 1 })),
-        { responses: { 200: Product } },
       )
       .post(
         '/body',
+        { body: Product, responses: { 200: Product } },
         inject([Products], async (_products, call) => {
           const body = call.input.body;
           expectTypeOf(body).toEqualTypeOf<{ id: string }>();
           return Promise.resolve(body);
         }),
-        { body: Product, responses: { 200: Product } },
       );
     expect(true).toBe(true);
   });

@@ -2,34 +2,6 @@ import { asStream } from '@kiotajs/core/node';
 import type { BodyStream, EncodedResponse } from '@kiotajs/core/engine';
 
 /**
- * The bytes of a test request's body: `raw` if given, else `body` as a
- * client would send it (bytes and strings as they are, other values as
- * JSON text, nothing for `undefined`).
- */
-export function rawBytes(
-  raw: Uint8Array | string | undefined,
-  body: unknown,
-): Uint8Array {
-  const value = raw ?? body;
-  if (value === undefined) return new Uint8Array();
-  if (value instanceof Uint8Array) return value;
-  return new TextEncoder().encode(
-    typeof value === 'string' ? value : JSON.stringify(value),
-  );
-}
-
-/**
- * `body`, a test request's, as an engine would have parsed it: the JSON
- * value it is sent as, so that a `Date` arrives as a string and a field
- * that is `undefined` doesn't arrive. Strings and bytes stay as they are.
- */
-export function parsedBody(body: unknown): unknown {
-  if (typeof body !== 'object' || body === null) return body;
-  if (ArrayBuffer.isView(body) || body instanceof ArrayBuffer) return body;
-  return JSON.parse(JSON.stringify(body)) as unknown;
-}
-
-/**
  * The body of `response` as a client reads it by its content type: the value
  * of JSON, text for `text/*`, bytes for anything else, and `undefined` for
  * none. A stream is read to its end, or until `signal` aborts, as a server

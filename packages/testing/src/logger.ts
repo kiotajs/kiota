@@ -1,5 +1,9 @@
-import type { LogLevel, Logger } from '@kiotajs/core';
-import { logLevels as levels } from '@kiotajs/core/engine';
+import {
+  consoleLogger,
+  type LogFields,
+  type LogLevel,
+  type Logger,
+} from '@kiotajs/core';
 
 export type { LogLevel } from '@kiotajs/core';
 
@@ -7,8 +11,8 @@ export type { LogLevel } from '@kiotajs/core';
 export interface LogEntry {
   readonly level: LogLevel;
   readonly message: string;
-  /** What was passed after the message, such as the error that failed a request. */
-  readonly data: readonly unknown[];
+  /** The fields given with the message, such as `{ err }` with the error that failed a request; `{}` for none. */
+  readonly fields: LogFields;
 }
 
 /** Options for `testLogger`. */
@@ -39,6 +43,9 @@ export interface TestLogger extends Logger {
   isLevelEnabled(level: LogLevel): boolean;
 }
 
+/** The levels, from the most detailed to the most severe. */
+const levels: readonly LogLevel[] = ['trace', 'debug', 'info', 'warn', 'error'];
+
 function levelIndex(option: string, level: unknown): number {
   const index = levels.indexOf(level as LogLevel);
   if (index === -1) {
@@ -52,7 +59,7 @@ function levelIndex(option: string, level: unknown): number {
 /**
  * A logger that records each call, to pass as `ApplicationOptions.log` and
  * check what the app logged: `lines()` gives `level: message` strings and
- * `entries` the data too, such as the error a request failed with.
+ * `entries` the fields too, such as the error a request failed with.
  *
  * @example
  * const log = testLogger();
@@ -74,16 +81,18 @@ export function testLogger(options: TestLoggerOptions = {}): TestLogger {
       `testLogger: print (${String(print)}) is below level (${options.level ?? ''}), so it would print nothing at that level.`,
     );
   }
+  const printer = print === false ? undefined : consoleLogger({ level: print });
   const isLevelEnabled = (level: LogLevel): boolean =>
     levels.indexOf(level) >= lowest;
   const record =
     (level: LogLevel) =>
-    (message: string, ...data: unknown[]): void => {
+    (
+      ...line: [message: string] | [fields: LogFields, message: string]
+    ): void => {
       if (!isLevelEnabled(level)) return;
-      entries.push({ level, message, data });
-      // console.trace prints a stack trace, so trace prints as debug.
-      if (levels.indexOf(level) >= from)
-        console[level === 'trace' ? 'debug' : level](message, ...data);
+      const [fields, message] = line.length === 1 ? [{}, line[0]] : line;
+      entries.push({ level, message, fields });
+      printer?.[level](fields, message);
     };
   return {
     entries,

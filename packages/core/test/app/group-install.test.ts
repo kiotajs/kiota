@@ -4,9 +4,8 @@ import {
   ApplicationError,
   Token,
   type Module,
-  type Routes,
+  type RouteGroup,
 } from '../../src/index.js';
-import type { TestEngine } from '@kiotajs/testing';
 import { FakeEngine } from './fake-engine.js';
 
 const Greeting = new Token<string>('Greeting');
@@ -23,7 +22,7 @@ const greetings: Module = (app) => {
 
 describe('Async modules and groups', () => {
   // As the types let through: an async function fits one returning void.
-  const late: (routes: Routes) => unknown = async (routes) => {
+  const late: (routes: RouteGroup) => unknown = async (routes) => {
     routes.get('/secret', () => 'secret');
     await Promise.resolve();
     routes.intercept(() => {
@@ -96,7 +95,6 @@ describe('Modules installed in a group', () => {
       .group('/g', (g) =>
         g.install((setup) => {
           expect(setup.container).toBe(app.container);
-          expect(setup.engine).toBe(engine);
           expect(setup.log).toBe(app.log);
           const chained = setup
             .onStart(() => events.push('start'))
@@ -119,15 +117,6 @@ describe('Modules installed in a group', () => {
     await expect(engine.send('GET', '/top')).rejects.toBeInstanceOf(Oops);
     expect((await engine.send('GET', '/g/oops')).status).toBe(418);
     expect(events).toEqual(['start', 'response /top', 'response /g/oops']);
-  });
-
-  it('type the group with the app’s engine', () => {
-    const typed: Module<TestEngine> = (app) => {
-      expectTypeOf(app.engine).toEqualTypeOf<TestEngine>();
-    };
-    new Application(new FakeEngine() as TestEngine).group('/g', (g) =>
-      g.install(typed),
-    );
   });
 
   it('refuse a module once the app has started', async () => {

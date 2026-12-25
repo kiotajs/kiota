@@ -1,6 +1,7 @@
 import { Readable } from 'node:stream';
 import { describe, expect, it, vi } from 'vitest';
 import {
+  inject,
   Application,
   ApplicationError,
   Container,
@@ -13,6 +14,7 @@ import {
 import type { TestRequest } from '@kiotajs/testing';
 import { FakeEngine } from './fake-engine.js';
 import { key } from '../keys.js';
+import { TestResponseKey, TestRequestKey } from '@kiotajs/testing';
 
 class Greeter {
   greet(name: string): string {
@@ -62,7 +64,7 @@ describe('Application', () => {
   it('gives each request a scope holding the request and response', async () => {
     const engine = new FakeEngine();
     const disposed: string[] = [];
-    class RequestLog {
+    class RequestLoggerKey {
       constructor(readonly request: TestRequest) {}
       [Symbol.dispose](): void {
         disposed.push(this.request.url);
@@ -70,18 +72,26 @@ describe('Application', () => {
     }
     await using app = new Application(engine);
     app.container.factory(
-      RequestLog,
-      (r) => new RequestLog(r.get(engine.requestKey)),
+      RequestLoggerKey,
+      (r) => new RequestLoggerKey(r.get(engine.requestKey)),
       {
         lifetime: 'scoped',
       },
     );
     const seen: unknown[] = [];
-    app.get('/a', ({ scope, request, response }) => {
-      seen.push(scope.get(RequestLog) === scope.get(RequestLog));
-      seen.push(scope.get(engine.responseKey) === response);
-      return scope.get(RequestLog).request === request;
-    });
+    app.get(
+      '/a',
+      inject(
+        [TestRequestKey, TestResponseKey],
+        (request, response, { scope }) => {
+          seen.push(
+            scope.get(RequestLoggerKey) === scope.get(RequestLoggerKey),
+          );
+          seen.push(scope.get(engine.responseKey) === response);
+          return scope.get(RequestLoggerKey).request === request;
+        },
+      ),
+    );
     await app.start();
 
     expect((await engine.send('GET', '/a')).body).toBe(true);
@@ -163,20 +173,30 @@ describe('Application', () => {
     const engine = new FakeEngine();
     await using app = new Application(engine)
       .get('/', () => undefined)
-      .get('/accepted', ({ response }) => {
-        response.status = 202;
-      })
-      .get('/self', ({ response }) => {
-        Object.assign(response, { sent: true, status: 418, body: 'tea' });
-      })
-      .get('/forgot', () => 'lost', {
-        // An interceptor that forgets to return the handler's value.
-        interceptors: [
-          async (call, next) => {
-            await next.handle(call);
-          },
-        ],
-      });
+      .get(
+        '/accepted',
+        inject([TestResponseKey], (response) => {
+          response.status = 202;
+        }),
+      )
+      .get(
+        '/self',
+        inject([TestResponseKey], (response) => {
+          Object.assign(response, { sent: true, status: 418, body: 'tea' });
+        }),
+      )
+      .get(
+        '/forgot',
+        {
+          // An interceptor that forgets to return the handler's value.
+          interceptors: [
+            async (call, next) => {
+              await next.handle(call);
+            },
+          ],
+        },
+        () => 'lost',
+      );
     await app.start();
 
     expect(await engine.send('GET', '/')).toEqual({

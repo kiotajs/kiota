@@ -4,9 +4,7 @@ import { deepEqual, delay, equal, eventually, gate, ok } from './assert.js';
 import { check, type Bench, type EngineCheck } from './harness.js';
 
 /** What the app reads of a request. */
-export function requestChecks<Req, Res>(
-  bench: Bench<Req, Res>,
-): readonly EngineCheck[] {
+export function requestChecks(bench: Bench): readonly EngineCheck[] {
   return [
     check('reports the request in web-standard types', () =>
       bench.withApp(
@@ -48,11 +46,16 @@ export function requestChecks<Req, Res>(
 
     check('holds the request and response in the scope under its keys', () =>
       bench.withApp(
-        (app) =>
-          app.get('/', ({ scope, request, response }) => ({
-            request: scope.get(app.engine.requestKey) === request,
-            response: scope.get(app.engine.responseKey) === response,
-          })),
+        (app, exchangeOf) =>
+          app.get('/', (call) => {
+            const { requestKey } = app.engine;
+            // Found by the response the scope holds.
+            const exchange = exchangeOf(call);
+            return {
+              request: call.scope.get(requestKey) === exchange?.request,
+              response: exchange !== undefined,
+            };
+          }),
         async (request) => {
           const response = await request({ method: 'GET', path: '/' });
           deepEqual(
@@ -167,9 +170,11 @@ export function requestChecks<Req, Res>(
       bench.withApp(
         (app) =>
           app
-            .post('/closed', ({ readBody }) => readBody((body) => body), {
-              interceptors: [() => reply(401)],
-            })
+            .post(
+              '/closed',
+              { interceptors: [() => reply(401)] },
+              ({ readBody }) => readBody((body) => body),
+            )
             .post('/unread', () => ({ read: false })),
         async (request) => {
           for (const [path, status] of [
@@ -255,9 +260,9 @@ export function requestChecks<Req, Res>(
               const bytes = await readRawBody();
               return { length: bytes.length };
             })
-            .post('/large', ({ readBody }) => readBody((body) => body), {
-              bodyLimit: '1kb',
-            }),
+            .post('/large', { bodyLimit: '1kb' }, ({ readBody }) =>
+              readBody((body) => body),
+            ),
         async (request) => {
           const json = { text: 'x'.repeat(500) };
           for (const [path, status] of [

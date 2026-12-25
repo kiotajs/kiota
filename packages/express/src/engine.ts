@@ -10,8 +10,6 @@ import {
   Token,
   type HttpEngine,
   type ListenOptions,
-  type Module,
-  type Routes,
   type StopOptions,
 } from '@kiotajs/core';
 import type { BodySource, HttpApp, ListenAddress } from '@kiotajs/core/engine';
@@ -21,31 +19,14 @@ import {
   type CreateServer,
 } from '@kiotajs/core/node';
 
-/** The current request, in each request's scope. */
-export const ExpressRequest: Token<Request> = new Token<Request>(
+/** The key of the current request, in each request's scope. */
+export const ExpressRequestKey: Token<Request> = new Token<Request>(
   'express.Request',
 );
-/** The current response, in each request's scope. */
-export const ExpressResponse: Token<Response> = new Token<Response>(
+/** The key of the current response, in each request's scope. */
+export const ExpressResponseKey: Token<Response> = new Token<Response>(
   'express.Response',
 );
-
-/**
- * `Module<ExpressEngine>`: a module that uses Express's request and
- * response types, and the `ExpressEngine` itself as `app.engine`, such as
- * to add middleware to `app.engine.express`.
- */
-export type ExpressModule = Module<ExpressEngine>;
-
-/**
- * `Routes<Prefix, ExpressEngine>`: routes under `Prefix`, with Express's
- * request and response types, such as the argument of a function that adds
- * a group's routes from a file of its own, `ExpressRoutes<'/admin'>`.
- */
-export type ExpressRoutes<Prefix extends string = ''> = Routes<
-  Prefix,
-  ExpressEngine
->;
 
 /** Options for `new ExpressEngine(options)`. */
 export interface ExpressEngineOptions {
@@ -82,14 +63,14 @@ export interface ExpressEngineOptions {
  * it. Without one it is sent as Problem Details, a `500` unless the error
  * says otherwise, and logged to the application's `log`.
  */
-export class ExpressEngine implements HttpEngine<Request, Response> {
-  readonly requestKey: Token<Request> = ExpressRequest;
-  readonly responseKey: Token<Response> = ExpressResponse;
+export class ExpressEngine implements HttpEngine {
+  readonly requestKey: Token<Request> = ExpressRequestKey;
+  readonly responseKey: Token<Response> = ExpressResponseKey;
   /** The Express app, for anything the application doesn't cover. */
   readonly express: Express;
   readonly #server: NodeServer;
   /** The application, once started. */
-  #app: HttpApp<Request, Response> | undefined;
+  #app: HttpApp | undefined;
   /** Requests whose error the application left to Express: it had its turn. */
   readonly #left = new WeakSet<Request>();
 
@@ -112,10 +93,7 @@ export class ExpressEngine implements HttpEngine<Request, Response> {
    * Add the application to `express`, after what was added before now, such
    * as in an `onStart` hook, and listen.
    */
-  start(
-    app: HttpApp<Request, Response>,
-    options: ListenOptions,
-  ): Promise<ListenAddress> {
+  start(app: HttpApp, options: ListenOptions): Promise<ListenAddress> {
     if (this.#app === undefined) {
       this.express.use((request, response, next) => {
         this.#route(this.#app ?? app, request, response, next);
@@ -138,7 +116,7 @@ export class ExpressEngine implements HttpEngine<Request, Response> {
 
   /** Answer a request with the application's route for it, or pass it on. */
   #route(
-    app: HttpApp<Request, Response>,
+    app: HttpApp,
     request: Request,
     response: Response,
     next: NextFunction,
@@ -160,7 +138,7 @@ export class ExpressEngine implements HttpEngine<Request, Response> {
 
   /** Have the application answer what everything in the Express app left. */
   #finish(
-    app: HttpApp<Request, Response>,
+    app: HttpApp,
     request: Request,
     response: Response,
     error: unknown,

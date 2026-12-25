@@ -1,11 +1,5 @@
 import { STATUS_CODES } from 'node:http';
-import {
-  ApplicationError,
-  type ResponseSpec,
-  type RouteInfo,
-  type Schema,
-} from '@kiotajs/core';
-import { parsePath, type RoutePath } from '@kiotajs/core/engine';
+import { type ResponseSpec, type RouteInfo, type Schema } from '@kiotajs/core';
 import {
   isObject,
   SchemaRegistry,
@@ -143,20 +137,19 @@ interface OwnSchemas {
 const PROBLEM = 'application/problem+json';
 const JSON_TYPE = 'application/json';
 
-/** `path` as an OpenAPI path template: `/users/{id}` for `/users/:id`. */
-function templateOf(path: RoutePath): string {
-  return `/${path.segments
+/** A route's path as an OpenAPI path template: `/users/{id}` for `/users/:id`. */
+function templateOf({ segments }: RouteInfo): string {
+  return `/${segments
     .map((segment) =>
       segment.kind === 'literal' ? segment.text : `{${segment.name}}`,
     )
     .join('/')}`;
 }
 
-/** Whether an OpenAPI path is the route path `prefix` or under it, by whole segments. */
-function underPrefix(prefix: string | undefined): (path: string) => boolean {
-  const template = prefix === undefined ? '/' : templateOf(parsePath(prefix));
-  if (template === '/') return () => true;
-  return (path) => path === template || path.startsWith(`${template}/`);
+/** Whether the route path `path` is `prefix` or under it, by whole segments. */
+function isUnder(path: string, prefix: string | undefined): boolean {
+  if (prefix === undefined) return true;
+  return `${path}/`.startsWith(prefix.endsWith('/') ? prefix : `${prefix}/`);
 }
 
 /**
@@ -192,7 +185,6 @@ export function buildDocument(
     validation: new OwnSchema('ValidationProblem'),
   };
   const operationIds = new Set<string>();
-  const under = underPrefix(prefix);
 
   for (const route of routes) {
     if (route.docs.hidden === true) continue;
@@ -202,17 +194,8 @@ export function buildDocument(
       warn(`${where}: OpenAPI has no ${route.method} operations; left out.`);
       continue;
     }
-    let path: RoutePath;
-    try {
-      path = parsePath(route.path);
-    } catch (error) {
-      // Only for routes that aren't from `app.routes()`.
-      if (!(error instanceof ApplicationError)) throw error;
-      warn(`${error.message} Left out.`);
-      continue;
-    }
-    const template = templateOf(path);
-    if (!under(template)) continue;
+    if (!isUnder(route.path, prefix)) continue;
+    const template = templateOf(route);
     const method = route.method.toLowerCase();
     const item = (paths[template] ??= {});
     if (method in item) {
@@ -227,7 +210,7 @@ export function buildDocument(
       own,
       where,
       warn,
-    ).build(path);
+    ).build();
     const id = operation.operationId;
     if (typeof id === 'string') {
       if (operationIds.has(id)) {
@@ -287,10 +270,9 @@ class OperationBuilder {
     this.#warn = warn;
   }
 
-  /** The operation, `path` being the route's, parsed. */
-  build(path: RoutePath): Record<string, unknown> {
+  build(): Record<string, unknown> {
     const schemas = this.#paramSchemas();
-    const pathParams = path.segments.flatMap((segment) => {
+    const pathParams = this.#route.segments.flatMap((segment) => {
       if (segment.kind === 'literal') return [];
       const schema = schemas[segment.name] ?? { type: 'string' };
       return [

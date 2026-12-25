@@ -10,12 +10,18 @@ export type {
 } from './config.js';
 export { HttpError } from '../http/problem.js';
 export { Reply, reply, respondsItself } from '../http/reply.js';
-export { Log, RequestLog, consoleLogger, withLogFields } from './log.js';
-export { StopSignal } from './stop-signal.js';
+export {
+  LoggerKey,
+  RequestLoggerKey,
+  consoleLogger,
+  withLogFields,
+} from './log.js';
+export { StopSignalKey } from './stop-signal.js';
 export type {
   ConsoleLoggerOptions,
   LogFields,
   LogLevel,
+  LogMethod,
   Logger,
 } from './log.js';
 export { ServiceRef, service } from './request/service.js';
@@ -35,6 +41,7 @@ export type { ResponseHeaders } from '../http/reply.js';
 export { toList } from '../http/request.js';
 export type { HttpMethod, RequestView } from '../http/request.js';
 export type { Params, PathParams } from '../http/params.js';
+export type { PathSegment } from '../http/path.js';
 export type { ApplicationAddress } from './address.js';
 export type { ApplicationOptions } from './application-options.js';
 export type {
@@ -42,9 +49,10 @@ export type {
   LifecycleHook,
   ReadyHook,
   Module,
-  Routes,
 } from './routing/module.js';
-export type { Call, CallInput } from './request/call.js';
+export type { RouteGroup } from './routing/route-group.js';
+export { CallKey } from './request/call.js';
+export type { Call, CallFields, CallInput } from './request/call.js';
 export type {
   ExceptionHandler,
   HandlerFunction,
@@ -56,18 +64,14 @@ export type {
   ResponseHook,
   ResponseInfo,
 } from './request/handlers.js';
-export type {
-  GroupDoc,
-  GroupOptions,
-  SecurityRequirement,
-  RouteDoc,
-  RouteInfo,
-  RouteOptions,
-} from './routing/route.js';
+export type { GroupDoc, GroupOptions, RouteOptions } from './routing/route.js';
 export type {
   ResponseSpec,
+  RouteDoc,
+  RouteInfo,
   RouteInputSchemas,
   RouteResponses,
+  SecurityRequirement,
 } from './request/contract.js';
 // What engines implement is in @kiotajs/core/engine; apps meet only these.
 export type {

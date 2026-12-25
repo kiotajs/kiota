@@ -12,13 +12,13 @@ import {
   isStream,
 } from '../../http/stream.js';
 import {
-  RequestLog,
+  RequestLoggerKey,
   RequestLogger,
   levelEnabled,
   type Logger,
 } from '../log.js';
-import { makeCall } from './call.js';
-import type { AnyCall, PreparedRoute } from './chain.js';
+import { CallKey, makeCall, type Call } from './call.js';
+import type { PreparedRoute } from './chain.js';
 import type { ExceptionHandlers } from './exceptions.js';
 import type {
   ExceptionHandler,
@@ -34,21 +34,18 @@ import {
 import type { RequestSource } from './source.js';
 
 /** What the requests of one app share. */
-export interface RequestContext<Req, Res> {
-  readonly engine: Pick<HttpEngine<Req, Res>, 'requestKey' | 'responseKey'>;
+export interface RequestContext {
+  readonly engine: Pick<HttpEngine, 'requestKey' | 'responseKey'>;
   readonly container: Container;
-  readonly onResponse: readonly ResponseHook<HttpEngine<Req, Res>>[];
+  readonly onResponse: readonly ResponseHook[];
   readonly log: Logger;
   readonly responses: ResponseChecker;
 }
 
 /** Writes a trace line about one request, when tracing is on. */
-type Trace = ((message: string, ...data: unknown[]) => void) | undefined;
+type Trace = ((message: string, error?: unknown) => void) | undefined;
 
-type AnyExceptionHandler<Req, Res> = ExceptionHandler<
-  never,
-  HttpEngine<Req, Res>
->;
+type AnyExceptionHandler = ExceptionHandler<never>;
 
 /**
  * Answer one request with `route`: open its scope (holding the request and
@@ -56,11 +53,11 @@ type AnyExceptionHandler<Req, Res> = ExceptionHandler<
  * exception handlers, have the engine send the result, and run the response
  * hooks. Rejects with an error nothing answered.
  */
-export async function runRequest<Req, Res>(
-  context: RequestContext<Req, Res>,
-  route: PreparedRoute<Req, Res>,
-  exchange: HttpExchange<Req, Res>,
-  source: RequestSource<Req, Res>,
+export async function runRequest(
+  context: RequestContext,
+  route: PreparedRoute,
+  exchange: HttpExchange,
+  source: RequestSource,
 ): Promise<void> {
   const { container, engine } = context;
   const log = new RequestLogger(context.log);
@@ -68,17 +65,17 @@ export async function runRequest<Req, Res>(
     .createScope()
     .value(engine.requestKey, exchange.request)
     .value(engine.responseKey, exchange.response)
-    .value(RequestLog, log);
+    .value(RequestLoggerKey, log);
   await new RequestRun(context, route, exchange, source, scope, log).finish();
 }
 
 /** One request on its way through the app: what each step of answering it shares. */
-export class RequestRun<Req, Res> {
-  readonly #context: RequestContext<Req, Res>;
-  readonly #route: PreparedRoute<Req, Res>;
-  readonly #exchange: HttpExchange<Req, Res>;
-  readonly #source: RequestSource<Req, Res>;
-  readonly #call: AnyCall<Req, Res>;
+export class RequestRun {
+  readonly #context: RequestContext;
+  readonly #route: PreparedRoute;
+  readonly #exchange: HttpExchange;
+  readonly #source: RequestSource;
+  readonly #call: Call;
   readonly #headers: CallHeaders;
   readonly #started = performance.now();
   readonly #trace: Trace;
@@ -90,10 +87,10 @@ export class RequestRun<Req, Res> {
   #thrown: { readonly error: unknown } | undefined;
 
   constructor(
-    context: RequestContext<Req, Res>,
-    route: PreparedRoute<Req, Res>,
-    exchange: HttpExchange<Req, Res>,
-    source: RequestSource<Req, Res>,
+    context: RequestContext,
+    route: PreparedRoute,
+    exchange: HttpExchange,
+    source: RequestSource,
     scope: Scope,
     log: RequestLogger,
   ) {
@@ -101,7 +98,8 @@ export class RequestRun<Req, Res> {
     this.#route = route;
     this.#exchange = exchange;
     this.#source = source;
-    const { call, headers } = makeCall(source, scope, log);
+    const { call, headers } = makeCall(source, scope, log, route.info);
+    scope.value(CallKey, call);
     this.#call = call;
     this.#headers = headers;
     // Checked once per request: when trace is off, no message is built.
@@ -110,11 +108,11 @@ export class RequestRun<Req, Res> {
 
   /** Answer the request, then run the response hooks. */
   async finish(): Promise<void> {
-    const { input } = this.#route;
+    const { info } = this.#route;
     this.#trace?.(
-      'method' in input
-        ? `matched route ${input.method} ${input.path}`
-        : 'matched no route',
+      info === undefined
+        ? 'matched no route'
+        : `matched route ${info.method} ${info.path}`,
     );
     try {
       try {
@@ -192,16 +190,16 @@ export class RequestRun<Req, Res> {
     const exchange = this.#exchange;
     if (value === respondsItself) return;
     this.#keepStream(value);
-    // Answered through `call.response` already: nothing more is sent.
+    // Answered through the engine's response already: nothing more is sent.
     if (exchange.headersSent) return;
     const reply = this.#headers.applyTo(this.#replyOf(value), exchange);
     const status = this.#statusOf(reply);
     const type = exchange.header('content-type');
-    const { input } = this.#route;
+    const responses = this.#route.info?.responses;
     const encoded = encode(
-      'method' in input
-        ? withDeclaredType(reply, status, input.responses, type !== undefined)
-        : reply,
+      responses === undefined
+        ? reply
+        : withDeclaredType(reply, status, responses, type !== undefined),
       {
         status,
         head: exchange.method === 'HEAD',
@@ -234,7 +232,7 @@ export class RequestRun<Req, Res> {
    */
   async #recover(
     error: unknown,
-    used = new Set<AnyExceptionHandler<Req, Res>>(),
+    used = new Set<AnyExceptionHandler>(),
   ): Promise<unknown> {
     const handler = findHandler(this.#route.exceptions, error, used);
     if (handler !== undefined) {
@@ -263,7 +261,7 @@ export class RequestRun<Req, Res> {
         return this.#recover(next, used);
       }
       if (value !== undefined) return value;
-      // It responded itself through `call.response`.
+      // It responded itself through the engine's response.
       if (this.#exchange.headersSent) return undefined;
     }
     if (error instanceof HttpError) {
@@ -302,7 +300,7 @@ export class RequestRun<Req, Res> {
     if (this.#thrown === undefined || status < 500) return;
     const { error } = this.#thrown;
     if (error instanceof HttpError || this.#source.wasCutBy(error)) return;
-    this.#call.log.error('A request failed:', error);
+    this.#call.log.error({ err: error }, 'A request failed');
   }
 
   /**
@@ -337,16 +335,16 @@ export class RequestRun<Req, Res> {
    * body passes).
    */
   async #checkResponse(value: unknown): Promise<unknown> {
-    const { input } = this.#route;
-    if (!('method' in input)) return value;
+    const { info } = this.#route;
+    if (info?.responses === undefined) return value;
     if (value === undefined || value === respondsItself) return value;
-    // Answered through `call.response` already: the value is never sent.
+    // Answered through the engine's response already: the value is never sent.
     if (this.#exchange.headersSent) return value;
     return this.#context.responses.check(
       value,
       this.#statusOf(value),
-      input.responses,
-      `${input.method} ${input.path}`,
+      info.responses,
+      `${info.method} ${info.path}`,
     );
   }
 
@@ -361,7 +359,7 @@ export class RequestRun<Req, Res> {
     if (!isStream(body) || isReadable(body)) return;
     if (this.#exchange.headersSent) return;
     throw new ApplicationError(
-      "A stream that can't be read was returned as a response. Return the readable stream itself, or return `respondsItself` after piping it to call.response.",
+      "A stream that can't be read was returned as a response. Return the readable stream itself, or return `respondsItself` after piping it to the engine's response.",
     );
   }
 
@@ -389,12 +387,14 @@ export class RequestRun<Req, Res> {
  * off. Tracing is best effort: a logger (or a request view) that throws
  * never changes how the request is answered.
  */
-function tracer<Req, Res>(call: AnyCall<Req, Res>): Trace {
+function tracer(call: Call): Trace {
   const { log } = call;
   if (!safely(() => levelEnabled(log, 'trace'))) return undefined;
-  return (message, ...data) => {
+  return (message, error) => {
     safely(() => {
-      log.trace(`${call.method} ${call.path}: ${message}`, ...data);
+      const line = `${call.method} ${call.path}: ${message}`;
+      if (error === undefined) log.trace(line);
+      else log.trace({ err: error }, line);
     });
   };
 }
@@ -403,11 +403,11 @@ function tracer<Req, Res>(call: AnyCall<Req, Res>): Trace {
  * The handler for `error` from the nearest of `levels` that has one not
  * `used` yet (by an earlier attempt to answer the request).
  */
-function findHandler<Req, Res>(
-  levels: readonly ExceptionHandlers<Req, Res>[],
+function findHandler(
+  levels: readonly ExceptionHandlers[],
   error: unknown,
-  used: ReadonlySet<AnyExceptionHandler<Req, Res>>,
-): AnyExceptionHandler<Req, Res> | undefined {
+  used: ReadonlySet<AnyExceptionHandler>,
+): AnyExceptionHandler | undefined {
   for (const level of levels) {
     const handler = level.find(error, used);
     if (handler !== undefined) return handler;

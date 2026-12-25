@@ -1,15 +1,17 @@
 import { describe, expect, expectTypeOf, it } from 'vitest';
 import {
+  inject,
   Application,
   HttpError,
   reply,
   respondsItself,
   type InterceptorFunction,
   type Module,
-  type Routes,
+  type RouteGroup,
 } from '@kiotajs/core';
 import { testClient, testLogger } from '@kiotajs/testing';
 import type {
+  FastifyInstance,
   FastifyPluginCallback,
   FastifyReply,
   FastifyRequest,
@@ -19,8 +21,6 @@ import {
   FastifyReplyKey,
   FastifyRequestKey,
   type FastifyEngineOptions,
-  type FastifyModule,
-  type FastifyRoutes,
 } from '../src/index.js';
 
 /** An app on Fastify that logs to `log`, not to the console. */
@@ -66,10 +66,13 @@ describe('FastifyEngine', () => {
       .get('/page', () =>
         reply(200, '<p>é</p>', { 'Content-Type': 'text/html' }),
       )
-      .get('/own', ({ response }) => {
-        response.type('text/csv');
-        return 'a,b';
-      })
+      .get(
+        '/own',
+        inject([FastifyReplyKey], (response) => {
+          response.type('text/csv');
+          return 'a,b';
+        }),
+      )
       .get('/json', () => ({ é: 1 }))
       .get('/number', () => 7)
       .get('/hal', () =>
@@ -111,26 +114,46 @@ describe('FastifyEngine', () => {
   it('lets a handler respond itself, now or later', async () => {
     const { app } = make();
     app
-      .get('/now', ({ response }) => {
-        response.code(202).send('now');
-      })
-      .get('/returned', ({ response }) => response.code(202).send('returned'))
-      .get('/later', ({ response }) => {
-        setTimeout(() => {
-          response.code(202).send('later');
-        }, 5);
-        return respondsItself;
-      })
-      .get('/redirect', ({ response }) => response.redirect('/now', 303))
-      .get('/hijacked', ({ response }) => {
-        response.hijack();
-        response.raw.writeHead(202);
-        response.raw.end('hijacked');
-      })
-      .get('/not-found', ({ response }) => {
-        response.callNotFound();
-        return respondsItself;
-      })
+      .get(
+        '/now',
+        inject([FastifyReplyKey], (response) => {
+          response.code(202).send('now');
+        }),
+      )
+      .get(
+        '/returned',
+        inject([FastifyReplyKey], (response) =>
+          response.code(202).send('returned'),
+        ),
+      )
+      .get(
+        '/later',
+        inject([FastifyReplyKey], (response) => {
+          setTimeout(() => {
+            response.code(202).send('later');
+          }, 5);
+          return respondsItself;
+        }),
+      )
+      .get(
+        '/redirect',
+        inject([FastifyReplyKey], (response) => response.redirect('/now', 303)),
+      )
+      .get(
+        '/hijacked',
+        inject([FastifyReplyKey], (response) => {
+          response.hijack();
+          response.raw.writeHead(202);
+          response.raw.end('hijacked');
+        }),
+      )
+      .get(
+        '/not-found',
+        inject([FastifyReplyKey], (response) => {
+          response.callNotFound();
+          return respondsItself;
+        }),
+      )
       .get('/nothing', () => undefined);
     await using client = await testClient(app);
 
@@ -152,14 +175,23 @@ describe('FastifyEngine', () => {
       return payload;
     });
     app
-      .get('/now', ({ response }) => {
-        response.send('sent');
-      })
-      .get('/returned', ({ response }) => response.send('sent'))
-      .get('/throws', ({ response }) => {
-        response.send('sent');
-        throw new Error('too late');
-      });
+      .get(
+        '/now',
+        inject([FastifyReplyKey], (response) => {
+          response.send('sent');
+        }),
+      )
+      .get(
+        '/returned',
+        inject([FastifyReplyKey], (response) => response.send('sent')),
+      )
+      .get(
+        '/throws',
+        inject([FastifyReplyKey], (response) => {
+          response.send('sent');
+          throw new Error('too late');
+        }),
+      );
     await using client = await testClient(app);
 
     for (const path of ['/now', '/returned', '/throws']) {
@@ -190,24 +222,30 @@ describe('FastifyEngine', () => {
 
   it("sends the reply's headers in place of ones set before, and keeps all cookies", async () => {
     const { app } = make();
-    const setsHeaders: InterceptorFunction<FastifyEngine> = (call, next) => {
+    const setsHeaders: InterceptorFunction = (call, next) => {
       call.setHeader('cache-control', 'no-store');
       call.appendHeader('set-cookie', 'c=3');
       return next.handle(call);
     };
     app
-      .get('/', ({ response }) => {
-        response.header('set-cookie', 'old=1').header('x-a', 'old');
-        return reply(200, 'ok', { 'X-A': 'new', 'set-cookie': ['a=1', 'b=2'] });
-      })
+      .get(
+        '/',
+        inject([FastifyReplyKey], (response) => {
+          response.header('set-cookie', 'old=1').header('x-a', 'old');
+          return reply(200, 'ok', {
+            'X-A': 'new',
+            'set-cookie': ['a=1', 'b=2'],
+          });
+        }),
+      )
       .get(
         '/call',
-        ({ response }) => {
+        { interceptors: [setsHeaders] },
+        inject([FastifyReplyKey], (response) => {
           response.header('Cache-Control', 'private');
           response.header('set-cookie', 'o=1');
           return 'ok';
-        },
-        { interceptors: [setsHeaders] },
+        }),
       );
     await using client = await testClient(app);
 
@@ -301,7 +339,7 @@ describe('Errors on Fastify', () => {
       status: 500,
     });
     expect(log.entries.filter(({ level }) => level === 'error')).toEqual([
-      { level: 'error', message: 'A request failed:', data: [error] },
+      { level: 'error', message: 'A request failed', fields: { err: error } },
     ]);
     const busy = await client.get('/status');
     expect([busy.status, busy.headers.get('retry-after')]).toEqual([503, '5']);
@@ -415,16 +453,22 @@ describe('Errors on Fastify', () => {
   it('logs errors after a complete response, and cuts one that began', async () => {
     const { app, log } = make();
     app
-      .get('/late', ({ response }) => {
-        response.send('sent');
-        throw new Error('late');
-      })
-      .get('/partial', async ({ response }) => {
-        response.raw.write('partial');
-        // Until the client has it: Deno's `fetch` tries again when cut before.
-        await pause();
-        throw new Error('partial');
-      });
+      .get(
+        '/late',
+        inject([FastifyReplyKey], (response) => {
+          response.send('sent');
+          throw new Error('late');
+        }),
+      )
+      .get(
+        '/partial',
+        inject([FastifyReplyKey], async (response) => {
+          response.raw.write('partial');
+          // Until the client has it: Deno's `fetch` tries again when cut before.
+          await pause();
+          throw new Error('partial');
+        }),
+      );
     await using client = await testClient(app);
 
     expect(await (await client.get('/late')).text()).toBe('sent');
@@ -432,8 +476,8 @@ describe('Errors on Fastify', () => {
       client.get('/partial').then((response) => response.text()),
     ).rejects.toThrow();
     expect(log.lines('error')).toEqual([
-      'error: An error came after the response was sent:',
-      'error: A request failed after its response began:',
+      'error: An error came after the response was sent',
+      'error: A request failed after its response began',
     ]);
   });
 
@@ -579,28 +623,36 @@ describe('Fastify plugins', () => {
 });
 
 describe('The types of an app on Fastify', () => {
-  it('give modules and route helpers the engine and its objects', async () => {
-    const admin = (routes: FastifyRoutes<'/admin/:org'>): void => {
-      routes.get('/users/:id', ({ params, request, response }) => {
-        expectTypeOf(params).toEqualTypeOf<{
-          readonly org: string;
-          readonly id: string;
-        }>();
-        expectTypeOf(request).toEqualTypeOf<FastifyRequest>();
-        expectTypeOf(response).toEqualTypeOf<FastifyReply>();
-        return `${params.org} ${params.id} ${request.method}`;
-      });
+  it('give route helpers its objects by key, and modules what they take', async () => {
+    const admin = (routes: RouteGroup<'/admin/:org'>): void => {
+      routes.get(
+        '/users/:id',
+        inject(
+          [FastifyRequestKey, FastifyReplyKey],
+          (request, response, { params }) => {
+            expectTypeOf(params).toEqualTypeOf<{
+              readonly org: string;
+              readonly id: string;
+            }>();
+            expectTypeOf(request).toEqualTypeOf<FastifyRequest>();
+            expectTypeOf(response).toEqualTypeOf<FastifyReply>();
+            return `${params.org} ${params.id} ${request.method}`;
+          },
+        ),
+      );
     };
-    const module: FastifyModule = (app) => {
-      app.engine.fastify.addHook('onRequest', (_request, _reply, done) => {
-        done();
-      });
-      app.group('/admin/:org', admin);
-    };
-    expectTypeOf(module).toEqualTypeOf<Module<FastifyEngine>>();
-    expectTypeOf<FastifyRoutes>().toEqualTypeOf<Routes<'', FastifyEngine>>();
+    const module =
+      (instance: FastifyInstance): Module =>
+      (app) => {
+        instance.addHook('onRequest', (_request, _reply, done) => {
+          done();
+        });
+        app.group('/admin/:org', admin);
+      };
     const { app } = make();
-    await using client = await testClient(app.install(module));
+    await using client = await testClient(
+      app.install(module(app.engine.fastify)),
+    );
     const response = await client.get('/admin/acme/users/7');
     expect(await response.text()).toBe('acme 7 GET');
   });

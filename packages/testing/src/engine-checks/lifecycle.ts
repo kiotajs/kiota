@@ -3,9 +3,7 @@ import { delay, equal, gate } from './assert.js';
 import { check, type Bench, type EngineCheck } from './harness.js';
 
 /** Stopping. */
-export function lifecycleChecks<Req, Res>(
-  bench: Bench<Req, Res>,
-): readonly EngineCheck[] {
+export function lifecycleChecks(bench: Bench): readonly EngineCheck[] {
   return [
     check('stops after a start that failed before it listened', async () => {
       const app = new Application(bench.create(), { config: {} });

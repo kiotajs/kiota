@@ -28,7 +28,7 @@ describe('engineChecks', () => {
         );
       }
     }
-    const harness: EngineHarness<unknown, unknown> = {
+    const harness: EngineHarness = {
       create: () => new Deaf(),
     };
     const check = engineChecks(harness).find((c) =>

@@ -1,36 +1,28 @@
 import type { Container, Key } from '../../di/index.js';
 import { describeKey } from '../../di/token.js';
-import type {
-  HttpEngine,
-  RequestOf,
-  ResponseOf,
-} from '../../engine/contract.js';
 import { ApplicationError } from '../../errors.js';
 import { hides, samePath, type RoutePath } from '../../http/path.js';
 import type { HttpMethod } from '../../http/request.js';
 import { ExceptionHandlers } from '../request/exceptions.js';
 import type { HandlerLike, InterceptorLike } from '../request/handlers.js';
+import type { RouteInfo } from '../request/contract.js';
 import { injectedKeys } from '../request/inject.js';
 import { ServiceRef } from '../request/service.js';
-import type { GroupOptions, RouteInfo } from './route.js';
+import type { GroupOptions } from './route.js';
 import type { ApplicationSetup } from './module.js';
 
-type Engine<Req, Res> = HttpEngine<Req, Res>;
-
 /** A route as the application keeps it until `start`. */
-export interface Route<Req, Res> {
+export interface Route {
   readonly method: HttpMethod;
   /** The full path, group prefixes included. */
   readonly path: RoutePath;
-  readonly handler: HandlerLike<Engine<Req, Res>>;
+  readonly handler: HandlerLike;
   /** What `app.routes()` lists for it. */
   readonly info: RouteInfo;
   /** The interceptor lists that apply, outermost first: the app's, each group's, the route's own. */
-  readonly interceptors: readonly (readonly InterceptorLike<
-    Engine<Req, Res>
-  >[])[];
+  readonly interceptors: readonly (readonly InterceptorLike[])[];
   /** The exception handlers that apply, nearest first: the innermost group's, ..., the app's. */
-  readonly exceptions: readonly ExceptionHandlers<Req, Res>[];
+  readonly exceptions: readonly ExceptionHandlers[];
   /** The largest body it reads, in bytes; `undefined` for the app's limit. */
   readonly bodyLimit: number | undefined;
 }
@@ -40,23 +32,23 @@ export interface Route<Req, Res> {
  * interceptor and exception handler lists are shared, not copied, so what
  * is added to a group later still applies to its earlier routes.
  */
-export interface RouteScope<Req, Res> {
+export interface GroupState {
   /** The path prefix, the enclosing groups' included. */
   readonly prefix: string;
   /** The interceptor lists that apply, outermost first; its own is last. */
-  readonly interceptors: readonly InterceptorLike<Engine<Req, Res>>[][];
+  readonly interceptors: readonly InterceptorLike[][];
   /** The exception handlers that apply, nearest first; its own are first. */
-  readonly exceptions: readonly ExceptionHandlers<Req, Res>[];
+  readonly exceptions: readonly ExceptionHandlers[];
   /** What it passes on to its routes, the enclosing groups' included. */
   readonly options: GroupOptions;
 }
 
-/** A scope inside `outer`, or the app's own, which has none. */
-export function newRouteScope<Req, Res>(
+/** The state of a group inside `outer`, or the app's own, which is in none. */
+export function newGroupState(
   prefix: string,
   options: GroupOptions,
-  outer?: RouteScope<Req, Res>,
-): RouteScope<Req, Res> {
+  outer?: GroupState,
+): GroupState {
   return {
     prefix,
     interceptors: [...(outer?.interceptors ?? []), []],
@@ -66,19 +58,19 @@ export function newRouteScope<Req, Res>(
 }
 
 /** What every builder of one app shares: the app itself. */
-export interface Host<E extends HttpEngine> {
+export interface Host {
   /** The app, for what a module adds that isn't a route. */
-  app(): ApplicationSetup<E>;
-  add(route: Route<RequestOf<E>, ResponseOf<E>>): void;
+  app(): ApplicationSetup;
+  add(route: Route): void;
   /** Throw if the app started: it can't `action` any more. */
   assertConfiguring(action: string): void;
 }
 
 /** The app's routes, in the order they were added. */
-export class RouteTable<Req, Res> {
-  readonly #routes: Route<Req, Res>[] = [];
+export class RouteTable {
+  readonly #routes: Route[] = [];
 
-  get routes(): readonly Route<Req, Res>[] {
+  get routes(): readonly Route[] {
     return this.#routes;
   }
 
@@ -87,7 +79,7 @@ export class RouteTable<Req, Res> {
    * would: it would never run, since the first route that matches wins and
    * a `GET` route answers `HEAD` too.
    */
-  add(route: Route<Req, Res>): void {
+  add(route: Route): void {
     const name = `${route.method} ${route.path.text}`;
     for (const earlier of this.#routes) {
       const asGet = route.method === 'HEAD' && earlier.method === 'GET';
@@ -113,9 +105,9 @@ export class RouteTable<Req, Res> {
  * isn't one of `scopeKeys`: a handler or interceptor with `service`, or
  * a service a function takes with `inject`.
  */
-export function assertKeysRegistered<Req, Res>(
-  routes: readonly Route<Req, Res>[],
-  appInterceptors: readonly InterceptorLike<Engine<Req, Res>>[],
+export function assertKeysRegistered(
+  routes: readonly Route[],
+  appInterceptors: readonly InterceptorLike[],
   container: Container,
   scopeKeys: readonly Key[] = [],
 ): void {

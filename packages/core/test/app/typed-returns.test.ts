@@ -8,7 +8,7 @@ import {
   service,
   type Call,
   type Handler,
-  type Routes,
+  type RouteGroup,
 } from '../../src/index.js';
 import type { JsonOf } from '../../src/app/routing/check-return.js';
 import { FakeEngine } from './fake-engine.js';
@@ -35,40 +35,46 @@ const app = () => new Application(new FakeEngine());
 describe('Typed handler returns', () => {
   it('checks a plain value against the 200 schema, as JSON', () => {
     app()
-      .get('/ok', () => row, { responses: { 200: Order } })
-      .get('/async', () => Promise.resolve(row), {
-        responses: { 200: Order },
-      })
-      // @ts-expect-error: id is a number, the schema says string
-      .get('/bad', () => ({ id: 1, placedAt: 'now' }), {
-        responses: { 200: Order },
-      })
-      // @ts-expect-error: placedAt is missing
-      .get('/missing', () => Promise.resolve({ id: 'o1' }), {
-        responses: { 200: Order, 404: { description: 'No such order' } },
-      });
+      .get('/ok', { responses: { 200: Order } }, () => row)
+      .get('/async', { responses: { 200: Order } }, () => Promise.resolve(row))
+      .get(
+        '/bad',
+        { responses: { 200: Order } },
+        // @ts-expect-error: id is a number, the schema says string
+        () => ({ id: 1, placedAt: 'now' }),
+      )
+      .get(
+        '/missing',
+        { responses: { 200: Order, 404: { description: 'No such order' } } },
+        // @ts-expect-error: placedAt is missing
+        () => Promise.resolve({ id: 'o1' }),
+      );
     expect(true).toBe(true);
   });
 
   it('checks reply(status, body) against that status', () => {
     app()
-      .post('/created', () => reply(201, { id: 'o1' }), {
-        responses: { 201: Created },
-      })
-      // @ts-expect-error: 201's body must be { id: string }
-      .post('/wrong', () => reply(201, { id: 1 }), {
-        responses: { 201: Created },
-      })
-      .post('/undocumented', () => reply(202, 'anything'), {
-        responses: { 201: Created },
-      })
-      .post('/described', () => reply(404, { why: 1 }), {
-        responses: { 201: Created, 404: { description: 'No such cart' } },
-      })
-      .post('/dynamic', () => reply(Number('201'), { id: 1 }), {
-        responses: { 201: Created },
-      })
-      .post('/empty', () => reply(204), { responses: { 201: Created } });
+      .post('/created', { responses: { 201: Created } }, () =>
+        reply(201, { id: 'o1' }),
+      )
+      .post(
+        '/wrong',
+        { responses: { 201: Created } },
+        // @ts-expect-error: 201's body must be { id: string }
+        () => reply(201, { id: 1 }),
+      )
+      .post('/undocumented', { responses: { 201: Created } }, () =>
+        reply(202, 'anything'),
+      )
+      .post(
+        '/described',
+        { responses: { 201: Created, 404: { description: 'No such cart' } } },
+        () => reply(404, { why: 1 }),
+      )
+      .post('/dynamic', { responses: { 201: Created } }, () =>
+        reply(Number('201'), { id: 1 }),
+      )
+      .post('/empty', { responses: { 201: Created } }, () => reply(204));
     expect(true).toBe(true);
   });
 
@@ -76,6 +82,7 @@ describe('Typed handler returns', () => {
     app()
       .get(
         '/:id',
+        { responses: { 200: Order, 201: Created } },
         ({ params }) => {
           if (params.id === 'gone') throw new HttpError(404);
           if (params.id === 'new') return reply(201, { id: 'o2' });
@@ -84,13 +91,12 @@ describe('Typed handler returns', () => {
           if (params.id === 'error') return new HttpError(500);
           return row;
         },
-        { responses: { 200: Order, 201: Created } },
       )
       .get(
         '/branch/:id',
+        { responses: { 200: Order, 201: Created } },
         // @ts-expect-error: one branch sends a 201 body that doesn't fit
         ({ params }) => (params.id === 'new' ? reply(201, 'o2') : row),
-        { responses: { 200: Order, 201: Created } },
       );
     expect(true).toBe(true);
   });
@@ -102,17 +108,17 @@ describe('Typed handler returns', () => {
       }
     }
     app()
-      .get('/unknown', (): unknown => ({ id: 1 }), {
-        responses: { 200: Order },
-      })
-      .get('/service', service(OrderHandler), { responses: { 200: Order } })
-      .get('/binary', () => new Uint8Array([1]), {
-        responses: { 200: Order },
-      })
+      .get('/unknown', { responses: { 200: Order } }, (): unknown => ({
+        id: 1,
+      }))
+      .get('/service', { responses: { 200: Order } }, service(OrderHandler))
+      .get('/binary', { responses: { 200: Order } }, () => new Uint8Array([1]))
       .get('/undocumented', () => ({ id: 1 }))
-      .get('/no-schema', () => ({ id: 1 }), {
-        responses: { 200: { description: 'An order' } },
-      });
+      .get(
+        '/no-schema',
+        { responses: { 200: { description: 'An order' } } },
+        () => ({ id: 1 }),
+      );
     expect(true).toBe(true);
   });
 
@@ -128,18 +134,18 @@ describe('Typed handler returns', () => {
       }
     }
     app()
-      .get('/good', service(Good), { responses: { 200: Order } })
+      .get('/good', { responses: { 200: Order } }, service(Good))
       // @ts-expect-error: the service's handle returns the wrong body
-      .get('/bad', service(Bad), { responses: { 200: Order } });
+      .get('/bad', { responses: { 200: Order } }, service(Bad));
     expect(true).toBe(true);
   });
 
   it('checks handler objects and routes added from another file', () => {
-    function orders(routes: Routes<'/admin'>): void {
+    function orders(routes: RouteGroup<'/admin'>): void {
       routes
-        .get('/orders/:id', () => row, { responses: { 200: Order } })
+        .get('/orders/:id', { responses: { 200: Order } }, () => row)
         // @ts-expect-error: the body is a string
-        .get('/orders/:id/raw', () => 'o1', { responses: { 200: Order } });
+        .get('/orders/:id/raw', { responses: { 200: Order } }, () => 'o1');
     }
     const handler = {
       handle: (call: Call) => ({ id: call.path, placedAt: 'now' }),
@@ -147,9 +153,9 @@ describe('Typed handler returns', () => {
     const wrong = { handle: (call: Call) => ({ id: call.path.length }) };
     app()
       .group('/admin', orders)
-      .get('/object', handler, { responses: { 200: Order } })
+      .get('/object', { responses: { 200: Order } }, handler)
       // @ts-expect-error: the object's handle returns the wrong body
-      .get('/wrong-object', wrong, { responses: { 200: Order } });
+      .get('/wrong-object', { responses: { 200: Order } }, wrong);
     expect(true).toBe(true);
   });
 
@@ -199,26 +205,44 @@ describe('Typed handler returns', () => {
     const opaque: unknown = 1;
     const bag: object = {};
     app()
-      .get('/any', () => ({ a: loose }), {
-        responses: { 200: z.object({ a: z.number() }) },
-      })
-      .get('/unknown', () => ({ a: opaque }), {
-        responses: { 200: z.object({ a: z.unknown() }) },
-      })
-      .get('/tuple', () => ({ t: [1, 'a'] as [number, string] }), {
-        responses: { 200: z.object({ t: z.tuple([z.number(), z.string()]) }) },
-      })
-      // @ts-expect-error: the tuple's second item is a string, not a number
-      .get('/tuple-bad', () => ({ t: [1, 'a'] as [number, string] }), {
-        responses: { 200: z.object({ t: z.tuple([z.number(), z.number()]) }) },
-      })
-      .get('/object', () => bag, {
-        responses: { 200: z.record(z.string(), z.unknown()) },
-      })
-      // @ts-expect-error: an undefined item is sent as null
-      .get('/holes', () => [1, undefined], {
-        responses: { 200: z.array(z.number()) },
-      });
+      .get('/any', { responses: { 200: z.object({ a: z.number() }) } }, () => ({
+        a: loose,
+      }))
+      .get(
+        '/unknown',
+        { responses: { 200: z.object({ a: z.unknown() }) } },
+        () => ({ a: opaque }),
+      )
+      .get(
+        '/tuple',
+        {
+          responses: {
+            200: z.object({ t: z.tuple([z.number(), z.string()]) }),
+          },
+        },
+        () => ({ t: [1, 'a'] as [number, string] }),
+      )
+      .get(
+        '/tuple-bad',
+        {
+          responses: {
+            200: z.object({ t: z.tuple([z.number(), z.number()]) }),
+          },
+        },
+        // @ts-expect-error: the tuple's second item is a string, not a number
+        () => ({ t: [1, 'a'] as [number, string] }),
+      )
+      .get(
+        '/object',
+        { responses: { 200: z.record(z.string(), z.unknown()) } },
+        () => bag,
+      )
+      .get(
+        '/holes',
+        { responses: { 200: z.array(z.number()) } },
+        // @ts-expect-error: an undefined item is sent as null
+        () => [1, undefined],
+      );
     expect(true).toBe(true);
   });
 
@@ -231,16 +255,14 @@ describe('Typed handler returns', () => {
       404: z.object({ why: z.string() }),
     };
     app()
-      .get(
-        '/pair',
-        () => reply(found ? 200 : 404, found ? { id: 'o1' } : { why: 'gone' }),
-        { responses },
+      .get('/pair', { responses }, () =>
+        reply(found ? 200 : 404, found ? { id: 'o1' } : { why: 'gone' }),
       )
       .get(
         '/neither',
+        { responses },
         // @ts-expect-error: { why: 1 } fits neither status
         () => reply(found ? 200 : 404, found ? { id: 'o1' } : { why: 1 }),
-        { responses },
       );
     expect(true).toBe(true);
   });
