@@ -1,0 +1,23 @@
+{
+  "name": "kiota-example-library",
+  "private": true,
+  "description": "An example kiota application: a library that lends books",
+  "license": "MIT",
+  "type": "module",
+  "engines": {
+    "node": ">=22.18"
+  },
+  "scripts": {
+    "start": "node src/main.ts",
+    "test": "vitest run"
+  },
+  "dependencies": {
+    "@kiotajs/core": "workspace:*",
+    "@kiotajs/openapi": "workspace:*",
+    "zod": "^4.6.7"
+  },
+  "devDependencies": {
+    "@kiotajs/testing": "workspace:*",
+    "vitest": "^5.1.2"
+  }
+}
