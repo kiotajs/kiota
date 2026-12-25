@@ -170,30 +170,32 @@ export class Resolution {
   ): unknown {
     const above = path.slice(0, -1);
     if (store.instances.has(provider)) {
-      const settling = store.settling.get(provider);
+      const settling = store.settling?.get(provider);
       if (settling !== undefined) this.#wait(above, settling);
       return store.instances.get(provider);
     }
     // Reached again while its own factory runs, outside the tracked path: for
     // example through a captured container or a lazy getter.
-    if (store.building.has(provider)) {
+    if (store.building?.has(provider)) {
       throw this.#cycle(path, provider.key);
     }
-    store.building.add(provider);
+    const building = (store.building ??= new Set());
+    building.add(provider);
     let instance: unknown;
     try {
       instance = this.#build(provider, scope, path);
     } finally {
-      store.building.delete(provider);
+      building.delete(provider);
     }
     // The factory disposed the store while running.
     store.assertOpen();
     store.cache(provider, instance);
     const step = path.at(-1);
     if (step !== undefined && isPromiseLike(instance)) {
-      store.settling.set(provider, step);
+      const settling = (store.settling ??= new Map());
+      settling.set(provider, step);
       const settled = (): void => {
-        store.settling.delete(provider);
+        settling.delete(provider);
         step.waits = undefined;
       };
       void Promise.resolve(instance).then(settled, settled);

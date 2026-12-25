@@ -85,6 +85,25 @@ describe('Disposal', () => {
     expect(value.disposed).toBe(false);
   });
 
+  it("never disposes a scope's value, even when a scoped factory returns it", async () => {
+    const value = new Resource();
+    const container = new Container()
+      .factory(key('sync'), (r) => r.get<Resource>(key('value')), {
+        lifetime: 'scoped',
+      })
+      .factory(
+        key('async'),
+        (r) => Promise.resolve(r.get<Resource>(key('value'))),
+        { lifetime: 'scoped' },
+      );
+    const scope = container.createScope().value(key('value'), value);
+    scope.get(key('sync'));
+    await scope.get(key('async'));
+    await scope.dispose();
+    await container.dispose();
+    expect(value.disposed).toBe(false);
+  });
+
   it('leaves a singleton that a scoped factory returns to the container', async () => {
     const dispose = vi.fn();
     const container = new Container()

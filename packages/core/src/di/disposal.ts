@@ -17,7 +17,9 @@ export class DisposalErrors extends AggregateError {}
 /**
  * Which objects the container and its scopes already own, so each is
  * disposed once, by the store that first created it, and values the caller
- * registered never are. Shared by a container and all its scopes.
+ * registered never are. Shared by a container and all its scopes. A scope's
+ * own values aren't kept here, but looked up by the scope when it matters: a
+ * weak set filled on every request makes each garbage collection slower.
  */
 export class Ownership {
   readonly #owned = new WeakSet<object>();

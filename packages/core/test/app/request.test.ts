@@ -12,6 +12,29 @@ import {
 import { FakeEngine } from './fake-engine.js';
 
 describe('The request view on the call', () => {
+  // With getters of its own, each call has a hidden class of its own, which
+  // V8 keeps, with the request, until its next full garbage collection.
+  it('reads through getters that every call shares', async () => {
+    const calls: Call[] = [];
+    const engine = new FakeEngine();
+    await using app = new Application(engine).get('/', (call) => {
+      calls.push(call);
+    });
+    await app.start();
+    await engine.send('GET', '/');
+    await engine.send('GET', '/');
+    const getters = calls.map((call) =>
+      Object.values(Object.getOwnPropertyDescriptors(call)).flatMap(
+        // eslint-disable-next-line @typescript-eslint/unbound-method
+        ({ get }) => get ?? [],
+      ),
+    );
+    expect(getters[0]).toHaveLength(6);
+    getters[1]?.forEach((getter, i) => {
+      expect(getter).toBe(getters[0]?.[i]);
+    });
+  });
+
   it('reads method, path, params, query and headers through the engine', async () => {
     const engine = new FakeEngine();
     await using app = new Application(engine).get(
