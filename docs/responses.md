@@ -12,7 +12,8 @@ A handler receives the `Call`: what it needs to read the request on any engine (
 request's `scope`, and the engine's own `request` and `response` for the rest. **What it returns is the response**, and
 the engine sends it, keeping any status or headers the handler set on `call.response`. To set the status and headers on
 any engine, return `reply(status, body?, headers?)`: `reply(201, user)`, `reply(204)`. A handler that throws an
-`HttpError` answers with that error (see [Handling errors](errors.md)).
+`HttpError` answers with that error (see [Handling errors](errors.md)). A `204`, `205` or `304` has no body in HTTP, so
+one returned with it isn't sent.
 
 ## Headers on every response
 

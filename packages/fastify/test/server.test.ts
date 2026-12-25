@@ -48,6 +48,42 @@ describe("Fastify's server", () => {
     expect(app.engine.fastify.server.keepAliveTimeout).toBe(65_000);
   });
 
+  it('ends the requests queued on a connection when the client goes away', async () => {
+    const events = new EventEmitter();
+    const ended: string[] = [];
+    const app = make()
+      .get('/first', async () => {
+        await once(events, 'finish');
+        return 'late';
+      })
+      .get('/second', () => 'waits for the first')
+      .get('/third', async ({ signal }) => {
+        events.emit('third');
+        await once(signal, 'abort');
+        return 'late';
+      })
+      .onResponse(({ path }) => {
+        ended.push(path);
+        events.emit('ended');
+      });
+    const { port } = await app.start({ host: '127.0.0.1' });
+    const socket = open(port);
+    const third = once(events, 'third');
+    for (const path of ['/first', '/second', '/third']) {
+      socket.write(`GET ${path} HTTP/1.1\r\nHost: x\r\n\r\n`);
+    }
+    await third;
+    expect(ended).toEqual([]);
+    socket.destroy();
+    await vi.waitFor(() => {
+      expect(ended.toSorted()).toEqual(['/second', '/third']);
+    });
+    events.emit('finish');
+    await vi.waitFor(() => {
+      expect(ended).toHaveLength(3);
+    });
+  });
+
   it('starts once', async () => {
     const { engine } = make();
     const options = { host: '127.0.0.1', log: testLogger() };

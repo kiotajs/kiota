@@ -4,7 +4,7 @@ import { text } from 'node:stream/consumers';
 import { connect as connectTls, type TLSSocket } from 'node:tls';
 import { connect, type Socket } from 'node:net';
 import { EventEmitter, once } from 'node:events';
-import { afterEach, describe, expect, it } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 import { Application } from '@kiotajs/core';
 import { ExpressEngine, type ExpressEngineOptions } from '../src/index.js';
 
@@ -98,6 +98,43 @@ describe('The HTTP server', () => {
       await stopped;
     },
   );
+
+  it('ends the requests queued on a connection when the client goes away', async () => {
+    const events = new EventEmitter();
+    const ended: string[] = [];
+    const app = make()
+      .get('/first', async () => {
+        await once(events, 'finish');
+        return 'late';
+      })
+      .get('/second', () => 'waits for the first')
+      .get('/third', async ({ signal }) => {
+        events.emit('third');
+        await once(signal, 'abort');
+        return 'late';
+      })
+      .onResponse(({ path }) => {
+        ended.push(path);
+        events.emit('ended');
+      });
+    const { port } = await app.start({ host: '127.0.0.1' });
+    const socket = connect(port, '127.0.0.1');
+    sockets.push(socket);
+    const third = once(events, 'third');
+    for (const path of ['/first', '/second', '/third']) {
+      socket.write(`GET ${path} HTTP/1.1\r\nHost: x\r\n\r\n`);
+    }
+    await third;
+    expect(ended).toEqual([]);
+    socket.destroy();
+    await vi.waitFor(() => {
+      expect(ended.toSorted()).toEqual(['/second', '/third']);
+    });
+    events.emit('finish');
+    await vi.waitFor(() => {
+      expect(ended).toHaveLength(3);
+    });
+  });
 
   it('takes an upgrade listener, and stop ends upgraded connections', async () => {
     const app = make();

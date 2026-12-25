@@ -282,16 +282,21 @@ export class RequestPipeline<Req, Res> {
       );
       return;
     }
-    const reply = headers.applyTo(
+    let reply = headers.applyTo(
       isReply(value) ? value : new Reply(undefined, value),
       exchange,
     );
+    const status = statusOf(reply, exchange);
+    if (BODILESS.has(status)) {
+      keepStream(reply, requestState.streams);
+      reply = new Reply(reply.status, undefined, reply.headers);
+    }
     const { input } = route;
     await exchange.respond(
       'method' in input
         ? withDeclaredType(
             reply,
-            statusOf(reply, exchange),
+            status,
             input.responses,
             hasHeader(reply, exchange, 'content-type'),
           )
@@ -496,6 +501,9 @@ function thrownIfError(value: unknown): unknown {
 function bodyOf(value: unknown): unknown {
   return isReply(value) ? value.body : value;
 }
+
+/** The statuses whose responses HTTP gives no body: what a handler returned with one isn't sent. */
+const BODILESS: ReadonlySet<number> = new Set([204, 205, 304]);
 
 /** The status `value` is sent with. */
 function statusOf<Req, Res>(

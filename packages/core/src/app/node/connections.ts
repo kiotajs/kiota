@@ -19,6 +19,11 @@ export class ServerConnections {
    * idle, each with the bytes it had read when it opened: a TLS handshake's.
    */
   readonly #unused = new Map<Socket, number>();
+  /**
+   * Responses that began behind others: a client may send requests on one
+   * connection without waiting for the answers, which go out in order.
+   */
+  readonly #queued = new Set<ServerResponse>();
   /** While the server stops: new responses close their connection. */
   #stopping = false;
 
@@ -30,6 +35,7 @@ export class ServerConnections {
       socket.once('close', () => {
         this.#open.delete(socket);
         this.#unused.delete(socket);
+        this.#closeQueued(socket);
       });
     };
     server.on('connection', opened);
@@ -53,8 +59,10 @@ export class ServerConnections {
     });
     if (this.#stopping) response.setHeader('connection', 'close');
     this.#responses.add(response);
+    if (response.socket === null) this.#queued.add(response);
     const done = (): void => {
       this.#responses.delete(response);
+      this.#queued.delete(response);
       // Once Node has released the connection, it is idle: close it.
       if (this.#stopping) {
         setImmediate(() => {
@@ -64,6 +72,20 @@ export class ServerConnections {
     };
     response.once('finish', done);
     response.once('close', done);
+  }
+
+  /**
+   * Close the responses still waiting for their turn on `socket`, which
+   * closed. Node.js gives a response its connection only once the earlier
+   * ones are out, so one that never got it has no `close` of its own, and
+   * whoever waits for it (a request's scope, a stream) would wait forever.
+   */
+  #closeQueued(socket: Socket): void {
+    for (const response of this.#queued) {
+      if (response.req.socket !== socket || response.socket !== null) continue;
+      response.destroy();
+      response.emit('close');
+    }
   }
 
   /**
