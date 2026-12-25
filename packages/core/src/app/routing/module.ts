@@ -301,7 +301,7 @@ export interface ApplicationSetup<
    * the status sent and the error thrown, if any. Unlike an interceptor, it
    * sees the response the exception handlers made. It runs before the
    * request's scope is disposed, in the order added; an error it throws
-   * goes to the engine.
+   * is logged.
    */
   onResponse(hook: ResponseHook<E>): this;
 }

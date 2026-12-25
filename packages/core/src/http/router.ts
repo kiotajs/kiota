@@ -114,10 +114,13 @@ function firstLeaf<T>(
   if (node.wildcard !== undefined && hasText(parts, index)) {
     first = earlier(first, node.wildcard);
   }
-  const literal =
-    node.literals.get(part) ?? node.literals.get(compareKey(part));
-  if (literal !== undefined) {
-    first = firstLeaf(literal, parts, index + 1, first);
+  if (node.literals.size > 0) {
+    // Most requests spell the path as the route does.
+    const literal =
+      node.literals.get(part) ?? node.literals.get(compareKey(part));
+    if (literal !== undefined) {
+      first = firstLeaf(literal, parts, index + 1, first);
+    }
   }
   if (node.param !== undefined && part !== '') {
     first = firstLeaf(node.param, parts, index + 1, first);
@@ -143,15 +146,13 @@ function paramsOf(
   parts: readonly string[],
 ): Record<string, string> {
   const params: Record<string, string> = {};
-  segments.forEach((segment, index) => {
+  for (const [index, segment] of segments.entries()) {
     if (segment.kind === 'param') {
       params[segment.name] = decodeURIComponent(parts[index] ?? '');
     } else if (segment.kind === 'wildcard') {
-      params[segment.name] = parts
-        .slice(index)
-        .map(decodeURIComponent)
-        .join('/');
+      const rest = parts.slice(index);
+      params[segment.name] = rest.map(decodeURIComponent).join('/');
     }
-  });
+  }
   return params;
 }

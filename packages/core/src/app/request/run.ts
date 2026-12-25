@@ -179,7 +179,7 @@ export class RequestRun<Req, Res> {
       this.#assertSendable(value);
     } catch (error) {
       this.#thrown = { error };
-      // Too late to answer: the engine cuts the response.
+      // Too late to answer: the response is cut.
       if (this.#exchange.headersSent) throw error;
       value = await this.#recover(error);
       this.#assertSendable(value);
@@ -275,8 +275,8 @@ export class RequestRun<Req, Res> {
 
   /**
    * End a request nothing answered. When the client is gone, there is nobody
-   * to answer and nothing to report; otherwise rethrow, for the engine to
-   * report the error its own way.
+   * to answer and nothing to report; otherwise rethrow, for the server's
+   * error handling, and at the end the dispatcher's `fail`.
    */
   async #leave(error: unknown): Promise<void> {
     if (this.#source.wasCutBy(error)) {
@@ -287,7 +287,7 @@ export class RequestRun<Req, Res> {
       await this.#notify({ status: undefined, error });
       return;
     }
-    this.#trace?.(`${describe(error)} not answered; left to the engine`, error);
+    this.#trace?.(`${describe(error)} not answered`, error);
     await this.#notify({ status: undefined, error }, error);
     throw error;
   }

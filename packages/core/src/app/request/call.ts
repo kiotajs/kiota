@@ -111,7 +111,7 @@ export interface CallOf<
    * `reason` is a `DOMException` named `AbortError`. An error that is that
    * reason, as `fetch` and `signal.throwIfAborted()` reject with, ends the
    * request quietly: nobody is there to answer, so it isn't logged as a
-   * failure or left to the engine.
+   * failure.
    */
   readonly signal: AbortSignal;
   /**

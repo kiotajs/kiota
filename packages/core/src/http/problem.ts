@@ -39,7 +39,8 @@ export type ProblemOptions = Pick<HttpErrorOptions, 'type' | 'title'>;
  *
  * `{ type: 'about:blank', title: 'Not Found', status: 404, detail: 'No user 7' }`
  *
- * Other errors go to the engine, which reports them its own way.
+ * Any other error nothing in the application answers is logged, and sent as
+ * a `500` that says nothing of it.
  */
 export class HttpError extends Error {
   override readonly name = 'HttpError';
@@ -101,10 +102,10 @@ function withoutContentType(headers: ResponseHeaders): ResponseHeaders {
 /**
  * `error` as the `HttpError` to answer it with, when it is the client's
  * mistake: an `HttpError` as it is, or an error with a `4xx` `status` or
- * `statusCode`, as middleware and plugins of web frameworks throw. Its message becomes the `detail`
- * only when it says it may be shown (`expose`), its string `headers` are
- * kept (such as `Allow` on a `405`), and it is the `cause`. `undefined` for
- * any other error.
+ * `statusCode`, as middleware and plugins of web frameworks throw. Its
+ * message becomes the `detail` only when it says it may be shown (`expose`),
+ * its string `headers` are kept (such as `Allow` on a `405`), and it is the
+ * `cause`. `undefined` for any other error.
  */
 export function toClientHttpError(error: unknown): HttpError | undefined {
   if (error instanceof HttpError) return error;
