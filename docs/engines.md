@@ -11,13 +11,13 @@ An engine implements `HttpEngine<Req, Res>`, where `Req` and `Res` are its serve
 It and the types around it come from `@kiotajs/core/engine`, the entry point for engine authors and test tools (apps
 need none of it). The application calls `route` and `fallback` as it starts, before the engine's `start`:
 
-| Member                | What the application uses it for                                                                                                                                                                          |
-| --------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `request`, `response` | The keys each request's scope holds the request and response under.                                                                                                                                       |
-| `route(route)`        | Called for each route on `start`. Call `route.handle(exchange)` for each matching request, the first route that matches winning and a `GET` route also answering `HEAD`; throw for a path it can't serve. |
-| `fallback(handle)`    | Called once on `start`. Call `handle(exchange)` for each request nothing else answered, and `handle(exchange, httpError)` for one the server refused itself, such as a malformed path.                    |
-| `start(options)`      | Listen on `options.port` and `options.host`; resolve to `{ host, port }`, with `secure: true` for HTTPS. Report to `options.log` (see below).                                                             |
-| `stop(options)`       | Stop listening, close keep-alive connections as their requests end, and resolve once requests in flight are done; after `options.timeout` ms, close their connections.                                    |
+| Member                | What the application uses it for                                                                                                                                                                                                               |
+| --------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `request`, `response` | The keys each request's scope holds the request and response under.                                                                                                                                                                            |
+| `route(route)`        | Called for each route on `start`. Call `route.handle(exchange)` for each matching request, the first route that matches winning and a `GET` route also answering `HEAD`; throw for a path it can't serve.                                      |
+| `fallback(handle)`    | Called once on `start`. Call `handle(exchange)` for each request nothing else answered, and `handle(exchange, httpError)` for one the server refused itself, such as a malformed path.                                                         |
+| `start(options)`      | Listen on `options.port` and `options.host`; resolve to `{ host, port }`, with `secure: true` for HTTPS. Report to `options.log` (see below).                                                                                                  |
+| `stop(options)`       | Stop listening, close keep-alive connections as their requests end, and resolve once requests in flight are done; after `options.timeout` ms, close their connections. Called after a start that failed too, to release what the engine holds. |
 
 For each request, the engine makes an `EngineExchange<Req, Res>`: the request and response objects, and what the
 application asks of them while it handles the request. A class with a field for each is the simplest way, and keeps any
@@ -101,7 +101,7 @@ For an engine on a `node:http` server, it has what `ExpressEngine` and `FastifyE
 
 `engineChecks` in `@kiotajs/testing` turns the rules above into checks to run with your test runner: routing (its order, `HEAD` and
 malformed paths included) and the fallback, JSON types and others, malformed and unread bodies, streams, repeated headers, and the exchange's `readRequest`, `readBody`, `respond`, `headersSent`, `statusCode`, `finished` and `signal`,
-errors the app leaves to the engine, and `stop` (waiting for requests in flight, and closing them after `timeout`). Each
+errors the app leaves to the engine, and `stop` (after a failed start, waiting for requests in flight, and closing them after `timeout`). Each
 check starts an application on a new engine from `create` and stops it. `ExpressEngine`, `FastifyEngine` and `TestEngine` pass them all.
 
 ```ts no-run

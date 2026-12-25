@@ -9,7 +9,11 @@ import {
   type Routes,
 } from '@kiotajs/core';
 import { testClient, testLogger } from '@kiotajs/testing';
-import type { FastifyReply, FastifyRequest } from 'fastify';
+import type {
+  FastifyPluginCallback,
+  FastifyReply,
+  FastifyRequest,
+} from 'fastify';
 import {
   FastifyEngine,
   FastifyReplyKey,
@@ -164,6 +168,24 @@ describe('FastifyEngine', () => {
       expect(await response.text()).toBe('sent');
     }
     expect(log.lines('error')).toHaveLength(1);
+  });
+
+  it('says that text is UTF-8, whatever charset the handler names', async () => {
+    const { app } = make();
+    app.get('/', ({ query }) =>
+      reply(200, 'é', { 'content-type': query.get('type') ?? '' }),
+    );
+    await using client = await testClient(app);
+    for (const [type, sent] of [
+      ['text/html; charset=latin1', 'text/html; charset=utf-8'],
+      ['text/html;charset="latin1"; x=1', 'text/html; x=1; charset=utf-8'],
+      ['text/html; charset=UTF-8', 'text/html; charset=UTF-8'],
+      ['text/html', 'text/html; charset=utf-8'],
+    ] as const) {
+      const response = await client.get(`/?type=${encodeURIComponent(type)}`);
+      expect(response.headers.get('content-type')).toBe(sent);
+      expect(await response.text()).toBe('é');
+    }
   });
 
   it("sends the reply's headers in place of ones set before, and keeps all cookies", async () => {
@@ -408,6 +430,36 @@ describe('Errors on Fastify', () => {
       'error: An error came after the response was sent:',
       'error: A request failed after its response began:',
     ]);
+  });
+
+  it('closes the plugins an onStart hook loaded when a later one fails, and loads none for it', async () => {
+    const events: string[] = [];
+    const plugin: FastifyPluginCallback = (scope, _options, done) => {
+      events.push('opened');
+      scope.addHook('onClose', () => {
+        events.push('closed');
+        return Promise.resolve();
+      });
+      done();
+    };
+    const fail = () => {
+      throw new Error('no migration');
+    };
+    const loaded = make().app;
+    loaded
+      .onStart(async () => {
+        await loaded.engine.fastify.register(plugin);
+      })
+      .onStart(fail);
+    await expect(loaded.start()).rejects.toThrow('no migration');
+    expect(events).toEqual(['opened', 'closed']);
+    await loaded.stop();
+    expect(events).toEqual(['opened', 'closed']);
+
+    const waiting = make().app;
+    waiting.engine.fastify.register(plugin);
+    await expect(waiting.onStart(fail).start()).rejects.toThrow('no migration');
+    expect(events).toEqual(['opened', 'closed']);
   });
 
   it('refuses a not-found handler of its own, and closes the plugins', async () => {

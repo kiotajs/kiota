@@ -66,7 +66,7 @@ export interface EngineCheck {
  * request in web-standard types, bodies (read only when asked for, their
  * errors answered by the app), replies, streams, repeated headers, the response's state for hooks (`headersSent`,
  * `statusCode`, `finished`), `call.signal`, errors the app leaves to the engine, and
- * stopping (waiting for requests, `timeout`). Each check starts an
+ * stopping (after a failed start, waiting for requests, `timeout`). Each check starts an
  * application on a fresh engine and stops it.
  *
  * @example
@@ -732,6 +732,21 @@ export function engineChecks<Req, Res>(
         }
       },
     ),
+
+    check('stops after a start that failed before it listened', async () => {
+      const app = new Application(harness.create(), { config: {} });
+      const failure = new Error('A start hook failed.');
+      app.onStart(() => {
+        throw failure;
+      });
+      const outcome: unknown = await Promise.race([
+        app
+          .start({ host: '127.0.0.1', port: 0 })
+          .catch((error: unknown) => error),
+        new Promise((resolve) => setTimeout(resolve, 1000, 'still starting')),
+      ]);
+      equal(outcome, failure, 'what start rejected with');
+    }),
 
     check('waits for requests in flight when stopping', async () => {
       const engine = harness.create();

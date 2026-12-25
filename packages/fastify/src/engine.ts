@@ -2,7 +2,6 @@ import { lookup } from 'node:dns/promises';
 import type { ServerOptions as HttpServerOptions } from 'node:http';
 import type { ServerOptions as HttpsServerOptions } from 'node:https';
 import type { AddressInfo } from 'node:net';
-import type { Readable } from 'node:stream';
 import { Server as TlsServer } from 'node:tls';
 import {
   fastify,
@@ -33,6 +32,7 @@ import {
 } from '@kiotajs/core/engine';
 import { refusal } from './errors.js';
 import { FastifyExchange, type BodyOptions } from './exchange.js';
+import { Payload } from './payload.js';
 import { pathOf, Router, type Match, type Route } from './router.js';
 import { send } from './send.js';
 
@@ -133,6 +133,9 @@ export class FastifyEngine implements HttpEngine<FastifyRequest, FastifyReply> {
   readonly fastify: FastifyInstance;
   #log: Logger | undefined;
   #started = false;
+  /** Whether Fastify began to load plugins, so has some to close. */
+  #loading = false;
+  #closed = false;
   #fallback: EngineFallback<FastifyRequest, FastifyReply> | undefined;
   readonly #routes: Route[] = [];
   readonly #connections: ServerConnections;
@@ -144,7 +147,7 @@ export class FastifyEngine implements HttpEngine<FastifyRequest, FastifyReply> {
   /** The error each request was answered for here, which may come from the application as well. */
   readonly #answered = new WeakMap<FastifyRequest, unknown>();
   /** Each request's body, unread: see `#keepBodies`. */
-  readonly #payloads = new WeakMap<FastifyRequest, Readable>();
+  readonly #payloads = new WeakMap<FastifyRequest, Payload>();
 
   constructor(options: FastifyEngineOptions = {}) {
     checkOptions(options);
@@ -174,6 +177,12 @@ export class FastifyEngine implements HttpEngine<FastifyRequest, FastifyReply> {
         options.onConstructorPoisoning ?? 'error',
       ),
     };
+    // The first plugin, so loaded before any of yours: they all wait for
+    // the start, or for an `onStart` hook that awaits one.
+    void this.fastify.register((_scope, _options, done) => {
+      this.#loading = true;
+      done();
+    });
     const connections = new ServerConnections(server);
     this.#connections = connections;
     server.prependListener('request', (request, response) => {
@@ -210,15 +219,7 @@ export class FastifyEngine implements HttpEngine<FastifyRequest, FastifyReply> {
           resolve();
         }),
     );
-    try {
-      await this.#listen(options);
-    } catch (error) {
-      // Plugins are loaded: let them close what they opened.
-      await this.fastify.close().catch((failure: unknown) => {
-        this.#report('Closing Fastify after a failed start failed:', failure);
-      });
-      throw error;
-    }
+    await this.#listen(options);
     const { server } = this.fastify;
     const { address, port } = server.address() as AddressInfo;
     const secure = server instanceof TlsServer;
@@ -249,11 +250,14 @@ export class FastifyEngine implements HttpEngine<FastifyRequest, FastifyReply> {
    * Stop accepting connections and close idle ones, then wait for requests
    * in flight, and run Fastify's `onClose` hooks. After `options.timeout`
    * milliseconds, close the connections still open, ending those requests.
+   * The hooks run after a start that failed too, if plugins were loaded.
    */
   async stop(options: StopOptions = {}): Promise<void> {
-    if (!this.fastify.server.listening) return;
+    if (!this.#loading || this.#closed) return;
+    this.#closed = true;
+    const { server } = this.fastify;
     await Promise.all([
-      this.#connections.stop(options.timeout),
+      server.listening ? this.#connections.stop(options.timeout) : undefined,
       this.fastify.close(),
     ]);
   }
@@ -286,6 +290,12 @@ export class FastifyEngine implements HttpEngine<FastifyRequest, FastifyReply> {
         method: route.method,
         url: route.url,
         exposeHeadRoute: false,
+        // After the hooks that plugins add to each route, such as
+        // `@fastify/compress`'s decoder.
+        preParsing: (request, _reply, stream, done) => {
+          this.#payloads.get(request)?.from(stream);
+          done();
+        },
         handler: (request, reply) => {
           answer(request, reply, router.match(route, pathOf(request.raw)));
         },
@@ -313,10 +323,21 @@ export class FastifyEngine implements HttpEngine<FastifyRequest, FastifyReply> {
    * type parser of yours keeps it.
    */
   #keepBodies(scope: FastifyInstance): void {
+    scope.addHook('preParsing', (request, reply, stream, done) => {
+      const payload = new Payload(request.raw, reply.raw);
+      payload.from(stream);
+      this.#payloads.set(request, payload);
+      // Fastify would refuse a type it can't read, such as an empty one,
+      // even without a body: the application only looks at one it reads.
+      const type = request.raw.headers['content-type'];
+      if (type !== undefined && !request.mediaType) {
+        request.headers = { ...request.headers, 'content-type': undefined };
+      }
+      done();
+    });
     for (const type of ['application/json', 'text/plain', '*']) {
       try {
-        scope.addContentTypeParser(type, (request, payload, done) => {
-          this.#payloads.set(request, payload);
+        scope.addContentTypeParser(type, (_request, _stream, done) => {
           done(null, undefined);
         });
       } catch (error) {
@@ -383,7 +404,8 @@ export class FastifyEngine implements HttpEngine<FastifyRequest, FastifyReply> {
     },
   ): void {
     this.#handled.add(request);
-    const payload = this.#payloads.get(request) ?? request.raw;
+    const payload =
+      this.#payloads.get(request) ?? new Payload(request.raw, reply.raw);
     const exchange = new FastifyExchange(
       request,
       reply,

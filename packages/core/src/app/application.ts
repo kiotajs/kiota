@@ -406,6 +406,7 @@ export class Application<E extends HttpEngine = HttpEngine>
         await this.#starting.catch(() => undefined);
       }
       const errors: unknown[] = [];
+      const limited = timeout <= LONGEST_TIMER;
       if (this.#state === 'started') {
         if (!this.#stoppingRan) {
           this.#stoppingRan = true;
@@ -419,7 +420,6 @@ export class Application<E extends HttpEngine = HttpEngine>
           }
         }
         this.#stopController.abort(stoppingError());
-        const limited = timeout <= LONGEST_TIMER;
         this.#trace(() =>
           !limited
             ? 'Stopping the engine'
@@ -442,6 +442,14 @@ export class Application<E extends HttpEngine = HttpEngine>
             );
           }
           throw error;
+        }
+      } else if (this.#hooksStarted) {
+        // A failed start: the engine may hold what a start hook set up on
+        // it, such as plugins it loaded.
+        try {
+          await this.#engine.stop(limited ? { timeout } : {});
+        } catch (error) {
+          errors.push(error);
         }
       }
       // For an app that never served a request too.

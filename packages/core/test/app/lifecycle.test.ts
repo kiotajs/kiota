@@ -120,7 +120,8 @@ describe('Lifecycle hooks', () => {
       .onStopped(() => order.push('stopped job'));
 
     await expect(app.start()).rejects.toThrow('cache warm-up failed');
-    expect(engine.events).toEqual([]);
+    // Never started, but it may hold what a start hook set up on it.
+    expect(engine.events).toEqual(['engine stop']);
     expect(order).toEqual(['started job', 'stopped job']);
   });
 

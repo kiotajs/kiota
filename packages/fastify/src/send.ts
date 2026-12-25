@@ -150,8 +150,10 @@ function contentType(headers: Reply['headers']): string | undefined {
   return undefined;
 }
 
-/** `type` for text sent as UTF-8, which it says unless it names a charset itself. */
+/** `type` for text, which is sent as UTF-8 whatever charset it names. */
 function withCharset(type: number | string | string[]): string {
   const text = String(type);
-  return /;\s*charset=/i.test(text) ? text : `${text}; charset=utf-8`;
+  const charset = /;\s*charset\s*=\s*("[^"]*"|[^;]*)/gi;
+  if (/;\s*charset\s*=\s*"?utf-8"?\s*(;|$)/i.test(text)) return text;
+  return `${text.replace(charset, '')}; charset=utf-8`;
 }

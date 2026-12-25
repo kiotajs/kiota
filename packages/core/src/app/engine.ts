@@ -231,6 +231,9 @@ export interface HttpEngine<Req = unknown, Res = unknown> {
    * that keeps one open (or keeps sending on it) can't hold `stop` open.
    * With `options.timeout`, close the connections still open after that
    * many milliseconds.
+   *
+   * Called after a start that failed too, in `start` or in an `onStart`
+   * hook before it: then release what the engine holds, if anything.
    */
   stop(options?: StopOptions): Promise<void>;
 }

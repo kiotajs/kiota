@@ -156,7 +156,8 @@ yourself](responses.md#respond-yourself)).
 The engine parses a JSON body (up to `bodyLimit`, 1 MiB by default) when the app first asks for it, through a route's
 `body` schema or `call.readBody`. So interceptors run first, and one that answers `401` spares the parsing. A malformed
 body is an `HttpError` `400`, one too large a `413` and one of another type a `415`, which your exception handlers and
-response hooks see. JSON is `application/json`, `text/json` and any type that ends in `+json`. As Fastify does, the
+response hooks see. JSON is `application/json`, `text/json` and any type that ends in `+json`, in UTF-8 or the UTF-16 its
+`charset` names. As Fastify does, the
 engine refuses a body with a `__proto__` or `constructor.prototype` key, unless `onProtoPoisoning` and
 `onConstructorPoisoning` say otherwise.
 

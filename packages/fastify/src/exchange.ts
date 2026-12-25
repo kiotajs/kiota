@@ -1,4 +1,3 @@
-import type { Readable } from 'node:stream';
 import type { FastifyBodyParser, FastifyReply, FastifyRequest } from 'fastify';
 import { HttpError, type Reply, type RequestView } from '@kiotajs/core';
 import {
@@ -13,6 +12,7 @@ import {
   type EngineExchange,
 } from '@kiotajs/core/engine';
 import { refusal } from './errors.js';
+import type { Payload } from './payload.js';
 import { pathOf } from './router.js';
 import { send } from './send.js';
 
@@ -33,14 +33,12 @@ export class FastifyExchange implements EngineExchange<
 > {
   /** Whether `response.send` was called: with `onSend` hooks, it sends later. */
   #sending = false;
-  #bytes: Promise<Buffer | undefined> | undefined;
 
   constructor(
     readonly request: FastifyRequest,
     readonly response: FastifyReply,
     private readonly params: Readonly<Record<string, string>>,
-    /** The body to read: the request, or what a `preParsing` hook made of it. */
-    private readonly payload: Readable,
+    private readonly payload: Payload,
     private readonly bodies: BodyOptions,
   ) {
     const original = response.send.bind(response);
@@ -105,10 +103,18 @@ export class FastifyExchange implements EngineExchange<
     const { request } = this;
     if (request.body !== undefined) return request.body;
     if (!hasBody(request.raw)) return undefined;
-    if (!isJsonType(request.headers['content-type'])) {
+    const contentType = request.raw.headers['content-type'];
+    if (!isJsonType(contentType)) {
       throw new HttpError(
         415,
         'The request body must be JSON, with a JSON content type.',
+      );
+    }
+    const charset = charsetOf(contentType);
+    if (!JSON_CHARSETS.has(charset)) {
+      throw new HttpError(
+        415,
+        `The request body must be in UTF-8, not ${charset}.`,
       );
     }
     const encoding = this.#encoding();
@@ -118,9 +124,9 @@ export class FastifyExchange implements EngineExchange<
         `The request body must not be encoded, as ${encoding}.`,
       );
     }
-    const bytes = await this.#read();
+    const bytes = await this.payload.read(this.bodies.limit);
     if (bytes === undefined || bytes.length === 0) return undefined;
-    const body = await this.#parse(bytes.toString());
+    const body = await this.#parse(new TextDecoder(charset).decode(bytes));
     // As on every engine: a schema for a bare number is a surprise elsewhere.
     if (typeof body !== 'object' || body === null) {
       throw new HttpError(400, 'The JSON body must be an object or an array.');
@@ -138,24 +144,15 @@ export class FastifyExchange implements EngineExchange<
     const { request } = this;
     if (Buffer.isBuffer(request.body)) return request.body;
     if (!hasBody(request.raw)) return Buffer.alloc(0);
-    if (request.body !== undefined || this.payload !== request.raw) {
-      return undefined;
-    }
-    return this.#read();
+    if (request.body !== undefined || this.payload.replaced) return undefined;
+    return this.payload.read(this.bodies.limit);
   }
 
   /** The `content-encoding` nobody decoded: a `preParsing` hook, such as `@fastify/compress`'s, does. */
   #encoding(): string | undefined {
     const encoding = this.request.headers['content-encoding'];
-    if (this.payload !== this.request.raw) return undefined;
+    if (this.payload.replaced) return undefined;
     return encoding?.toLowerCase() === 'identity' ? undefined : encoding;
-  }
-
-  /** The payload's bytes, read once; `undefined` when something else read it. */
-  #read(): Promise<Buffer | undefined> {
-    return (this.#bytes ??= this.payload.readableDidRead
-      ? Promise.resolve(undefined)
-      : readBytes(this.payload, this.bodies.limit));
   }
 
   #parse(text: string): Promise<unknown> {
@@ -169,51 +166,18 @@ export class FastifyExchange implements EngineExchange<
   }
 }
 
-/** Read `stream` to its end. More than `limit` bytes are an `HttpError` `413`, with the rest left unread. */
-function readBytes(stream: Readable, limit: number): Promise<Buffer> {
-  return new Promise((resolve, reject) => {
-    const chunks: Buffer[] = [];
-    let size = 0;
-    const settle = (finish: () => void): void => {
-      stream.off('data', read);
-      stream.off('end', ended);
-      stream.off('error', failed);
-      stream.off('close', failed);
-      finish();
-    };
-    const read = (chunk: Buffer | string): void => {
-      const bytes = typeof chunk === 'string' ? Buffer.from(chunk) : chunk;
-      size += bytes.length;
-      chunks.push(bytes);
-      if (size <= limit) return;
-      settle(() => {
-        stream.pause();
-        reject(
-          new HttpError(
-            413,
-            `The request body is larger than ${String(limit)} bytes.`,
-          ),
-        );
-      });
-    };
-    const ended = (): void => {
-      settle(() => {
-        resolve(Buffer.concat(chunks, size));
-      });
-    };
-    const failed = (cause?: unknown): void => {
-      settle(() => {
-        const client =
-          refusal(cause) ??
-          new HttpError(400, 'The request body could not be read.', { cause });
-        reject(client);
-      });
-    };
-    stream.on('data', read);
-    stream.on('end', ended);
-    stream.on('error', failed);
-    stream.on('close', failed);
-    // A `preParsing` hook may have paused it, as `@fastify/compress` does.
-    stream.resume();
-  });
+/** The charset a content type names, in lower case, or JSON's own, `utf-8`. */
+function charsetOf(contentType: string | undefined): string {
+  const [, charset = 'utf-8'] =
+    /;\s*charset\s*=\s*"?([^\s;"]+)/i.exec(contentType ?? '') ?? [];
+  return charset.toLowerCase();
 }
+
+/** The charsets JSON is read in: Unicode's, as `TextDecoder` has them. */
+const JSON_CHARSETS = new Set([
+  'utf-8',
+  'utf8',
+  'utf-16',
+  'utf-16le',
+  'utf-16be',
+]);

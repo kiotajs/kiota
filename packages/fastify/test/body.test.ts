@@ -1,3 +1,4 @@
+import { randomBytes } from 'node:crypto';
 import { mkdtemp, rm, writeFile } from 'node:fs/promises';
 import { createReadStream, type ReadStream } from 'node:fs';
 import { Agent, request as httpRequest } from 'node:http';
@@ -100,7 +101,7 @@ describe('Request bodies on Fastify', () => {
     ]);
     expect(await post('a', { 'content-type': 'nonsense' })).toEqual([
       415,
-      expect.stringMatching(/media type/i),
+      'The request body must be JSON, with a JSON content type.',
     ]);
     expect(
       await post(gzipSync('{"a":1}'), { ...json, 'content-encoding': 'gzip' }),
@@ -193,6 +194,198 @@ describe('Request bodies on Fastify', () => {
     expect(await read.json()).toEqual({ a: 1 });
     // The bytes that arrived went to the hook: say so, not others.
     expect((await client.post('/raw', { body, headers })).status).toBe(500);
+  });
+});
+
+describe('Request bodies the client gets wrong', () => {
+  it('reads JSON in the charset it names, and refuses one that is not Unicode', async () => {
+    const { app } = make();
+    app.post('/', ({ readBody }) => readBody((body) => body));
+    await using client = await testClient(app);
+    const post = (body: Uint8Array, charset: string) =>
+      client.post('/', {
+        body: new Uint8Array(body),
+        headers: { 'content-type': `application/json; charset=${charset}` },
+      });
+    const text = '{"name":"José"}';
+
+    const wide = await post(Buffer.from(text, 'utf16le'), 'utf-16le');
+    expect(await wide.json()).toEqual({ name: 'José' });
+    const quoted = await post(Buffer.from(text), '"UTF-8"');
+    expect(await quoted.json()).toEqual({ name: 'José' });
+    const latin = await post(Buffer.from(text, 'latin1'), 'iso-8859-1');
+    expect(latin.status).toBe(415);
+    expect(await latin.json()).toMatchObject({
+      detail: 'The request body must be in UTF-8, not iso-8859-1.',
+    });
+  });
+
+  it('leaves a content type it cannot read to the app, after the hooks', async () => {
+    const { app } = make();
+    const hooks: string[] = [];
+    app.engine.fastify.addHook('preHandler', (request, _reply, done) => {
+      hooks.push(request.url);
+      done();
+    });
+    app
+      .post('/none', () => 'ok')
+      .post('/raw', async ({ readRawBody }) =>
+        new TextDecoder().decode(await readRawBody()),
+      )
+      .post('/json', ({ readBody }) => readBody((body) => body));
+    await using client = await testClient(app);
+    for (const type of ['', 'foo']) {
+      const headers = { 'content-type': type };
+      const none = await client.post('/none', { headers });
+      expect([none.status, await none.text()]).toEqual([200, 'ok']);
+      const raw = await client.post('/raw', { body: 'abc', headers });
+      expect(await raw.text()).toBe('abc');
+      expect((await client.post('/json', { body: '{}', headers })).status).toBe(
+        415,
+      );
+    }
+    expect(hooks).toHaveLength(6);
+  });
+
+  it('ends a request whose client left before or while its body is read', async () => {
+    const { app, log } = make();
+    app.engine.fastify.addHook('preParsing', (request, _reply, body, done) => {
+      const gzip = request.headers['content-encoding'] === 'gzip';
+      done(null, gzip ? body.pipe(createGunzip()) : body);
+    });
+    const ended: string[] = [];
+    let arrived = 0;
+    app
+      .post('/before', async ({ readBody, signal }) => {
+        arrived += 1;
+        await new Promise((resolve) => {
+          signal.addEventListener('abort', resolve);
+        });
+        await new Promise((resolve) => setTimeout(resolve, 10));
+        return readBody((body) => body);
+      })
+      .post('/while', ({ readBody }) => {
+        arrived += 1;
+        return readBody((body) => body);
+      })
+      .onResponse(({ path }) => {
+        ended.push(path);
+      });
+    const { port } = await app.start({ host: '127.0.0.1' });
+    try {
+      for (const path of ['/before', '/while']) {
+        for (const encoding of ['identity', 'gzip']) {
+          const before = arrived;
+          const request = httpRequest({
+            port,
+            host: '127.0.0.1',
+            method: 'POST',
+            path,
+            headers: {
+              ...json,
+              'content-length': 1_000,
+              'content-encoding': encoding,
+            },
+          });
+          request.on('error', () => undefined);
+          request.write(encoding === 'gzip' ? gzipSync('{"a":1}') : '{"a":');
+          await vi.waitFor(() => {
+            expect(arrived).toBe(before + 1);
+          });
+          await new Promise((resolve) => setTimeout(resolve, 10));
+          request.destroy();
+        }
+      }
+      await vi.waitFor(() => {
+        expect(ended.sort()).toEqual([
+          '/before',
+          '/before',
+          '/while',
+          '/while',
+        ]);
+      });
+      expect(log.lines('error')).toEqual([]);
+    } finally {
+      await app.stop();
+    }
+  });
+});
+
+describe('Bodies a preParsing hook decodes', () => {
+  /** An app that decodes gzip bodies with a stream of the plainest kind. */
+  function decoding(options?: FastifyEngineOptions) {
+    const made = make(options);
+    made.app.engine.fastify.addHook(
+      'preParsing',
+      (request, _reply, payload, done) => {
+        const gzip = request.headers['content-encoding'] === 'gzip';
+        done(null, gzip ? payload.pipe(createGunzip()) : payload);
+      },
+    );
+    return made;
+  }
+  const headers = { ...json, 'content-encoding': 'gzip' };
+
+  it('answers a malformed one when it is read, and not before', async () => {
+    const { app } = decoding();
+    const pause = () => new Promise((resolve) => setTimeout(resolve, 30));
+    app
+      .post('/unread', async () => {
+        await pause();
+        return 'ok';
+      })
+      .post('/read', async ({ readBody }) => {
+        await pause();
+        return readBody((body) => body);
+      });
+    await using client = await testClient(app);
+    const post = (path: string) =>
+      client.post(path, { body: 'not gzipped', headers });
+    expect((await post('/unread')).status).toBe(200);
+    const read = await post('/read');
+    expect(read.status).toBe(400);
+    expect(await read.json()).toMatchObject({
+      detail: 'The request body could not be read.',
+    });
+  });
+
+  it('keeps the connection usable when it is not read to its end', async () => {
+    const { app } = decoding({ bodyLimit: 1_000 });
+    app
+      .post('/refused', () => 'never', { interceptors: [() => reply(401)] })
+      .post('/large', ({ readBody }) => readBody((body) => body))
+      .get('/', () => 'next');
+    const { port } = await app.start({ host: '127.0.0.1' });
+    const agent = new Agent({ keepAlive: true, maxSockets: 1 });
+    const sockets = new Set<unknown>();
+    // Random bytes, so that they stay large compressed.
+    const body = gzipSync(randomBytes(2_000_000));
+    const send = (method: string, path: string) =>
+      new Promise<number | undefined>((resolve, reject) => {
+        const request = httpRequest(
+          { port, host: '127.0.0.1', method, path, agent, headers },
+          (response) => {
+            response.resume().on('end', () => {
+              resolve(response.statusCode);
+            });
+          },
+        );
+        request.on('socket', (socket) => sockets.add(socket));
+        request.on('error', reject).end(method === 'POST' ? body : undefined);
+      });
+    try {
+      expect(await send('POST', '/refused')).toBe(401);
+      expect(await send('GET', '/')).toBe(200);
+      expect(await send('POST', '/large')).toBe(413);
+      expect(await send('GET', '/')).toBe(200);
+      expect(sockets.size).toBe(1);
+      const at = performance.now();
+      await app.stop({ timeout: 2_000 });
+      expect(performance.now() - at).toBeLessThan(1_000);
+    } finally {
+      agent.destroy();
+      await app.stop({ timeout: 100 });
+    }
   });
 });
 

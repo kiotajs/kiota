@@ -404,7 +404,7 @@ describe('Application', () => {
 
     await expect(app.start()).rejects.toThrow('port in use');
     expect(disposed).toBe(true);
-    expect(engine.events).toEqual(['engine start']);
+    expect(engine.events).toEqual(['engine start', 'engine stop']);
   });
 
   it('waits for a start in progress before stopping', async () => {
