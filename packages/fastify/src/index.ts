@@ -4,4 +4,3 @@ export type {
   FastifyModule,
   FastifyRoutes,
 } from './engine.js';
-export type { FastifyRouteOptions } from './router.js';

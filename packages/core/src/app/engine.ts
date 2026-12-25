@@ -24,21 +24,6 @@ export type ResponseOf<E> =
   // eslint-disable-next-line @typescript-eslint/no-unused-vars -- only Res is wanted
   E extends HttpEngine<infer _Req, infer Res> ? Res : unknown;
 
-/**
- * What a route's `engine` option holds for the engine `E`, such as
- * `FastifyRouteOptions` for a `FastifyEngine`: `never` for one that takes
- * none, and for code that works on any engine.
- */
-export type EngineOptionsOf<E> = E extends {
-  // `any`: whatever the engine's requests and responses are.
-  route(
-    // eslint-disable-next-line @typescript-eslint/no-explicit-any
-    route: EngineRoute<any, any, infer Options>,
-  ): void;
-}
-  ? Options
-  : never;
-
 /** Where and how an engine listens. */
 export interface ListenOptions {
   /** Defaults to `0`: any free port. Read the one chosen from the returned address. */
@@ -183,11 +168,7 @@ export interface EngineExchange<Req = unknown, Res = unknown> {
  * It can also reject after the response was sent, when disposing the
  * request's scope fails: report that without touching the response.
  */
-export interface EngineRoute<
-  Req = unknown,
-  Res = unknown,
-  Options extends object = never,
-> {
+export interface EngineRoute<Req = unknown, Res = unknown> {
   readonly method: HttpMethod;
   /**
    * The path to match, parsed: its `segments`, or its `encoded` text for a
@@ -195,11 +176,6 @@ export interface EngineRoute<
    * matches ignoring case and one trailing slash (see `matchPath`).
    */
   readonly path: RoutePath;
-  /**
-   * The route's `engine` option, when it has one: settings only this engine
-   * knows. Only the names in `HttpEngine.routeOptions` are let through.
-   */
-  readonly options?: Options;
   handle(exchange: EngineExchange<Req, Res>): Promise<void>;
 }
 
@@ -238,13 +214,6 @@ export interface HttpEngine<Req = unknown, Res = unknown> {
    * answers `HEAD` requests, without a body.
    */
   route(route: EngineRoute<Req, Res>): void;
-  /**
-   * What a route's `engine` option may set, such as `['config']`: any other
-   * name is refused as the route is added, and every name when this is left
-   * out. The type of the option is the one `route` takes, such as
-   * `route(route: EngineRoute<Req, Res, MyRouteOptions>): void`.
-   */
-  readonly routeOptions?: readonly string[];
   /**
    * Run `handle` for every request nothing else answered: no route, and
    * none of the server's own handling (such as automatic `OPTIONS`

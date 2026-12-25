@@ -15,7 +15,6 @@ need none of it). The application calls `route` and `fallback` as it starts, bef
 | --------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | `request`, `response` | The keys each request's scope holds the request and response under.                                                                                                                                                                            |
 | `route(route)`        | Called for each route on `start`. Call `route.handle(exchange)` for each matching request, the first route that matches winning and a `GET` route also answering `HEAD`; throw for a path it can't serve.                                      |
-| `routeOptions`        | Optional: the names a route's `engine` option may have, such as `['config']`; the app refuses the rest. `route` gets the option as `route.options`, and types it: `route(route: EngineRoute<Req, Res, MyOptions>)`.                            |
 | `fallback(handle)`    | Called once on `start`. Call `handle(exchange)` for each request nothing else answered, and `handle(exchange, httpError)` for one the server refused itself, such as a malformed path.                                                         |
 | `start(options)`      | Listen on `options.port` and `options.host`; resolve to `{ host, port }`, with `secure: true` for HTTPS. Report to `options.log` (see below).                                                                                                  |
 | `stop(options)`       | Stop listening, close keep-alive connections as their requests end, and resolve once requests in flight are done; after `options.timeout` ms, close their connections. Called after a start that failed too, to release what the engine holds. |
@@ -128,8 +127,7 @@ throws a `EngineCheckError` that names what differed.
 | ----------------------------------------------- | ------------------------------------------------------------------------------------------ |
 | `HttpEngine<Req, Res>`                          | What an engine implements: the first table above.                                          |
 | `EngineExchange<Req, Res>`                      | One request as the engine hands it to the app: the second table above.                     |
-| `EngineRoute<Req, Res, Options>`                | `{ method, path, options?, handle(exchange) }`, a route as the engine receives it.         |
-| `EngineOptionsOf<E>`                            | What a route's `engine` option holds for engine `E`.                                       |
+| `EngineRoute<Req, Res>`                         | `{ method, path, handle(exchange) }`, a route as the engine receives it.                   |
 | `RequestOf<E>`, `ResponseOf<E>`                 | The request and response objects of engine `E`, such as Express's for an `ExpressEngine`.  |
 | `RequestView`                                   | `{ method, path, params, query, headers }`, what `readRequest` returns.                    |
 | `CallSource`, `CreateCallOptions`, `EngineCall` | What `createCall` reads, its options, and what it returns: `{ call, headers }`.            |

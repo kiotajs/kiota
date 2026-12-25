@@ -84,7 +84,6 @@ export const ROUTE_OPTIONS = Object.keys({
   params: true,
   responses: true,
   docs: true,
-  engine: true,
 } satisfies Record<keyof RouteOptions, true>);
 
 /**
@@ -224,23 +223,6 @@ export function assertDocs(
   ) {
     throw new ApplicationError(`${of} extensions must be an object.`);
   }
-}
-
-/** Throw unless `options`, a route's `engine` option, has only names the engine `known`s. */
-export function assertEngineOptions(
-  options: unknown,
-  known: readonly string[] = [],
-): void {
-  if (options === undefined) return;
-  if (typeof options !== 'object' || options === null) {
-    throw new ApplicationError("A route's engine options must be an object.");
-  }
-  if (known.length === 0) {
-    throw new ApplicationError(
-      'A route has engine options, but this engine takes none.',
-    );
-  }
-  assertKnown(options, known, "A route's engine");
 }
 
 /** A security requirement: an object of arrays of strings. */

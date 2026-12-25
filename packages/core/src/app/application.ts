@@ -113,7 +113,6 @@ export class Application<E extends HttpEngine = HttpEngine>
       add: (route) => {
         this.#table.add(route);
       },
-      engineOptions: () => engine.routeOptions,
       assertConfiguring: (action) => {
         this.#assertConfiguring(action);
       },
@@ -290,9 +289,6 @@ export class Application<E extends HttpEngine = HttpEngine>
       this.#engine.route({
         method: route.method,
         path: route.path,
-        ...(route.options === undefined
-          ? {}
-          : { options: route.options as never }),
         handle: (exchange) => pipeline.handle(prepared, exchange),
       });
     }
