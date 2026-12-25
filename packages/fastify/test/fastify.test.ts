@@ -657,6 +657,23 @@ describe('Fastify plugins', () => {
     expect(seen).toEqual([404]);
   });
 
+  it('keeps the parameters of the call when a hook changes its own', async () => {
+    const { app } = make();
+    app.engine.fastify.addHook('preHandler', (request, _reply, done) => {
+      (request.params as Record<string, unknown>).id = 7;
+      done();
+    });
+    app.get(
+      '/users/:id',
+      inject([FastifyRequestKey], ({ params }, call) => {
+        (params as Record<string, unknown>).id = 8;
+        return { id: call.params.id };
+      }),
+    );
+    await using client = await testClient(app);
+    expect(await (await client.get('/users/7')).json()).toEqual({ id: '7' });
+  });
+
   it('can answer a request in a hook, so that the app never sees it', async () => {
     const { app } = make();
     let ran = false;

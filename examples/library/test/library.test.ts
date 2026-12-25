@@ -3,6 +3,8 @@ import { testClient, testLogger, type TestClient } from '@kiotajs/testing';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { createApp } from '../src/app.ts';
 import { Clock } from '../src/clock.ts';
+import { Database } from '../src/database.ts';
+import { Members } from '../src/members/members.ts';
 
 interface Body {
   readonly id: number;
@@ -128,4 +130,16 @@ it('logs each request with its route and member', async () => {
   const line = log.entries.at(-1);
   expect(line?.message).toBe('GET /loans');
   expect(line?.fields).toMatchObject({ status: 200, member: 2 });
+});
+
+describe('the librarian', () => {
+  it('no longer signs in with an earlier token', () => {
+    const db = new Database(':memory:');
+    const members = new Members(db);
+    members.setLibrarian('old-secret');
+    members.setLibrarian('new-secret');
+    expect(members.byToken('old-secret')).toBeUndefined();
+    expect(members.byToken('new-secret')?.librarian).toBe(true);
+    db.close();
+  });
 });

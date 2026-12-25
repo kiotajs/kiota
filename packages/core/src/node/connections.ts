@@ -120,8 +120,14 @@ export class ServerConnections {
       this.#closeIdle();
       // Node.js doesn't count one that sent no request as idle, such as one a
       // browser opens ahead of need: it may never send any.
+      // Not every socket counts its bytes, so leave those with a request.
+      const inUse = new Set(
+        this.#responses.toArray().map(({ req }) => req.socket),
+      );
       for (const { socket, atOpening } of this.#open.toArray()) {
-        if (socket.bytesRead === atOpening) socket.destroy();
+        if (socket.bytesRead === atOpening && !inUse.has(socket)) {
+          socket.destroy();
+        }
       }
     });
   }

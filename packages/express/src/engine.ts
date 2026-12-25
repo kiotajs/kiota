@@ -126,7 +126,8 @@ export class ExpressEngine implements HttpEngine {
       next();
       return;
     }
-    request.params = match.params;
+    // A copy: middleware may change its own.
+    request.params = { ...match.params };
     const exchange = new ExpressExchange(request, response);
     app.handle(exchange, match).catch((error: unknown) => {
       // The client has its whole response: Express would cut the connection.

@@ -263,7 +263,8 @@ export class FastifyEngine implements HttpEngine {
       },
       handler: (request, reply) => {
         const match = findMatch(app, request.raw);
-        request.params = match?.params ?? {};
+        // A copy: a hook may change its own.
+        request.params = { ...match?.params };
         this.#run(app, request, reply, (exchange) =>
           app.handle(exchange, match),
         );

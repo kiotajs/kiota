@@ -33,7 +33,8 @@ class NodeBody implements BodySource {
  * can go out.
  */
 async function* chunksOf(request: IncomingMessage): AsyncGenerator<Buffer> {
-  let ended = false as boolean;
+  // Somebody may have read a body that turned out empty.
+  let ended = request.readableEnded;
   let failure: Error | undefined;
   /** Goes on, when it waits for more. */
   let wake: (() => void) | undefined;

@@ -21,11 +21,13 @@ export class Members {
     return { ...this.#insert(name, token, false), token };
   }
 
-  /** Makes sure that a librarian can sign in with `token`. */
-  ensureLibrarian(token: string): void {
-    if (this.byToken(token) === undefined) {
-      this.#insert('Librarian', token, true);
-    }
+  /** Makes sure that the librarian signs in with `token`, and no longer with an earlier one. */
+  setLibrarian(token: string): void {
+    const changed = this.#db.update(
+      'UPDATE members SET token_hash = ? WHERE librarian = 1',
+      hash(token),
+    );
+    if (changed === 0) this.#insert('Librarian', token, true);
   }
 
   byToken(token: string): Member | undefined {

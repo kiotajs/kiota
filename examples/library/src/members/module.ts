@@ -22,7 +22,7 @@ export const members: Module = (app) => {
   // The first librarian comes from the settings, and adds everyone else.
   app.onStart(() => {
     const { LIBRARIAN_TOKEN } = app.container.get(MemberSettings);
-    app.container.get(Members).ensureLibrarian(LIBRARIAN_TOKEN);
+    app.container.get(Members).setLibrarian(LIBRARIAN_TOKEN);
   });
 
   app.post(
