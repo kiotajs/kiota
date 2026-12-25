@@ -54,13 +54,13 @@ describe('NodeEngine', () => {
     expect(engine.server).toBeUndefined();
   });
 
-  it('rejects when it cannot listen, and can be started once at a time', async () => {
+  it('rejects when it cannot listen', async () => {
     const { app } = make();
     const { port } = await app.start({ host: '127.0.0.1' });
     const second = make();
-    await expect(second.app.start({ host: '127.0.0.1', port })).rejects.toThrow(
-      /EADDRINUSE/,
-    );
+    await expect(
+      second.app.start({ host: '127.0.0.1', port }),
+    ).rejects.toMatchObject({ code: 'EADDRINUSE' });
     await app.stop();
   });
 
