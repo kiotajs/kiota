@@ -88,7 +88,13 @@ export class Dispatcher implements HttpApp {
     target: RequestTarget,
     params: Readonly<Record<string, string>>,
   ): Promise<void> {
-    const source = new RequestSource(exchange, target, params, route.bodyLimit);
+    const source = new RequestSource(
+      exchange,
+      target,
+      params,
+      route.bodyLimit,
+      this.#context.proxies,
+    );
     return runRequest(this.#context, route, exchange, source);
   }
 

@@ -16,6 +16,7 @@ The call has these members for reading the request, in web-standard types:
 | `params`           | The route's path parameters as strings: `{ id: '7' }` for `/users/:id`.              |
 | `query`            | The query string as a `URLSearchParams`: `query.get('page')`, `query.getAll('tag')`. |
 | `headers`          | The headers as a `Headers`: `headers.get('x-user')`, in any case.                    |
+| `client`           | Who sent it: see [The client's address](#the-clients-address).                       |
 | `input`            | What the route's schemas checked: see [Declare the input](#declare-the-input).       |
 | `readBody(schema)` | The body, checked against `schema`: see [Reading the body](#reading-the-body).       |
 
@@ -251,7 +252,7 @@ try {
 ```
 
 Code that only uses these members works on any engine, and a unit test hands it a [`testCall`](testing.md) without
-faking a server's request. For what they don't cover, such as cookies or the client's address, take [the engine's own
+faking a server's request. For what they don't cover, such as cookies, take [the engine's own
 request](handlers.md#the-engines-own-objects).
 
 ### What a body can be
@@ -307,6 +308,52 @@ bytes, and not the parsed value, which can differ in spacing or key order: see t
 recipe](recipes.md#webhooks). It rejects with an `ApplicationError` when middleware or a plugin of the engine's
 framework read them: see [Express](express.md#request-bodies) and [Fastify](fastify.md#request-bodies).
 
+## The client's address
+
+`call.client` says who sent the request, on any engine:
+
+| Member     | What it is                                                                                                                    |
+| ---------- | ----------------------------------------------------------------------------------------------------------------------------- |
+| `address`  | The IP address: `'203.0.113.7'`. `undefined` over a Unix socket, or when the client left before anything read it.             |
+| `protocol` | `'https'` or `'http'`.                                                                                                        |
+| `host`     | The host it asked for, with its port if it gave one: `'shop.example.com'`. `undefined` for none, or one that can't be a host. |
+
+Behind a proxy, such as nginx or a load balancer, every connection comes from the proxy, which says who the client is in
+the `X-Forwarded-For`, `X-Forwarded-Proto` and `X-Forwarded-Host` headers. Name the proxies in the application's
+`trustProxy` option, and `client` is what they say:
+
+```ts
+import { Application } from '@kiotajs/core';
+import { TestEngine } from '@kiotajs/testing';
+
+const engine = new TestEngine();
+const app = new Application(engine, { trustProxy: ['10.0.0.0/8'] }).get(
+  '/',
+  ({ client }) => client.address,
+);
+
+await app.start();
+const headers = { 'x-forwarded-for': '203.0.113.7' };
+const proxied = { headers, connection: { address: '10.0.0.1' } };
+console.log((await engine.get('/', proxied)).body); // 203.0.113.7
+const direct = { headers, connection: { address: '198.51.100.1' } };
+console.log((await engine.get('/', direct)).body); // 198.51.100.1: not a proxy
+await app.stop();
+```
+
+- The list takes addresses, subnets, and the names `'loopback'`, `'linklocal'` (`169.254.0.0/16`, `fe80::/10`) and
+  `'uniquelocal'` (the private networks: `10.0.0.0/8`, `172.16.0.0/12`, `192.168.0.0/16`, `fc00::/7`). For a proxy in
+  front of another, name both.
+- Anybody else's headers are ignored, so a client that reaches the app directly can't choose its address. There is no way
+  to trust every proxy, or a number of them, since a client could then add an entry of its own.
+- **Have the proxy set all three headers, or remove those it doesn't set.** What it passes on from the client counts as
+  its own word. In nginx: `proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;`,
+  `proxy_set_header X-Forwarded-Proto $scheme;` and `proxy_set_header X-Forwarded-Host $host;`.
+- The client chooses `host`, with or without a proxy: check it against the hosts you serve before you put it in a link
+  that somebody else gets, such as one to reset a password.
+- The `Forwarded` header isn't read. Express's and Fastify's own trust-proxy settings are apart from this: they change
+  what `request.ip` of [the engine's own request](handlers.md#the-engines-own-objects) says.
+
 ## When the client goes away
 
 `call.signal` is an `AbortSignal` that aborts when the client goes away before the response is complete: it closed the
@@ -348,6 +395,6 @@ the response is complete. In unit tests, `testCall({ signal })` takes the signal
 
 ## Details
 
-- `query`, `headers` and `signal` are made when they are first read, once per request, so a request that reads none
+- `query`, `headers`, `client` and `signal` are made when they are first read, once per request, so a request that reads none
   costs nothing. An interceptor that passes on a changed call (`{ ...call, params }`) copies them as they are then, and
   the copy's `readBody` still reads the request the engine received: override it in the copy too to change what it reads. The route's schemas check what the copy's members read.

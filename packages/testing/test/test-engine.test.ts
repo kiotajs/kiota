@@ -253,4 +253,23 @@ describe('Routing on TestEngine', () => {
     expect((await send('null')).status).toBe(400);
     expect((await send('[5]')).body).toEqual([5]);
   });
+
+  it('sends a request on the connection it is given', async () => {
+    const engine = new TestEngine();
+    await using app = new Application(engine, {
+      trustProxy: ['10.0.0.1'],
+    }).get('/', ({ client }) => client);
+    await app.start();
+    expect((await engine.get('/')).body).toEqual({
+      address: '127.0.0.1',
+      protocol: 'http',
+    });
+    const headers = { host: 'a.example', 'x-forwarded-for': '203.0.113.7' };
+    const connection = { address: '10.0.0.1', secure: true };
+    expect((await engine.get('/', { headers, connection })).body).toEqual({
+      address: '203.0.113.7',
+      protocol: 'https',
+      host: 'a.example',
+    });
+  });
 });

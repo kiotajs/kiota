@@ -156,6 +156,30 @@ describe('NodeEngine', () => {
     });
   });
 
+  it("keeps the client's address for what runs after it left", async () => {
+    const { app } = make();
+    const seen: unknown[] = [];
+    app
+      .get('/', ({ signal }) => once(signal, 'abort'))
+      .onResponse(({ client }) => seen.push(client.address));
+    const { port } = await app.start({ host: '127.0.0.1' });
+    try {
+      const request = send({ port, host: '127.0.0.1' });
+      request.on('error', () => undefined);
+      request.on('socket', (socket) => {
+        socket.on('connect', () => {
+          void setTimeout(20).then(() => socket.destroy());
+        });
+      });
+      request.end();
+      await vi.waitFor(() => {
+        expect(seen).toEqual(['127.0.0.1']);
+      });
+    } finally {
+      await app.stop();
+    }
+  });
+
   it('keeps the connection usable after refusing a large body', async () => {
     const { app } = make();
     app

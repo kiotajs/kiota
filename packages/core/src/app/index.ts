@@ -38,6 +38,7 @@ export type {
 } from '../http/schema.js';
 export type { HttpErrorOptions, ProblemOptions } from '../http/problem.js';
 export type { ResponseHeaders } from '../http/reply.js';
+export type { Client } from '../http/client.js';
 export { toList } from '../http/request.js';
 export type { HttpMethod, RequestView } from '../http/request.js';
 export type { Params, PathParams } from '../http/params.js';

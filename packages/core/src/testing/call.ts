@@ -1,4 +1,5 @@
 import { Container } from '../di/index.js';
+import type { Client } from '../http/client.js';
 import type { Params } from '../http/params.js';
 import type { ResponseHeaders } from '../http/reply.js';
 import { RequestLogger, RequestLoggerKey, consoleLogger } from '../app/log.js';
@@ -32,6 +33,11 @@ export interface TestCallOptions<
   readonly query?: ConstructorParameters<typeof URLSearchParams>[0];
   /** `call.headers`: `{ 'x-user': 'ada' }` or a `Headers`. Defaults to none. */
   readonly headers?: ConstructorParameters<typeof Headers>[0];
+  /**
+   * `call.client`, the members that matter to the code under test. The
+   * others default to `127.0.0.1`, `http` and the `host` in `headers`.
+   */
+  readonly client?: Partial<Client>;
   /** The body `call.readBody` checks, as the JSON value it is sent as: a `Date` in it arrives as a string. */
   readonly body?: unknown;
   /**
@@ -103,13 +109,20 @@ export function testCall<
     if (options.container === undefined) await container.dispose();
   };
   const log = new RequestLogger(options.log ?? consoleLogger());
+  const requestHeaders = new Headers(options.headers);
   const { call, headers } = makeCall(
     {
       method: options.method ?? 'GET',
       path: options.path ?? '/',
       params: options.params ?? {},
       query: new URLSearchParams(options.query),
-      headers: new Headers(options.headers),
+      headers: requestHeaders,
+      client: Object.freeze({
+        address: '127.0.0.1',
+        protocol: 'http',
+        host: requestHeaders.get('host') ?? undefined,
+        ...options.client,
+      }),
       signal: options.signal ?? new AbortController().signal,
       readBody: () => sentValue(options.body),
       readRawBody: () => sentBytes(options.rawBody ?? options.body),

@@ -118,7 +118,8 @@ try {
 ```
 
 To send a body as a client does, such as a malformed or too large one, give its bytes or text as `options.rawBody`, with
-its `content-type` in `options.headers`. A stream a handler returns is read to its end. The engine refuses calls before
+its `content-type` in `options.headers`. `options.connection` is the connection the request comes on, for
+[`call.client`](requests.md#the-clients-address): `{ address: '10.0.0.1', secure: true }`. A stream a handler returns is read to its end. The engine refuses calls before
 the app starts and after it stops; `stop` waits for the calls in flight, and `stop({ timeout })` rejects those still
 running after the timeout, as a server closes their connections.
 

@@ -1,4 +1,5 @@
 import { Token, type Scope } from '../../di/index.js';
+import type { Client } from '../../http/client.js';
 import type { Params } from '../../http/params.js';
 import { CallHeaders } from './headers.js';
 import type { RouteInfo } from './contract.js';
@@ -91,6 +92,12 @@ export interface Call<T extends CallFields = CallFields> extends Omit<
    */
   readRawBody(this: void): Promise<Uint8Array>;
   /**
+   * Who sent the request: its `address`, and the `protocol` and `host` it
+   * used. Behind a proxy, name it in the app's `trustProxy` option;
+   * otherwise this is the proxy.
+   */
+  readonly client: Client;
+  /**
    * Aborts when the client goes away before the response is complete, such
    * as a closed browser tab or a client timeout, or when `stop` ends the
    * request: pass it to slow work, such as `fetch(url, { signal })` or a
@@ -162,7 +169,7 @@ type Shared = Pick<
 
 /**
  * The call for one request, with the headers it gives the response. It asks
- * `source` about the query, the headers, the signal and the body only when
+ * `source` about the query, the headers, the client, the signal and the body only when
  * they are read.
  */
 export function makeCall(
@@ -219,6 +226,7 @@ function isAsMade(call: Call): call is RequestCall {
     Reflect.ownKeys(call).length === MEMBERS &&
     hasGetter(call, 'query', QUERY) &&
     hasGetter(call, 'headers', HEADERS) &&
+    hasGetter(call, 'client', CLIENT) &&
     hasGetter(call, 'signal', SIGNAL)
   );
 }
@@ -246,6 +254,7 @@ const SOURCE = Symbol('kiota.callSource');
  */
 const QUERY = getter((source) => source.query);
 const HEADERS = getter((source) => source.headers);
+const CLIENT = getter((source) => source.client);
 const SIGNAL = getter((source) => source.signal);
 
 function getter(read: (source: CallSource) => unknown): PropertyDescriptor {
@@ -278,6 +287,7 @@ class RequestCall implements Call {
   readonly readRawBody: Call['readRawBody'];
   declare readonly query: URLSearchParams;
   declare readonly headers: Headers;
+  declare readonly client: Client;
   declare readonly signal: AbortSignal;
 
   constructor(
@@ -301,6 +311,7 @@ class RequestCall implements Call {
     Object.defineProperty(this, SOURCE, { value: source });
     Object.defineProperty(this, 'query', QUERY);
     Object.defineProperty(this, 'headers', HEADERS);
+    Object.defineProperty(this, 'client', CLIENT);
     Object.defineProperty(this, 'signal', SIGNAL);
   }
 }

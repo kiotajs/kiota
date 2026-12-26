@@ -217,4 +217,19 @@ describe('testCall params', () => {
     await answers(call.readBody(Body), engine.post('/schema', { body }));
     await answers(call.readBody(parse), engine.post('/function', { body }));
   });
+
+  it('has the client it is given', async () => {
+    await using plain = testCall({ headers: { host: 'a.example' } });
+    expect(plain.client).toEqual({
+      address: '127.0.0.1',
+      protocol: 'http',
+      host: 'a.example',
+    });
+    await using given = testCall({ client: { address: '203.0.113.7' } });
+    expect(given.client).toEqual({
+      address: '203.0.113.7',
+      protocol: 'http',
+      host: undefined,
+    });
+  });
 });
