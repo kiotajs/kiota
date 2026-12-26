@@ -74,6 +74,19 @@ describe('books', () => {
     expect(added.status).toBe(201);
     expect(added.headers.get('location')).toBe('/books/3');
   });
+
+  it('are not sent again to a client that has them, until one is lent', async () => {
+    const first = await anyone.get('/books/1');
+    const tag = first.headers.get('etag') ?? '';
+    const again = () =>
+      anyone.get('/books/1', { headers: { 'if-none-match': tag } });
+    expect((await again()).status).toBe(304);
+
+    await ada.post('/books/1/loans');
+    const lent = await again();
+    expect(lent.status).toBe(200);
+    expect(await lent.json()).toMatchObject({ id: 1, available: 0 });
+  });
 });
 
 describe('loans', () => {
