@@ -1,5 +1,41 @@
 # @kiotajs/express
 
+## 0.14.0
+
+### Minor Changes
+
+- [#71](https://github.com/kiotajs/kiota/pull/71) [`939d494`](https://github.com/kiotajs/kiota/commit/939d49436393c24136c91094395ede3f7bc5f36e) Thanks [@augusito](https://github.com/augusito)! - **`call.client` says who sent a request, behind a proxy too**, the same on every engine: its `address`, `protocol` and `host`. Name your proxies in the new `trustProxy` option, and their `X-Forwarded-For`, `X-Forwarded-Proto` and `X-Forwarded-Host` headers count; anybody else's never do.
+
+  ```ts
+  const app = new Application(engine, { trustProxy: ['10.0.0.0/8'] });
+  app.get('/', ({ client }) => client.address);
+  ```
+
+  In tests, `TestEngine`'s calls take a `connection`, and `testCall` a `client`.
+
+  Changed for engine authors: an `HttpExchange` has a `connection`, `{ address, secure }`. `requestConnection` (@kiotajs/core/node) makes it for a `node:http` request.
+
+### Patch Changes
+
+- [#76](https://github.com/kiotajs/kiota/pull/76) [`4befc39`](https://github.com/kiotajs/kiota/commit/4befc394b01f1cc93afcc4f9b2e7d5a16fc6fc0e) Thanks [@augusito](https://github.com/augusito)! - Fix what a review of kiota's performance found:
+
+  - A route with a `query` schema reads a query string of thousands of keys in one pass. One of 14 KB took some 50 ms of processor time.
+  - A `400` for an invalid request lists the first 100 problems at most, as does a `ResponseValidationError`. A 1 MB body of invalid items got an answer of 40 MB. A `ConfigError` still lists every problem.
+  - Clients that leave while many requests wait for their turn on their connections no longer hold up the server.
+  - Checking a response against its schema takes less time.
+
+- [#75](https://github.com/kiotajs/kiota/pull/75) [`913f59c`](https://github.com/kiotajs/kiota/commit/913f59cb66025ece2ee60c1b26eed8c0558f0d38) Thanks [@augusito](https://github.com/augusito)! - Fix what a review of the whole source found:
+
+  - On Fastify, a request whose handler rejected with `undefined` (`Promise.reject()`) was never answered, nor logged. It is a `500` now.
+  - On Express, a handler that threw `undefined`, `null` or another falsy value, `'route'` or `'router'` passed the request on to later middleware, or a `404`, and nothing was logged. It is a `500` now.
+  - On Fastify, response hooks get the error of a stream whose first chunk is an object.
+  - `{ override: true }` is refused after `container.build()`, `app.start()` or `getAll()` too, as it was after `get()`.
+  - An OpenAPI document gives a named string schema (`z.string().meta({ id })`) as `text/plain`, as it is sent, and describes routes whose paths differ only in parameter names as one path, with the first one's names.
+  - `engineChecks` has a check that a thrown value that is no `Error` is reported.
+
+- Updated dependencies [[`413b41d`](https://github.com/kiotajs/kiota/commit/413b41dcc13d7646a648aad9b4bcd61579e141c4), [`413b41d`](https://github.com/kiotajs/kiota/commit/413b41dcc13d7646a648aad9b4bcd61579e141c4), [`74f34b2`](https://github.com/kiotajs/kiota/commit/74f34b2c137d70a0dcbb12a5ed9792647bdebf37), [`4befc39`](https://github.com/kiotajs/kiota/commit/4befc394b01f1cc93afcc4f9b2e7d5a16fc6fc0e), [`413b41d`](https://github.com/kiotajs/kiota/commit/413b41dcc13d7646a648aad9b4bcd61579e141c4), [`913f59c`](https://github.com/kiotajs/kiota/commit/913f59cb66025ece2ee60c1b26eed8c0558f0d38), [`d63eb93`](https://github.com/kiotajs/kiota/commit/d63eb9363de4120472ed13518c9b949773e4b13d), [`939d494`](https://github.com/kiotajs/kiota/commit/939d49436393c24136c91094395ede3f7bc5f36e)]:
+  - @kiotajs/core@0.14.0
+
 ## 0.13.0
 
 ### Minor Changes
