@@ -73,12 +73,11 @@ export interface RouteDoc {
   /** Leave the route out of generated documentation. It still runs. */
   readonly hidden?: boolean;
   /**
-   * The security requirements the route documents, as in OpenAPI: each
-   * entry names security schemes (with their scopes) that together let a
-   * request in, and any one entry is enough, such as
-   * `[{ bearerAuth: [] }]`. `[]` documents a route anyone can call, under a
-   * document or group that requires something. A route's replaces its
-   * group's. Documentation only: it checks nothing.
+   * The security requirements the route documents, as in OpenAPI: each entry
+   * names security schemes (with their scopes) that together let a request in,
+   * and any one entry is enough, such as `[{ bearerAuth: [] }]`. `[]` documents
+   * a route anyone can call, under a document or group that requires something.
+   * A route's replaces its group's. Documentation only: it checks nothing.
    */
   readonly security?: readonly SecurityRequirement[];
   /**

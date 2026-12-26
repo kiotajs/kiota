@@ -12,9 +12,9 @@ npm install --save-dev @kiotajs/testing
   in production, engine, scopes, hooks and disposal included, so a test covers all of it. `client.close()` stops the app
   (see [Stopping the app](#stopping-the-app)).
 - **`testCall(options?)`** makes a `Call` to hand a handler or an interceptor directly, without an app or an engine:
-  `options.method`, `path`, `params`, `query` and `headers` are what the call reports of the request, `options.body` is what `readBody` checks (with the same
-  `400` as a request), `options.input` is the route's checked input, and `options.container` is where its scope comes
-  from. `call.dispose()` disposes the scope.
+  `options.method`, `path`, `params`, `query` and `headers` are what the call reports of the request, `options.body` is
+  what `readBody` checks (with the same `400` as a request), `options.input` is the route's checked input, and
+  `options.container` is where its scope comes from. `call.dispose()` disposes the scope.
 - **`TestEngine`** is an engine that serves the app in memory, with no server, socket or web framework (see
   [below](#testing-without-a-server)).
 - **`testLogger(options?)`** is a logger that records what the app logs, for a test to check or to show when it fails
@@ -119,14 +119,14 @@ try {
 
 To send a body as a client does, such as a malformed or too large one, give its bytes or text as `options.rawBody`, with
 its `content-type` in `options.headers`. `options.connection` is the connection the request comes on, for
-[`call.client`](requests.md#the-clients-address): `{ address: '10.0.0.1', secure: true }`. A stream a handler returns is read to its end. The engine refuses calls before
-the app starts and after it stops; `stop` waits for the calls in flight, and `stop({ timeout })` rejects those still
-running after the timeout, as a server closes their connections.
+[`call.client`](requests.md#the-clients-address): `{ address: '10.0.0.1', secure: true }`. A stream a handler returns is
+read to its end. The engine refuses calls before the app starts and after it stops; `stop` waits for the calls in
+flight, and `stop({ timeout })` rejects those still running after the timeout, as a server closes their connections.
 
 The scope of each request holds the engine's own request and response (a `TestRequest` and a `TestResponse`) under
 `TestRequestKey` and `TestResponseKey`. A handler that responds itself sets the response's fields, `sent` included,
-before it returns. Use
-`testClient` with the real engine when what the server does matters: Express middleware or Fastify plugins, real HTTP.
+before it returns. Use `testClient` with the real engine when what the server does matters: Express middleware or
+Fastify plugins, real HTTP.
 
 ## Checking the log
 
@@ -205,11 +205,12 @@ For a handler of a route that [declares its input](requests.md#declare-the-input
 route's schemas would have returned as `options.input`, such as `{ params: { id: 7 }, body: { text: 'hi' } }`: the
 call takes its type, so it fits the handler.
 
-Give the call's scope what else the code takes from it. For [the engine's own request](handlers.md#the-engines-own-objects)
-that is a fake one, with only what the code reads: `call.scope.value(ExpressRequestKey, { ip: '::1' } as Request)`. An
-`inject` handler takes its services from the scope as well, so `options.container` holds them. To replace services in an app test instead,
-install the app's modules, then register each test double with `{ override: true }` before the app starts (see
-[Testing with the container](di/testing.md)).
+Give the call's scope what else the code takes from it. For [the engine's own
+request](handlers.md#the-engines-own-objects) that is a fake one, with only what the code reads:
+`call.scope.value(ExpressRequestKey, { ip: '::1' } as Request)`. An `inject` handler takes its services from the scope
+as well, so `options.container` holds them. To replace services in an app test instead, install the app's modules, then
+register each test double with `{ override: true }` before the app starts (see [Testing with the
+container](di/testing.md)).
 
 To check an engine of your own, `@kiotajs/testing/engine` has `engineChecks`: see [Checking an
 engine](engines.md#checking-an-engine). For the container on its own, see [Testing with the container](di/testing.md).

@@ -36,11 +36,11 @@ export type ResponseMismatchHandler = (
 ) => unknown;
 
 /**
- * A response didn't match the schema its route gives for its status, and
- * the app's `onResponseMismatch` isn't `'warn'`, or is a function that got
- * it. Thrown, it fails the request like
- * any error the handler throws: a `500` that is logged and tells the client
- * nothing about the schema, unless an exception handler answers it.
+ * A response didn't match the schema its route gives for its status. The app's
+ * `onResponseMismatch` says what then: by default it is thrown, and a function
+ * gets it. Thrown, it fails the request like any error the handler throws: a
+ * `500` that is logged and tells the client nothing about the schema, unless an
+ * exception handler answers it.
  */
 export class ResponseValidationError extends Error {
   override readonly name = 'ResponseValidationError';

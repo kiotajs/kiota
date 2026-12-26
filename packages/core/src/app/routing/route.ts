@@ -40,8 +40,9 @@ export interface RouteOptions extends RouteInputSchemas {
    */
   readonly bodyLimit?: number | string;
   /**
-   * The responses the route sends, by status. What the handler returns must
-   * fit them, and is checked at run time (see `ApplicationOptions.onResponseMismatch`).
+   * The responses the route sends, by status. What the handler returns must fit
+   * them, and is checked at run time (see
+   * `ApplicationOptions.onResponseMismatch`).
    */
   readonly responses?: RouteResponses;
   /**

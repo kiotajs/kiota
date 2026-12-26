@@ -51,31 +51,34 @@ with `await using`.
       get
     - `registry.ts`: registrations and the conflict policy; `registration.ts` holds their internal shapes
     - `instance-store.ts`: one container's or scope's instances and its disposal; `disposal.ts` decides who disposes
-      what
+      what; `dependency-path.ts` is the chain of services being built, for errors and cycles
     - `build.ts` (`build()`) and `graph.ts` (what it checks before it builds anything); `observers.ts` (`observe()`),
       `check-options.ts`, `guards.ts`
     - `site.ts` finds where a registration was made
   - Around the container, the code is in layers that each use only those before them. ESLint enforces it (`layers` in
     `eslint.config.js`).
     - `src/roster.ts`: `Roster`, a set for what each request joins and leaves, which a `Set` makes slow to free
-    - `src/errors.ts` and `src/http/`, what HTTP says, without the app: `path.ts` (the route path syntax, and which paths
-      hide others), `router.ts` (finding a request's route), `request.ts` (`RequestView`, reading the URL and the query),
-      `body.ts` (reading a request's body and its rules), `reply.ts` (`Reply`), `problem.ts` (`HttpError`), `encode.ts` (a
-      reply as the status, headers and body to send), `headers.ts`, `stream.ts`, `schema.ts` (`Schema` and running one),
-      `params.ts` (path parameter types), `json-value.ts` (a body as its JSON)
+    - `src/errors.ts` and `src/http/`, what HTTP says, without the app: `path.ts` (the route path syntax, and which
+      paths hide others), `router.ts` (finding a request's route), `request.ts` (`RequestView`, reading the URL and the
+      query), `body.ts` (reading a request's body and its rules), `reply.ts` (`Reply`), `problem.ts` (`HttpError`),
+      `encode.ts` (a reply as the status, headers and body to send), `headers.ts`, `stream.ts`, `schema.ts` (`Schema`
+      and running one), `params.ts` (path parameter types), `json-value.ts` (a body as its JSON), `client.ts` (`Client`:
+      who sent a request, behind trusted proxies too)
     - `src/engine/contract.ts`: `HttpEngine`, `HttpExchange` and `HttpApp`, between the app and a server
     - `src/node/`, the entry `@kiotajs/core/node`: `engine.ts` (`NodeEngine`) and the parts of any engine on a `node:http`
       server: `exchange.ts`, `server.ts` (listening), `connections.ts` (stopping), `send.ts`, `body.ts`, `message.ts` and
       `stream.ts`
     - `src/app/`: `log.ts` (`Logger`, `consoleLogger`), `config.ts` (`ConfigKey`, `readConfig`), `address.ts`,
       `stop-signal.ts`, and then:
-    - `src/app/request/`, answering one request: `dispatcher.ts` (what an engine calls: finds the route), `source.ts` (what a
-      call reads), `call.ts` (`Call`), `headers.ts` (the headers it adds), `chain.ts` (a route's interceptors around its
-      handler), `run.ts` (the steps of one request), `exceptions.ts`, `responses.ts` (checking what is sent), `handlers.ts` (the
-      types of handlers, interceptors and hooks), `contract.ts` (what a route promises: `RouteInfo`), `service.ts`, `inject.ts`
-    - `src/app/routing/`, adding routes: `route-group.ts` (`RouteGroup`, the types of adding a route), `module.ts` (`ApplicationSetup`, `Module`), `route.ts` (route and group
-      options), `check-return.ts` (response schemas checked at compile time), `check-options.ts` (checking and merging
-      options), `route-builder.ts` (`RouteBuilder`, which the app extends and a group is), `table.ts` (the routes added)
+    - `src/app/request/`, answering one request: `dispatcher.ts` (what an engine calls: finds the route), `source.ts`
+      (what a call reads), `call.ts` (`Call`), `headers.ts` (the headers it adds), `chain.ts` (a route's interceptors
+      around its handler), `run.ts` (the steps of one request), `exceptions.ts`, `responses.ts` (checking what is sent),
+      `etag.ts` (the `etag()` interceptor), `handlers.ts` (the types of handlers, interceptors and hooks), `contract.ts`
+      (what a route promises: `RouteInfo`), `service.ts`, `inject.ts`
+    - `src/app/routing/`, adding routes: `route-group.ts` (`RouteGroup`, the types of adding a route), `module.ts`
+      (`ApplicationSetup`, `Module`), `route.ts` (route and group options), `check-return.ts` (response schemas checked
+      at compile time), `check-options.ts` (checking and merging options), `route-builder.ts` (`RouteBuilder`, which the
+      app extends and a group is), `table.ts` (the routes added)
     - `src/app/application.ts`: `Application`, a facade over the container, the routes and `lifecycle.ts`, which starts and
       stops it; `application-options.ts`: its options
     - `src/testing/`, the entry `@kiotajs/core/testing`: `testCall`, which needs the core's internals and which
@@ -85,8 +88,9 @@ with `await using`.
     feature, run on `TestEngine` (`fake-engine.ts` records what the app does with it); `test/http/` tests its parts alone,
     and `test/node/` runs `NodeEngine` over real HTTP; `declarations.test.ts` keeps
     internal modules out of the published types and `entry-points.test.ts` keeps the core free of dependencies
-- `packages/express/` (`@kiotajs/express`): `ExpressEngine` and the keys of its request and response; its tests
-  run over real HTTP, with `engineChecks` and `testClient`
+- `packages/express/` (`@kiotajs/express`): `ExpressEngine` and the keys of its request and response (`engine.ts`), and
+  `middleware()`, which makes Express middleware an interceptor (`middleware.ts`); its tests run over real HTTP, with
+  `engineChecks` and `testClient`
 - `packages/fastify/` (`@kiotajs/fastify`): `FastifyEngine` (`engine.ts`), with `exchange.ts` (one request and reply) and
   `body.ts` (a body that a plugin decodes); tested the same way
 - `packages/testing/` (`@kiotajs/testing`): `testClient`, `testCall`, `testLogger` and the in-memory `TestEngine`; and in
@@ -98,16 +102,15 @@ with `await using`.
 - `examples/library/`: a complete application, which `docs/` points to. Its tests run against the built packages, as an
   app has them, and it is type-checked and linted with the rest
 - `docs/`: the documentation, one page per topic, with the container's pages in `docs/di/`; `test/docs-links.test.ts`
-  checks its links, and `test/docs.test.ts`
-  type-checks and runs every example in it and in the README, and `test/docs-node.mjs` runs them on plain Node.js
-  (both find them with `test/docs-examples.mjs`)
+  checks its links, and `test/docs.test.ts` type-checks and runs every example in it and in the README, and
+  `test/docs-node.mjs` runs them on plain Node.js (both find them with `test/docs-examples.mjs`)
 - `benchmarks/`: `pnpm run bench` times requests through `TestEngine` and lookups in the container, and
   `pnpm run bench:server` measures what a request over HTTP costs each engine, beside its framework alone. Run them
   before and after a change to the request path. They aren't part of CI, whose machines are too noisy
 - `.changeset/`: pending changelog entries, for [Changesets](https://github.com/changesets/changesets)
 - `.github/workflows/ci.yml` runs on every pull request and push to `main`: typecheck, lint, format and package checks
-  once, the tests and the docs examples on plain Node (`test:node`) on Node 22.13, 24 and 26, on Bun (`bun --bun run test` locally) and on Deno
-  (`deno run -A ./node_modules/vitest/vitest.mjs run`)
+  once, the tests and the docs examples on plain Node (`test:node`) on Node 22.13, 24 and 26, on Bun
+  (`bun --bun run test` locally) and on Deno (`deno run -A ./node_modules/vitest/vitest.mjs run`)
 - `.github/workflows/release.yml` keeps a "Version packages" pull request open on `main` and publishes to npm when it is
   merged. The checks and the build run in jobs that can only read; the job that may publish only sends the tarballs they
   made

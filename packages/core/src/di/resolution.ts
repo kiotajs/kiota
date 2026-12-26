@@ -142,10 +142,9 @@ export class Resolution {
       ...path,
       { key, site: provider.site, lifetime: provider.lifetime },
     ];
-    if (provider.lifetime === 'transient') {
-      return this.#build(provider, scope, next);
-    }
     switch (provider.lifetime) {
+      case 'transient':
+        return this.#build(provider, scope, next);
       case 'singleton':
         // Singletons only ever see the root, so they cannot capture a scoped
         // service or a scope's own registrations.

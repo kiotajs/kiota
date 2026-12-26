@@ -1,6 +1,6 @@
 # Recipes
 
-> **Packages:** `@kiotajs/core`, `@kiotajs/express`
+> **Packages:** `@kiotajs/core`, `@kiotajs/express`, `@kiotajs/testing`
 
 Short answers to common needs, built from what kiota already has: one database transaction across several services,
 CORS and security headers, access logs, request ids, a readiness check, and webhooks.
@@ -247,9 +247,9 @@ try {
 
 ## Security headers
 
-The same goes for security headers. [`helmet`](https://www.npmjs.com/package/helmet) (`@fastify/helmet` on Fastify)
-sets a sensible set of them and removes `X-Powered-By`. The engine's default Express app doesn't send `X-Powered-By` anyway; an app you pass to
-`new ExpressEngine({ express: app })` does until you call `app.disable('x-powered-by')`.
+The same goes for security headers. [`helmet`](https://www.npmjs.com/package/helmet) (`@fastify/helmet` on Fastify) sets
+a sensible set of them and removes `X-Powered-By`. The engine's default Express app doesn't send `X-Powered-By` anyway;
+an app you pass to `new ExpressEngine({ express: app })` does until you call `app.disable('x-powered-by')`.
 
 ```ts
 import helmet from 'helmet';
@@ -307,10 +307,9 @@ try {
 }
 ```
 
-`status` is `undefined` for an error [nothing in the app answered](errors.md#errors-nothing-answers), which is logged and
-answered with a `500` after the hooks.
-`info.error` holds what was thrown, for a line that names it. `call.path` doesn't include the query string, so query
-parameters such as tokens don't end up in the log.
+`status` is `undefined` for an error [nothing in the app answered](errors.md#errors-nothing-answers), which is logged
+and answered with a `500` after the hooks. `info.error` holds what was thrown, for a line that names it. `call.path`
+doesn't include the query string, so query parameters such as tokens don't end up in the log.
 
 ## Request ids
 

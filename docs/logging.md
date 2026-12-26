@@ -4,10 +4,10 @@
 
 An app has a logger, `app.log`: an object with `trace`, `debug`, `info`, `warn` and `error`, from the most detailed
 level to the most severe, each taking a message, or fields and a message: `log.info({ orderId }, 'Order placed')`. An
-error goes under `err`: `log.error({ err: error }, 'Sending the invoice failed')`. The app logs the address it listens on and the errors an
-[exception handler](errors.md#exception-handlers) answered with a server error status (`5xx`), such as with
-`app.exception(Error, 500)`, and those [nothing answered](errors.md#errors-nothing-answers).
-The container holds the logger under the `LoggerKey` key, so services can depend on it.
+error goes under `err`: `log.error({ err: error }, 'Sending the invoice failed')`. The app logs the address it listens
+on and the errors an [exception handler](errors.md#exception-handlers) answered with a server error status (`5xx`), such
+as with `app.exception(Error, 500)`, and those [nothing answered](errors.md#errors-nothing-answers). The container holds
+the logger under the `LoggerKey` key, so services can depend on it.
 
 It defaults to `consoleLogger()`, which writes to `console`, in tests too, so a request that fails with a `500` says
 why. Pass `log` to `new Application` to use another: a [`testLogger()`](testing.md#checking-the-log) in tests, to keep
@@ -52,8 +52,8 @@ try {
 ```
 
 The fields go through the logger's `child(fields)` when it has one, as pino's does; otherwise they are added to each
-line's own, which win. `withLogFields(log, fields)` does the same for any logger. Adding a field again replaces it, and lines written before a field was added
-don't have it. An error nothing answered is logged without the fields.
+line's own, which win. `withLogFields(log, fields)` does the same for any logger. Adding a field again replaces it, and
+lines written before a field was added don't have it. An error nothing answered is logged without the fields.
 
 ## Tracing
 
@@ -75,13 +75,12 @@ GET /users/0: responded 404 in 0.4ms
 The lines name errors but never include request bodies, headers or query strings; the error itself goes along as `err`.
 
 Tracing is off by default: `consoleLogger()` writes from `debug` up. Turn it on with
-`consoleLogger({ level: 'trace' })`, or by passing a logger whose trace level is on. Before it builds a trace line, the app asks the logger's
-`isLevelEnabled('trace')`, so when tracing is off a request costs one call and nothing is formatted. A logger without
-`isLevelEnabled` counts as having every level on, so a wrapper around a library should pass it through, or drop `trace`
-cheaply. If the logger
-throws while tracing, the app carries on: a trace line is never worth failing a request or a stop for. `consoleLogger`
-sends `trace` to `console.debug`, because `console.trace` prints a stack trace rather than a log line; for the same
-reason, `console` itself is not a good logger to pass.
+`consoleLogger({ level: 'trace' })`, or by passing a logger whose trace level is on. Before it builds a trace line, the
+app asks the logger's `isLevelEnabled('trace')`, so when tracing is off a request costs one call and nothing is
+formatted. A logger without `isLevelEnabled` counts as having every level on, so a wrapper around a library should pass
+it through, or drop `trace` cheaply. If the logger throws while tracing, the app carries on: a trace line is never worth
+failing a request or a stop for. `consoleLogger` sends `trace` to `console.debug`, because `console.trace` prints a
+stack trace rather than a log line; for the same reason, `console` itself is not a good logger to pass.
 
 ## pino
 
@@ -188,52 +187,6 @@ try {
 ```
 
 Work that has no request, such as a job, can run in `context.run({ jobId }, ...)` the same way.
-
-## Another library
-
-For another library, write the five methods over its own. Each is called with a message, or with fields and a message:
-
-```ts
-import {
-  Application,
-  LoggerKey,
-  type LogFields,
-  type LogLevel,
-  type Logger,
-} from '@kiotajs/core';
-import { TestEngine } from '@kiotajs/testing';
-
-const lines: string[] = [];
-const write =
-  (level: LogLevel) =>
-  (...line: [message: string] | [fields: LogFields, message: string]) => {
-    const [fields, message] = line.length === 1 ? [{}, line[0]] : line;
-    lines.push(`${level} ${message} ${JSON.stringify(fields)}`);
-  };
-const log: Logger = {
-  // This one has no trace level.
-  trace: () => undefined,
-  debug: write('debug'),
-  info: write('info'),
-  warn: write('warn'),
-  error: write('error'),
-  isLevelEnabled: (level) => level !== 'trace',
-};
-
-class Mailer {
-  constructor(private readonly log: Logger) {}
-  send(to: string): void {
-    this.log.info({ to }, 'Mail sent');
-  }
-}
-
-const app = new Application(new TestEngine(), { log });
-app.container.class(Mailer, [LoggerKey]);
-await app.start({ port: 3000 });
-app.container.get(Mailer).send('ada@example.com');
-await app.stop();
-console.log(lines); // [ 'info Listening on http://127.0.0.1:3000 {}', 'info Mail sent {"to":"ada@example.com"}' ]
-```
 
 ## Another library
 

@@ -69,9 +69,8 @@ The settings are frozen: their plain objects and arrays, all the way down, are c
 service can't change what another sees. Class instances a schema makes, such as a `URL`, are kept as they are.
 `app.config` takes only a `ConfigKey`, since the key is what carries the schema and types the settings.
 
-Modules that need the same settings can each call `app.config(MailSettings)`: registering a key again with the same
-schema and section does nothing, so a module states what it reads without knowing who else does. Another schema or
-section for a key already registered throws an `ApplicationError`.
+Modules that need the same settings can each call `app.config(MailSettings)`: registering a key again does nothing, so a
+module states what it reads without knowing who else does.
 
 ## Settings needed before the application
 

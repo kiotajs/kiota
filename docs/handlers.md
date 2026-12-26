@@ -71,9 +71,9 @@ Everything else is on every call, so a handler that needs neither takes a plain 
 
 `service()` is what tells kiota to resolve rather than call: without it, a key is refused when the route is added. In
 TypeScript, `service(UserHandler)` is checked against the route, so a class without a `handle` method, or one that needs
-an `id` on a route without `:id`, doesn't compile.
-`handle` can be a method or a field (`handle = (call) => ...`). `start` checks that every key named with `service()` is
-registered, and fails naming the missing ones, so a forgotten registration fails at boot.
+an `id` on a route without `:id`, doesn't compile. `handle` can be a method or a field (`handle = (call) => ...`).
+`start` checks that every key named with `service()` is registered, and fails naming the missing ones, so a forgotten
+registration fails at boot.
 
 ## A scope per request
 
@@ -208,8 +208,9 @@ try {
 ## Functions with `inject`
 
 `inject([ProductService], (products, call) => ...)` gives a function handler its services as arguments. The keys are a
-list, as you would name them for `call.scope.get`: each types its argument. The call comes after them, typed from the route as a plain function
-handler's is, and the [typed return check](responses.md#at-compile-time) applies to what it returns.
+list, as you would name them for `call.scope.get`: each types its argument. The call comes after them, typed from the
+route as a plain function handler's is, and the [typed return check](responses.md#at-compile-time) applies to what it
+returns.
 
 ```ts
 import { Application, Token, inject } from '@kiotajs/core';
@@ -322,7 +323,7 @@ first request that reaches it, with a `NotRegisteredError` that the client gets 
 | ---------------------------------------------------------------- | --------------------------------------------------- |
 | A key named with `service()`, for a handler or an interceptor    | Yes: it must be registered.                         |
 | A key named with `inject()`, for a function                      | Yes: it must be registered (or a scope value).      |
-| What a singleton's factory resolves, handlers included           | Yes: validation builds every singleton.             |
+| What a singleton's factory resolves, handlers included           | Yes: `start` builds every singleton.                |
 | The keys a `class` or `factory` registration names, any lifetime | Yes: each must be registered (or a scope value).    |
 | What a `scoped` factory resolves from its resolver, `(r) => ...` | No: it is built on the first request that needs it. |
 | `call.scope.get(Key)` in a function, a `handle` method or a hook | No: it runs only when a request reaches that line.  |

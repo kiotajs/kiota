@@ -2,8 +2,12 @@ import { Container } from '../di/index.js';
 import type { Client } from '../http/client.js';
 import type { Params } from '../http/params.js';
 import type { ResponseHeaders } from '../http/reply.js';
-import { RequestLogger, RequestLoggerKey, consoleLogger } from '../app/log.js';
-import type { Logger } from '../app/log.js';
+import {
+  RequestLogger,
+  RequestLoggerKey,
+  consoleLogger,
+  type Logger,
+} from '../app/log.js';
 import {
   CallKey,
   makeCall,

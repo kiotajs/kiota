@@ -26,7 +26,7 @@ export interface RouteSetup {
  * a promise of it. Without a promise for each step, a handler that answers
  * at once has its response out at once.
  */
-export type Chain = (call: Call, run: RequestRun) => unknown;
+type Chain = (call: Call, run: RequestRun) => unknown;
 
 /** A route (or the 404) as requests run it, its chain built once. */
 export interface PreparedRoute {
@@ -115,7 +115,6 @@ async function checkInput(call: Call, input: RouteInputSchemas): Promise<Call> {
       call.params,
       input.params,
       'The path parameters are invalid.',
-      [],
     );
   }
   if (input.query !== undefined) {

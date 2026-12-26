@@ -195,8 +195,8 @@ function isPlainObject(value: unknown): value is ConfigSource {
 }
 
 /**
- * Check `source`, or its `section`, against `schema`. A missing or null
- * section is an empty object; one that holds anything but a plain object is an issue.
+ * Check `source`, or its `section`, against `schema`. A missing or null section
+ * is an empty object; one that holds anything but a plain object is an issue.
  */
 async function checkEntry<T>(
   source: ConfigSource,

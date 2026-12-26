@@ -153,13 +153,13 @@ function isUnder(path: string, prefix: string | undefined): boolean {
 }
 
 /**
- * An OpenAPI 3.1 document for `routes`, such as `app.routes()`: a path for
- * each route, its parameters, body and responses from the schemas and documentation in
- * its options, and Problem Details for errors. Schemas are converted with
+ * An OpenAPI 3.1 document for `routes`, such as `app.routes()`: a path for each
+ * route, its parameters, body and responses from the schemas and documentation
+ * in its options, and Problem Details for errors. Schemas are converted with
  * Standard JSON Schema (`schema['~standard'].jsonSchema`), which Zod 4
- * implements; shared ones (Zod's `.meta({ id })`) become components. A
- * problem is reported to `options.onWarning` and that part left out or
- * documented as any value, never failing the whole document.
+ * implements; shared ones (Zod's `.meta({ id })`) become components. A problem
+ * is reported to `options.onWarning` and that part left out or documented as
+ * any value, never failing the whole document.
  */
 export function buildOpenApi(
   routes: readonly RouteInfo[],
@@ -228,12 +228,11 @@ export function buildDocument(
     return validationProblem(problem);
   });
   own.problem.addTo(registry, () => PROBLEM_DETAILS);
-  const schemas: Record<string, JsonSchema> = registry.components;
   const extra = options.document ?? {};
   const extraComponents = isObject(extra.components) ? extra.components : {};
   const components: Record<string, unknown> = { ...extraComponents };
   const allSchemas = {
-    ...schemas,
+    ...registry.components,
     ...(isObject(extraComponents.schemas) ? extraComponents.schemas : {}),
   };
   if (Object.keys(allSchemas).length > 0) components.schemas = allSchemas;
