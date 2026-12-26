@@ -6,26 +6,24 @@
 npm install @kiotajs/core @kiotajs/fastify fastify
 ```
 
-`new FastifyEngine(options?)`, from `@kiotajs/fastify`, serves the application with Fastify 5 (install `fastify` 5.12 or
-later next to it: it is a peer dependency). It makes the Fastify instance itself, as `engine.fastify`: register plugins,
-hooks and content type parsers there, before the application starts or in an `onStart` hook. The application's routes
-are added on `start`, after them.
+`new FastifyEngine(options?)`, from `@kiotajs/fastify`, serves the application with Fastify 5.12 or later. It makes the
+Fastify instance itself, as `engine.fastify`: register plugins, hooks and content type parsers there, before the
+application starts or in an `onStart` hook. The application's routes are added on `start`, after them.
 
-An application moves between the engines without a change to its routes: paths, [bodies](requests.md#reading-the-body),
-[responses](responses.md#return-a-value) and [errors](errors.md) behave the same on each. What differs is what this page
-describes, and the plugins you add.
+This page covers what only an application on Fastify has. The rest [is the same on every
+engine](application.md#choose-an-engine).
 
 ## Options
 
 `new FastifyEngine(options)` takes [Fastify's server options](https://fastify.dev/docs/latest/Reference/Server/), such
 as:
 
-| Option             | Type                             | Default  | Description                                                               |
-| ------------------ | -------------------------------- | -------- | ------------------------------------------------------------------------- |
-| `https`            | `ServerOptions` of `node:https`  | HTTP     | Serve [HTTPS](#the-http-server), with this `key` and `cert`.              |
-| `keepAliveTimeout` | `number`                         | `72_000` | Milliseconds an idle connection stays open.                               |
-| `trustProxy`       | `boolean`, addresses or a number | `false`  | Read the client's address from `X-Forwarded-*` headers, for `request.ip`. |
-| `logger`           | Pino options, or `true`          | `false`  | Fastify's own log of each request, beside the app's [log](logging.md).    |
+| Option             | Type                             | Default  | Description                                                                |
+| ------------------ | -------------------------------- | -------- | -------------------------------------------------------------------------- |
+| `https`            | `ServerOptions` of `node:https`  | HTTP     | Serve [HTTPS](application.md#the-http-server), with this `key` and `cert`. |
+| `keepAliveTimeout` | `number`                         | `72_000` | Milliseconds an idle connection stays open.                                |
+| `trustProxy`       | `boolean`, addresses or a number | `false`  | Read the client's address from `X-Forwarded-*` headers, for `request.ip`.  |
+| `logger`           | Pino options, or `true`          | `false`  | Fastify's own log of each request, beside the app's [log](logging.md).     |
 
 It refuses `bodyLimit`, for which the application has its [own option](requests.md#the-body-limit), `frameworkErrors`,
 since the application answers those errors, and `http2`. `routerOptions` are for the routes you add to `engine.fastify`:
@@ -171,6 +169,9 @@ their errors its own way. They answer before the application's: your `/users/:id
 `/users/me`. Only a route of yours for every path, `/*`, comes after them. A not-found handler for the whole instance
 fails `start`, since the application answers those requests; a plugin with a `prefix` can have its own.
 
+For WebSockets, register [`@fastify/websocket`](https://github.com/fastify/fastify-websocket) and add its routes this way,
+inside a plugin so that they come after it. It closes its connections as the app stops.
+
 ## Responses
 
 What a handler returns goes out through `reply.send`, so through your `onSend` hooks, such as those of
@@ -225,28 +226,7 @@ try {
 [`call.readRawBody()`](requests.md#the-raw-bytes) rejects when a parser or a `preParsing` hook of yours took the body's
 bytes; a parser that leaves a `Buffer` as the body keeps them.
 
-## The HTTP server
-
-`engine.fastify.server` is the Node.js server, there from the beginning. For HTTPS, pass `https`:
-
-```ts no-run
-import { readFileSync } from 'node:fs';
-import { Application } from '@kiotajs/core';
-import { FastifyEngine } from '@kiotajs/fastify';
-
-const engine = new FastifyEngine({
-  https: { key: readFileSync('key.pem'), cert: readFileSync('cert.pem') },
-});
-await new Application(engine).start({ port: 443 });
-```
-
-Behind a load balancer, `keepAliveTimeout` should be longer than the balancer's own idle timeout, or it may send a
-request on a connection Node.js is closing.
-
-For WebSockets, register [`@fastify/websocket`](https://github.com/fastify/fastify-websocket) and add its routes to
-`engine.fastify`, inside a plugin so that they come after it. They are [routes of your own](#routes-of-your-own). The
-plugin closes its connections as the app stops. `stop` waits for connections another library upgraded until its timeout,
-then closes them, so close them in an `onStopping` hook to stop at once.
+## Stopping
 
 `stop` runs Fastify's `onClose` hooks, so plugins close what they opened, before the container is disposed. A start that
 fails runs them too. Call `app.stop()`, not `fastify.close()`.

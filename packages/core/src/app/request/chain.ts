@@ -1,7 +1,8 @@
+import { isPromiseLike } from '../../di/guards.js';
 import { ApplicationError } from '../../errors.js';
 import { readQuery } from '../../http/request.js';
 import { validate } from '../../http/schema.js';
-import type { Call } from './call.js';
+import { withInput, type Call } from './call.js';
 import type { RouteInfo, RouteInputSchemas } from './contract.js';
 import type { ExceptionHandlers } from './exceptions.js';
 import type { Handler, HandlerLike, InterceptorLike } from './handlers.js';
@@ -20,8 +21,12 @@ export interface RouteSetup {
   readonly exceptions: readonly ExceptionHandlers[];
 }
 
-/** Runs the interceptors and the handler for one call: what is to be sent. */
-export type Chain = (call: Call, run: RequestRun) => Promise<unknown>;
+/**
+ * Runs the interceptors and the handler for one call: what is to be sent, or
+ * a promise of it. Without a promise for each step, a handler that answers
+ * at once has its response out at once.
+ */
+export type Chain = (call: Call, run: RequestRun) => unknown;
 
 /** A route (or the 404) as requests run it, its chain built once. */
 export interface PreparedRoute {
@@ -45,17 +50,28 @@ export function prepareRoute({
 }: RouteSetup): PreparedRoute {
   const handle = asHandler(handler);
   const checks = info !== undefined && hasInput(info) ? info : undefined;
-  const last: Chain = async (call, run) =>
-    run.handled(
-      await handle(
-        checks === undefined ? call : await checkInput(call, checks),
-      ),
-    );
+  const last: Chain =
+    checks === undefined
+      ? (call, run) => {
+          const value = handle(call);
+          return isPromiseLike(value)
+            ? settled(value, run)
+            : run.handled(value);
+        }
+      : async (call, run) =>
+          run.handled(await handle(await checkInput(call, checks)));
   const chain = interceptors.reduceRight<Chain>(
     (inner, interceptor) => around(asInterceptor(interceptor), inner),
     last,
   );
   return { chain, info, bodyLimit, exceptions };
+}
+
+async function settled(
+  value: PromiseLike<unknown>,
+  run: RequestRun,
+): Promise<unknown> {
+  return run.handled(await value);
 }
 
 /** `inner` with `intercept` around it. */
@@ -66,15 +82,16 @@ function around(
   return async (call, run) => {
     let called = false;
     const next: Handler = {
-      handle: (passed: Call | undefined) => {
+      // Always a promise, whether the handler answers at once or later.
+      handle: async (passed: Call | undefined) => {
         if (called) {
-          return Promise.reject(
-            new ApplicationError('An interceptor called next.handle() twice.'),
+          throw new ApplicationError(
+            'An interceptor called next.handle() twice.',
           );
         }
         called = true;
         // A plain JavaScript caller may leave the call out, as with next().
-        return inner(passed ?? call, run);
+        return await inner(passed ?? call, run);
       },
     };
     return run.returned(await intercept(call, next));
@@ -107,14 +124,7 @@ async function checkInput(call: Call, input: RouteInputSchemas): Promise<Call> {
   if (input.body !== undefined) {
     checked.body = await call.readBody(input.body);
   }
-  // A copy with every member, getters included, so spreading it keeps them.
-  return Object.defineProperties(
-    {},
-    {
-      ...Object.getOwnPropertyDescriptors(call),
-      input: { value: Object.freeze(checked), enumerable: true },
-    },
-  ) as Call;
+  return withInput(call, Object.freeze(checked));
 }
 
 /** `handler` as a function of the call, whatever its shape. */

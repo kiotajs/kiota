@@ -82,6 +82,34 @@ A captured container also can't catch an async singleton that needs itself. If a
 through a captured container, it gets back its own unfinished promise, and awaiting that never ends: no
 `CircularDependencyError`, just a hang. Through the resolver, the same mistake throws `CircularDependencyError`.
 
+### Break a cycle with a lazy getter
+
+If two services genuinely need each other, have one resolve the other when it is used rather than when it is built. A
+lookup after the factory has returned starts a fresh resolution, so it isn't a cycle:
+
+```ts
+import { Container } from '@kiotajs/core';
+
+class Parent {
+  constructor(private readonly getChild: () => Child) {}
+  describe(): string {
+    return `parent of ${this.getChild().name}`;
+  }
+}
+class Child {
+  readonly name = 'child';
+  constructor(readonly parent: Parent) {}
+}
+
+const container = new Container()
+  .factory(Parent, (r) => new Parent(() => r.get(Child)))
+  .factory(Child, (r) => new Child(r.get(Parent)));
+
+console.log(container.get(Parent).describe()); // 'parent of child'
+```
+
+What it creates then is newer, so it is [disposed first](disposal.md#order).
+
 ## Lifetimes
 
 The lifetime decides how often a factory runs and who keeps the result.
@@ -255,13 +283,9 @@ The rules for scope values:
 
 ### A scope per request
 
-A server uses one scope per request: create a scope when the request arrives, put the request in it with `scope.value`,
-resolve what handles it from the scope, and dispose the scope when the response is done, as `handle` does above. Scoped
-services, such as a database transaction, are then closed with the request, and `container.dispose()` at shutdown closes
-any scope still open, then the singletons.
-
-[`Application`](../application.md) does all of this for you, on Express or another engine, and builds the container
-before it listens. Use it rather than wiring scopes to a server by hand.
+A server uses one scope per request: it creates a scope when the request arrives, puts the request in it, resolves what
+handles it from the scope, and disposes the scope when the response is done, as `handle` does above.
+[`Application`](../application.md) does all of this for you: use it rather than wiring scopes to a server by hand.
 
 ### Disposing scopes
 

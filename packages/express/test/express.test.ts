@@ -20,6 +20,7 @@ import {
   ExpressResponseKey,
   ExpressEngine,
   ExpressRequestKey,
+  middleware,
 } from '../src/index.js';
 import type { HttpApp } from '@kiotajs/core/engine';
 import { TestEngine, testClient, testLogger } from '@kiotajs/testing';
@@ -285,7 +286,7 @@ describe('ExpressEngine', () => {
   it('can be stopped twice and started again', async () => {
     const engine = new ExpressEngine();
     const answer = (text: string): HttpApp => ({
-      match: () => ({}),
+      match: () => ({ params: {} }),
       handle: ({ response }) => {
         (response as express.Response).send(text);
         return Promise.resolve();
@@ -1142,5 +1143,28 @@ describe('call.setHeader on Express', () => {
     expect(failed.headers.get('cache-control')).toBe('no-store');
     const missing = await client.get('/nowhere');
     expect(missing.headers.get('cache-control')).toBe('no-store');
+  });
+});
+
+describe("Express's own parameters", () => {
+  it('are a copy, which middleware may change', async () => {
+    const app = new Application(new ExpressEngine(), {
+      config: {},
+      log: testLogger(),
+    });
+    app.get(
+      '/users/:id',
+      {
+        interceptors: [
+          middleware((request, _response, next) => {
+            (request.params as Record<string, unknown>).id = 7;
+            next();
+          }),
+        ],
+      },
+      ({ params }) => ({ id: params.id }),
+    );
+    await using client = await testClient(app);
+    expect(await (await client.get('/users/7')).json()).toEqual({ id: '7' });
   });
 });

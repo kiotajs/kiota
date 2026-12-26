@@ -29,8 +29,9 @@ jobs:
       - run: pnpm run typecheck
       - run: pnpm run lint
       - run: pnpm run format:check
-      # Builds every package, then checks what each would publish (publint,
-      # Are the Types Wrong, and a consumer compiled against the build).
+      # Builds every package, then checks its public API against the record in
+      # test/api, and what it would publish (publint, Are the Types Wrong, and
+      # a consumer compiled against the build).
       - run: pnpm run check:packages
 
   # The tests, on every Node version the packages support.
@@ -53,9 +54,11 @@ jobs:
         with:
           cache: true
       - run: pnpm install --frozen-lockfile
-      - run: pnpm test
+      # Once with coverage, which fails under the floors in vitest.config.ts.
+      - run: pnpm test ${{ matrix.node == '26' && '--coverage' || '' }}
       # Vitest compiles what it runs, which hides syntax this Node.js lacks
       # (such as `await using` on 22): run the docs examples on it as they are.
+      # Then test the example app against the built packages, as an app has them.
       - run: pnpm run test:node
 
   # The tests on Bun, so the packages keep working there. `--bun` runs Vitest

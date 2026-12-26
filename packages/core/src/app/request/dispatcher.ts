@@ -1,4 +1,8 @@
-import type { HttpExchange, HttpApp } from '../../engine/contract.js';
+import type {
+  HttpApp,
+  HttpExchange,
+  HttpMatch,
+} from '../../engine/contract.js';
 import { encode } from '../../http/encode.js';
 import { isWellFormed, type RoutePath } from '../../http/path.js';
 import {
@@ -21,6 +25,15 @@ import { RequestSource } from './source.js';
 export interface DispatchedRoute extends RouteSetup {
   readonly method: HttpMethod;
   readonly path: RoutePath;
+}
+
+/** A route that answers a request, with what finding it took from the URL. */
+class Match implements HttpMatch {
+  constructor(
+    readonly route: PreparedRoute,
+    readonly params: Readonly<Record<string, string>>,
+    readonly target: RequestTarget,
+  ) {}
 }
 
 /** The app as its engine sees it: gives each request to the route that answers it. */
@@ -47,23 +60,21 @@ export class Dispatcher implements HttpApp {
     }
   }
 
-  match(
-    method: string,
-    url: string,
-  ): Readonly<Record<string, string>> | undefined {
-    const { path } = readTarget(url);
-    if (!isWellFormed(path)) return undefined;
-    return this.#router.find(method, path)?.params;
+  match(method: string, url: string): Match | undefined {
+    const target = readTarget(url);
+    if (!isWellFormed(target.path)) return undefined;
+    const found = this.#router.find(method, target.path);
+    return found && new Match(found.route, found.params, target);
   }
 
-  handle(exchange: HttpExchange): Promise<void> {
-    const target = readTarget(exchange.url);
-    const found = isWellFormed(target.path)
-      ? this.#router.find(exchange.method, target.path)
-      : undefined;
+  handle(exchange: HttpExchange, match?: HttpMatch): Promise<void> {
+    const found =
+      match instanceof Match
+        ? match
+        : this.match(exchange.method, exchange.url);
     return found === undefined
-      ? this.#run(this.#unmatched, exchange, target, {})
-      : this.#run(found.route, exchange, target, found.params);
+      ? this.handleUnmatched(exchange)
+      : this.#run(found.route, exchange, found.target, found.params);
   }
 
   handleUnmatched(exchange: HttpExchange, error?: unknown): Promise<void> {

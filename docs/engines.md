@@ -26,9 +26,9 @@ An engine implements `HttpEngine`:
 
 | Member                              | What it does                                                                                                                                                                                                                            |
 | ----------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `handle(exchange)`                  | Answers a request, from its interceptors to its response hooks. Rejects with an error nothing in the application answered.                                                                                                              |
+| `handle(exchange, match?)`          | Answers a request, from its interceptors to its response hooks. Rejects with an error nothing in the application answered.                                                                                                              |
 | `fail(exchange, error)`             | Ends a request with such an error: Problem Details with the error's own error status, or `500`; or a cut connection, when the response had begun. Logs it unless it is the client's. Never rejects.                                     |
-| `match(method, url)`                | The path parameters of the route that answers a request, or `undefined`. For a server with routes of its own, which can answer the request then.                                                                                        |
+| `match(method, url)`                | Whether a route answers a request: its path `params`, or `undefined`. For a server with routes of its own, which can answer the request then. Give what it returns to `handle`, which looks for the route otherwise.                    |
 | `handleUnmatched(exchange, error?)` | Answers a request without a route, even when one matches it: with `error`, one the server had with it, as if a handler threw it, or else a `404`, a `405` or the answer to `OPTIONS`. For what the server's own routes left or refused. |
 
 An engine on a server without routes or error handling of its own needs only the first two. This is all that `NodeEngine`
@@ -133,7 +133,7 @@ the smallest on one, and `packages/express` and `packages/fastify` have those on
 
 | Type                                        | Description                                                                          |
 | ------------------------------------------- | ------------------------------------------------------------------------------------ |
-| `HttpEngine`, `HttpApp`                     | What an engine implements, and what it gives requests to.                            |
+| `HttpEngine`, `HttpApp`, `HttpMatch`        | What an engine implements, what it gives requests to, and what its `match` returns.  |
 | `HttpExchange`, `BodySource`                | One request as the engine hands it over, and its body.                               |
 | `EncodedResponse`, `BodyStream`             | `{ status, headers, body }`, as `send` gets it; a body that is a stream or a `Blob`. |
 | `ListenOptions`                             | `{ port?, host? }`, for `start`; `port` defaults to `0`, any free port.              |

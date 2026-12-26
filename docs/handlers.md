@@ -107,52 +107,30 @@ rather than each request.
 
 Which lifetime to give a handler depends on what it needs, and the same choice applies to interceptor services:
 
-| Way                                             | Lifetime    | Use it when                                                                  |
-| ----------------------------------------------- | ----------- | ---------------------------------------------------------------------------- |
-| Read the request from the call (above)          | `singleton` | The default: its services live as long as the app (repositories, clients).   |
-| Take request-scoped services in the constructor | `scoped`    | Every request needs a service of its own, such as a transaction or the user. |
-| Resolve them from `call.scope` in `handle`      | `singleton` | Only some requests, or one branch, need a request-scoped service.            |
-| A function with `inject([...], fn)`             | none        | A function handler that takes services, checked by `start` like a class.     |
-| A function or a plain object, without `service` | none        | The route is small, or its dependencies don't need the container.            |
+| Way                                                 | Lifetime    | Use it when                                                                  |
+| --------------------------------------------------- | ----------- | ---------------------------------------------------------------------------- |
+| A class that reads the request from the call        | `singleton` | The default: its services live as long as the app (repositories, clients).   |
+| A class that takes scoped services too              | `scoped`    | Every request needs a service of its own, such as a transaction or the user. |
+| A class that resolves from `call.scope`             | `singleton` | Only some requests, or one branch, need a scoped service.                    |
+| A function, with [`inject`](#functions-with-inject) | none        | A function is enough, and takes services of any lifetime.                    |
+| A function alone                                    | none        | The route takes no services, such as a health check.                         |
 
-**Read the request from the call.** Start here. The constructor takes what lives as long as the app, and `handle` reads
-everything about the request from the call: `params`, `query` and `headers` (see [Reading the
-request](requests.md#reading-the-request)), `call.readBody(schema)` for the body. `start` builds every singleton while
-it builds the container (see [building at startup](di/building.md#building-at-startup)), so a handler whose dependencies
-are missing or broken fails at boot, not on the first request. A singleton can't take a request-scoped service in its
-constructor: the [scope rule](di/resolution.md#the-scope-rule) forbids it, and `start` fails with a `ScopeError` if one
-does. That includes the request itself (`ExpressRequestKey`), which is why it comes through the call.
+**Start with a singleton.** Its constructor takes what lives as long as the app, and `handle` reads the request from the
+call. `start` [builds every singleton](di/building.md#building-at-startup), so one whose dependencies are missing or broken
+fails at boot. It can't take a scoped service in its constructor: the [scope rule](di/resolution.md#the-scope-rule) forbids
+it, and `start` fails if one does.
 
-**Take request-scoped services in the constructor.** When every request needs a service that lives for that request
-only, such as a transaction or unit of work that the scope commits as it closes, or the current user built from the
-request, register the handler as `scoped` and take the service in its constructor. The handler is then built for each
-request, from that request's scope, so its dependencies are plain constructor parameters and a test passes them in. It
-costs one construction per request. `start` doesn't build scoped services, but it does check the keys that `class` and
-`factory` registrations [name](di/building.md#what-build-checks), so a missing one fails at boot; a factory that throws
-still shows up on the first request, or in a test with [`testClient`](testing.md). Keep reading the request from the call even here,
-rather than taking `ExpressRequestKey` in the constructor: the handler then works with any call it's given.
-[Interceptors](interceptors.md#pass-on-what-an-interceptor-found) shows an interceptor handing such a handler the
-signed-in user.
+**Register it as `scoped`** when every request needs a service that lives for that request only. The handler is then built
+for each request, from that request's scope, so its dependencies are plain constructor parameters, and a test passes them
+in. Keep reading the request from the call even here, rather than taking `ExpressRequestKey` in the constructor: the
+handler then works on any engine. [Interceptors](interceptors.md#pass-on-what-an-interceptor-found) shows one that hands
+such a handler the signed-in user.
 
-**Resolve from `call.scope`.** When only one branch of a handler needs a request-scoped service, or a handler would need
-many that most requests don't use, keep it a singleton and resolve them inside `handle` with `call.scope.get(Key)`. Only
-the requests that reach that line build the service. The price is that the dependency no longer shows in the
-constructor, and nothing checks it until that line runs (see [what `start` checks](#what-start-checks)), so prefer the
-constructor when every request needs it.
+**Resolve from `call.scope`** when only one branch needs a scoped service: `call.scope.get(Key)` builds it only for the
+requests that reach that line. The price is that the constructor no longer shows it, and [nothing checks
+it](#what-start-checks) until then.
 
-**A function with `inject`.** `inject(keys, fn)` names the services a function handler takes, up front, so `start`
-checks them as it checks `service()` keys, and the handler stays a function. Each request resolves them from its scope,
-in the order of `keys`, and passes them before the call, so any lifetime works, scoped services included (see
-[below](#functions-with-inject)).
-
-**A function or a plain object.** `app.get('/health', () => 'ok')` needs no class and no registration. A function
-reaches services through `call.scope` and module variables, as in the [quick
-start](application.md#create-and-start-an-application), but `start` can't see what it resolves. Wrap it in `inject`, or
-move to `service()`, once a handler has dependencies worth injecting, a test should swap them (see
-[Testing](testing.md)), or it resolves anything from `call.scope`. A `transient` handler service also works, but it is
-built on every resolve and gains nothing over `scoped`.
-
-The second and third ways side by side, with a transaction that the scope commits once the response is sent:
+The last two side by side, with a transaction that the scope commits once the response is sent:
 
 ```ts
 import {
@@ -332,9 +310,7 @@ try {
 }
 ```
 
-`inject` checks that the keys are registered, and building the container builds the singletons among them; what a scoped
-service's factory resolves is still found on the first request (see [the table below](#what-start-checks)). To call an
-`inject` handler in a unit test, give it a [`testCall`](testing.md) whose `container` has the services (or test
+To call an `inject` handler in a unit test, give it a [`testCall`](testing.md) whose `container` has the services (or test
 doubles) registered: `handler(testCall({ container }))`.
 
 ## What `start` checks
@@ -351,9 +327,6 @@ first request that reaches it, with a `NotRegisteredError` that the client gets 
 | What a `scoped` factory resolves from its resolver, `(r) => ...` | No: it is built on the first request that needs it. |
 | `call.scope.get(Key)` in a function, a `handle` method or a hook | No: it runs only when a request reaches that line.  |
 
-So prefer `service()` handlers whose dependencies are in the constructor, registered with `class(ctor, deps)`, factories
-that name theirs, `factory(key, deps, fn)`, and
-functions that name theirs with `inject()`: those are the shapes `start` checks. Keep bare function handlers for routes
-that resolve nothing, such as a health check. Where a route does reach the container at request time, through
-`call.scope` or a scoped service, a test that calls it with [`testClient`](testing.md) is what finds a missing
-registration.
+So name what a service or a function needs wherever you can, with `class(ctor, deps)`, `factory(key, deps, fn)` and
+`inject(keys, fn)`. Where a route does reach the container at request time, a test that calls it with
+[`testClient`](testing.md) is what finds a missing registration.

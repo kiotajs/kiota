@@ -1,3 +1,4 @@
+import { isPromiseLike } from '../../di/guards.js';
 import type { Container, Scope } from '../../di/index.js';
 import type { HttpExchange, HttpEngine } from '../../engine/contract.js';
 import { ApplicationError } from '../../errors.js';
@@ -61,12 +62,24 @@ export async function runRequest(
 ): Promise<void> {
   const { container, engine } = context;
   const log = new RequestLogger(context.log);
-  await using scope = container
+  const scope = container
     .createScope()
     .value(engine.requestKey, exchange.request)
     .value(engine.responseKey, exchange.response)
     .value(RequestLoggerKey, log);
-  await new RequestRun(context, route, exchange, source, scope, log).finish();
+  try {
+    await new RequestRun(context, route, exchange, source, scope, log).finish();
+  } catch (error) {
+    await rethrow(error, scope);
+  }
+  await scope.dispose();
+}
+
+/** Throw `error` once `scope` is disposed, along with what that throws. Apart, since `using` is slow for each request. */
+async function rethrow(error: unknown, scope: Scope): Promise<never> {
+  // eslint-disable-next-line @typescript-eslint/no-unused-vars -- It is disposed.
+  await using _ = scope;
+  throw error;
 }
 
 /** One request on its way through the app: what each step of answering it shares. */
@@ -80,7 +93,7 @@ export class RequestRun {
   readonly #started = performance.now();
   readonly #trace: Trace;
   /** The streams that were returned, to close those never sent. */
-  readonly #streams = new Set<object>();
+  #streams: Set<object> | undefined;
   /** The handler's body as its schema returned it, and the status it was checked for. */
   #checked: { readonly status: number; readonly body: unknown } | undefined;
   /** What was thrown, answered or not. */
@@ -119,7 +132,7 @@ export class RequestRun {
         await this.#answer();
       } finally {
         // While the scope is open: a stream may read through its services.
-        this.#streams.forEach(closeUnread);
+        this.#streams?.forEach(closeUnread);
       }
     } catch (error) {
       await this.#leave(error);
@@ -133,7 +146,9 @@ export class RequestRun {
     this.#trace?.(
       `responded ${String(status)} in ${this.#elapsed().toFixed(1)}ms`,
     );
-    await this.#notify({ status, ...this.#thrown });
+    if (this.#context.onResponse.length > 0) {
+      await this.#notify({ status, ...this.#thrown });
+    }
   }
 
   /**
@@ -151,10 +166,20 @@ export class RequestRun {
    * inside the chain, so interceptors see a mismatch as the handler's error
    * (a transaction interceptor rolls back).
    */
-  async handled(value: unknown): Promise<unknown> {
-    const checked = await this.#checkResponse(this.returned(value));
+  handled(value: unknown): unknown {
+    const kept = this.returned(value);
+    return this.#hasSchemas ? this.#checkHandled(kept) : kept;
+  }
+
+  async #checkHandled(value: unknown): Promise<unknown> {
+    const checked = await this.#checkResponse(value);
     this.#checked = { status: this.#statusOf(checked), body: bodyOf(checked) };
     return checked;
+  }
+
+  /** Whether the route says what it responds, for its responses to be checked. */
+  get #hasSchemas(): boolean {
+    return this.#route.info?.responses !== undefined;
   }
 
   /**
@@ -164,16 +189,9 @@ export class RequestRun {
   async #answer(): Promise<void> {
     let value: unknown;
     try {
-      value = await this.#route.chain(this.#call, this);
-      // An interceptor may have answered with another body, or status.
-      const checked = this.#checked;
-      if (
-        checked === undefined ||
-        checked.body !== bodyOf(value) ||
-        checked.status !== this.#statusOf(value)
-      ) {
-        value = await this.#checkResponse(value);
-      }
+      value = this.#route.chain(this.#call, this);
+      if (isPromiseLike(value)) value = await value;
+      if (this.#hasSchemas) value = await this.#recheck(value);
       this.#assertSendable(value);
     } catch (error) {
       this.#thrown = { error };
@@ -183,6 +201,19 @@ export class RequestRun {
       this.#assertSendable(value);
     }
     await this.#send(value);
+  }
+
+  /** `value`, checked unless it is what `handled` checked: an interceptor may have answered with another body, or status. */
+  async #recheck(value: unknown): Promise<unknown> {
+    const checked = this.#checked;
+    if (
+      checked !== undefined &&
+      checked.body === bodyOf(value) &&
+      checked.status === this.#statusOf(value)
+    ) {
+      return value;
+    }
+    return this.#checkResponse(value);
   }
 
   /** Send `value`, what the request is answered with, unless the handler responds itself. */
@@ -366,9 +397,10 @@ export class RequestRun {
   /** Remember the readable stream `value` sends, if it does. */
   #keepStream(value: unknown): void {
     const body = bodyOf(value);
-    if (!isStream(body) || !isReadable(body) || this.#streams.has(body)) return;
+    if (!isStream(body) || !isReadable(body)) return;
+    if (this.#streams?.has(body)) return;
     holdError(body);
-    if (!(body instanceof Blob)) this.#streams.add(body);
+    if (!(body instanceof Blob)) (this.#streams ??= new Set()).add(body);
   }
 
   /** The status `value` is sent with. */

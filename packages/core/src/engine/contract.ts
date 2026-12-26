@@ -94,26 +94,30 @@ export interface HttpExchange extends BodyRequest {
   cut(): boolean;
 }
 
+/** That a route of the application's answers a request, as `HttpApp.match` found. */
+export interface HttpMatch {
+  /** The path parameters, decoded. */
+  readonly params: Readonly<Record<string, string>>;
+}
+
 /** The application, as an engine sees it. */
 export interface HttpApp {
   /**
-   * The path parameters of the route that answers a request, or `undefined`
-   * when none does, for an engine whose server has routes of its own too:
-   * those can answer it then.
+   * Whether a route answers a request: `undefined` when none does. For an
+   * engine whose server has routes of its own too: those can answer it then.
+   * Give what it returns to `handle`, which looks for the route otherwise.
    */
-  match(
-    method: string,
-    url: string,
-  ): Readonly<Record<string, string>> | undefined;
+  match(method: string, url: string): HttpMatch | undefined;
   /**
    * Answer a request, from its interceptors to its response hooks: with the
-   * route that matches it, or as `handleUnmatched` does.
+   * route that matches it, or as `handleUnmatched` does. `match` is what
+   * `match` returned for the same method and URL, if it was asked.
    *
    * Rejects with an error nothing in the application answered. Give it to
    * the server's own error handling, if it has any, and at the end to
    * `fail`.
    */
-  handle(exchange: HttpExchange): Promise<void>;
+  handle(exchange: HttpExchange, match?: HttpMatch): Promise<void>;
   /**
    * Answer a request without a route, even when one matches it: for what the
    * server's own routes and middleware left, or refused. The app's

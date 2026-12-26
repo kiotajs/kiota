@@ -136,6 +136,8 @@ export class Resolution {
     path: DependencyPath,
   ): unknown {
     if (provider.kind === 'value') return provider.value;
+    const built = this.#built(provider, scope);
+    if (built !== undefined) return built;
     const next = [
       ...path,
       { key, site: provider.site, lifetime: provider.lifetime },
@@ -164,6 +166,19 @@ export class Resolution {
   #assertOpen(scope: InstanceStore | undefined): void {
     this.root.assertOpen();
     scope?.assertOpen();
+  }
+
+  /**
+   * The instance of `provider` that most lookups find: cached, and not
+   * waited for by what is being built. `undefined` for any other.
+   */
+  #built(provider: FactoryProvider, scope: InstanceStore | undefined): unknown {
+    const { lifetime } = provider;
+    const store = lifetime === 'singleton' ? this.root : scope;
+    if (lifetime === 'transient' || store?.settling?.has(provider)) {
+      return undefined;
+    }
+    return store?.instances.get(provider);
   }
 
   /** The instance `store` cached for `provider`, built and cached on first use. */

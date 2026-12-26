@@ -146,7 +146,10 @@ function paramsOf(
   parts: readonly string[],
 ): Record<string, string> {
   const params: Record<string, string> = {};
-  for (const [index, segment] of segments.entries()) {
+  // Not over `entries()`, which makes an array for each segment.
+  for (let index = 0; index < segments.length; index += 1) {
+    const segment = segments[index];
+    if (segment === undefined) break;
     if (segment.kind === 'param') {
       params[segment.name] = decodeURIComponent(parts[index] ?? '');
     } else if (segment.kind === 'wildcard') {

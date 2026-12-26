@@ -1,5 +1,6 @@
 packages:
   - packages/*
+  - examples/*
 
 # The core's tests use @kiotajs/testing, which depends on the core. That
 # cycle is between dev dependencies only: no build or publish depends on it.

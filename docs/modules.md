@@ -94,8 +94,7 @@ try {
 }
 ```
 
-[Application structure](application-structure.md) shows a complete module, with its handlers and test, laid out in
-files.
+[The library example](../examples/library/README.md) has a module for each of its features, laid out in files.
 
 ## Contributions from several modules
 

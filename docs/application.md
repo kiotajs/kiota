@@ -2,21 +2,15 @@
 
 > **Packages:** `@kiotajs/core`, and an engine such as `@kiotajs/express`
 
-`Application` turns the [DI container](di/README.md) into an HTTP server: it owns a container, gives each request its
-own scope, runs your routes through interceptors, and closes everything again on shutdown. It doesn't serve HTTP
-itself. An engine does that: `ExpressEngine` serves an application with Express 5, `FastifyEngine` with Fastify 5,
-`NodeEngine` with the server of Node.js alone, and any server can take their place by implementing `HttpEngine` (see
-[Writing an engine](engines.md)).
-
-The core has no dependencies and imports no framework, so an app on another engine doesn't install Express.
-`packages/core/test/entry-points.test.ts` keeps it that way.
+An `Application` holds your routes and services. An engine serves it. This page creates one, chooses its engine, and sets
+up the HTTP server under it.
 
 ## Create and start an application
 
 Create an `Application` with the engine that serves it, add routes (here through a [module](modules.md)), and start it:
 
 ```ts
-import { Application, type Module } from '@kiotajs/core';
+import { Application, inject, type Module } from '@kiotajs/core';
 import { ExpressEngine } from '@kiotajs/express';
 
 class Greeter {
@@ -28,8 +22,9 @@ class Greeter {
 // A module: the services and routes of one feature.
 const greetings: Module = (app) => {
   app.container.class(Greeter);
-  app.get('/hello/:name', ({ params, scope }) =>
-    scope.get(Greeter).greet(params.name),
+  app.get(
+    '/hello/:name',
+    inject([Greeter], (greeter, { params }) => greeter.greet(params.name)),
   );
 };
 
@@ -49,42 +44,70 @@ await app.stop();
 any free port, which suits tests. [Lifecycle](lifecycle.md) covers what `start` and `stop` do in full, and how to stop
 gracefully.
 
-## Configure the application
-
-`new Application(engine, options?)` takes these options:
-
-| Option               | Type                | Default           | Description                                                                                                                                                                                                   |
-| -------------------- | ------------------- | ----------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `container`          | `Container`         | a new container   | The container to use. The application disposes it on stop.                                                                                                                                                    |
-| `stopTimeout`        | `number`            | `10_000`          | Milliseconds `stop` waits for requests in flight before closing their connections; `Infinity` for no limit.                                                                                                   |
-| `bodyLimit`          | `number \| string`  | `'1mb'`           | The largest [request body](requests.md#the-body-limit) the application reads; a route's own `bodyLimit` replaces it.                                                                                          |
-| `config`             | `ConfigSources`     | `process.env`     | Where `app.config` reads configuration from: one source, or a list merged in order.                                                                                                                           |
-| `log`                | `Logger`            | `consoleLogger()` | Where the app reports; `app.log`, and `LoggerKey` in the container.                                                                                                                                           |
-| `onResponseMismatch` | `'throw' \| 'warn'` | `'throw'`         | What a response that doesn't match its schema does: fail the request, or log a warning and go out as it is (see [Check responses against their schemas](responses.md#check-responses-against-their-schemas)). |
-
-Settings of your own, such as a database URL, come from [Configuration](configuration.md).
+`new Application(engine, options?)` takes [options](reference.md#new-applicationengine-options), such as its logger, where
+it reads configuration from, and the largest body it accepts. Settings of your own, such as a database URL, come from
+[Configuration](configuration.md).
 
 ## Choose an engine
 
-| Engine          | Package              | Serves the app with                                                                        |
-| --------------- | -------------------- | ------------------------------------------------------------------------------------------ |
-| `ExpressEngine` | `@kiotajs/express`   | Express 5, over real HTTP. See [Express engine](express.md).                               |
-| `FastifyEngine` | `@kiotajs/fastify`   | Fastify 5, over real HTTP. See [Fastify engine](fastify.md).                               |
-| `NodeEngine`    | `@kiotajs/core/node` | The HTTP server of Node.js, and nothing else. See [Node engine](node.md).                  |
-| `TestEngine`    | `@kiotajs/testing`   | Nothing: requests are calls in memory. See [Testing](testing.md#testing-without-a-server). |
+| Engine                        | Package              | Serves the app with                                                                        |
+| ----------------------------- | -------------------- | ------------------------------------------------------------------------------------------ |
+| [`NodeEngine`](node.md)       | `@kiotajs/core/node` | The HTTP server of Node.js, and nothing else.                                              |
+| [`ExpressEngine`](express.md) | `@kiotajs/express`   | Express 5, for its middleware and the code you already have.                               |
+| [`FastifyEngine`](fastify.md) | `@kiotajs/fastify`   | Fastify 5, for its plugins.                                                                |
+| `TestEngine`                  | `@kiotajs/testing`   | Nothing: requests are calls in memory. See [Testing](testing.md#testing-without-a-server). |
 
-The core's types name no engine, so handlers, interceptors and modules run on any. Code that needs the engine's own
-request or response takes it from the request's scope under the engine's key, such as `ExpressRequestKey` (see
-[The engine's own objects](handlers.md#the-engines-own-objects)). What else an engine has, such as the Express app, is on
-the engine: `app.engine.express`.
+An application moves between them without a change to its routes: paths, [bodies](requests.md#reading-the-body),
+[responses](responses.md#return-a-value) and [errors](errors.md) are the application's own, and behave the same on each. So
+begin with `NodeEngine`, and change the engine when you need a framework's middleware or plugins. The core's types name no
+engine, and only code that takes [the engine's own objects](handlers.md#the-engines-own-objects) is tied to one.
 
-Choose Express for its middleware and the code you already have, and Fastify for its plugins, such as
-[`@fastify/websocket`](https://github.com/fastify/fastify-websocket) or
-[`@fastify/multipart`](https://github.com/fastify/fastify-multipart). `NodeEngine` suits an application that needs
-neither. An application behaves the same on each, so you can change your mind.
+To serve an application with anything else, see [Writing an engine](engines.md).
 
-## What's next
+## The HTTP server
 
-- [Routing](routing.md): add routes and groups.
-- [Modules and plugins](modules.md): split the application into features.
-- [Application structure](application-structure.md): a whole feature, end to end.
+Every engine but `TestEngine` listens on a server of Node.js: `engine.server` on `NodeEngine` and `ExpressEngine`, from
+when it listens until it stops, and `engine.fastify.server` on `FastifyEngine`.
+
+**Behind a load balancer**, `keepAliveTimeout` should be longer than the balancer's own idle timeout, or the balancer may
+send a request on a connection that Node.js is closing. Set it in an [`onReady`](lifecycle.md#lifecycle-hooks) hook, or
+with Fastify's option of that name:
+
+```ts
+import { Application } from '@kiotajs/core';
+import { NodeEngine } from '@kiotajs/core/node';
+
+const app = new Application(new NodeEngine());
+app.onReady(() => {
+  const { server } = app.engine;
+  if (server !== undefined) server.keepAliveTimeout = 65_000;
+});
+await app.start();
+console.log(app.engine.server?.keepAliveTimeout); // 65000
+await app.stop();
+```
+
+**For HTTPS**, or any server you make yourself, pass `createServer` to `NodeEngine` or `ExpressEngine`. The engine calls it
+once as it starts, with the listener for the app's requests, and listens on what it returns. `FastifyEngine` takes
+Fastify's own `https` option, with the same `key` and `cert`.
+
+```ts no-run
+import { readFileSync } from 'node:fs';
+import { createServer } from 'node:https';
+import { Application } from '@kiotajs/core';
+import { NodeEngine } from '@kiotajs/core/node';
+
+const engine = new NodeEngine({
+  createServer: (listener) =>
+    createServer(
+      { key: readFileSync('key.pem'), cert: readFileSync('cert.pem') },
+      listener,
+    ),
+});
+await new Application(engine).start({ port: 443 });
+```
+
+**A WebSocket library** attaches to the server in an `onReady` hook, or handles its `upgrade` events. Those connections are
+the library's: no interceptor or route sees them. `stop` waits for them until its timeout, then closes them, so close them
+in an `onStopping` hook to stop at once. On Fastify, [`@fastify/websocket`](fastify.md#routes-of-your-own) does this for
+you.

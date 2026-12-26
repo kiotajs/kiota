@@ -29,10 +29,70 @@ describe('The request view on the call', () => {
         ({ get }) => get ?? [],
       ),
     );
-    expect(getters[0]).toHaveLength(6);
+    expect(getters[0]).toHaveLength(3);
     getters[1]?.forEach((getter, i) => {
       expect(getter).toBe(getters[0]?.[i]);
     });
+  });
+
+  const body = z.object({ name: z.string() });
+
+  it('keeps what an interceptor put on it, on a route with schemas too', async () => {
+    const engine = new FakeEngine();
+    const user = (call: Call) => ({
+      user: (call as Call & { user?: string }).user,
+      path: call.path,
+      page: call.query.get('page'),
+    });
+    await using app = new Application(engine)
+      .intercept((call, next) => {
+        Object.assign(call, { user: 'ada', path: '/changed' });
+        Object.defineProperty(call, 'query', {
+          value: new URLSearchParams('page=9'),
+        });
+        return next.handle(call);
+      })
+      .get('/plain', user)
+      .post('/checked', { body }, user);
+    await app.start();
+
+    const seen = { user: 'ada', path: '/changed', page: '9' };
+    expect((await engine.send('GET', '/plain?page=2')).body).toEqual(seen);
+    const checked = await engine.send('POST', '/checked', { name: 'Ada' });
+    expect(checked.body).toEqual(seen);
+  });
+
+  it.each([
+    ['a Proxy of it', (call: Call) => new Proxy(call, {})],
+    [
+      'an object that inherits from it',
+      (call: Call) => Object.create(call) as Call,
+    ],
+    ['a copy of it', (call: Call) => ({ ...call })],
+  ])('can be passed on as %s', async (_name, wrap) => {
+    const engine = new FakeEngine();
+    const read = ({ method, query, headers, signal, input }: Call) => ({
+      method,
+      page: query.get('page'),
+      user: headers.get('x-user'),
+      aborted: signal.aborted,
+      input,
+    });
+    await using app = new Application(engine)
+      .intercept((call, next) => next.handle(wrap(call)))
+      .get('/plain', read)
+      .post('/checked', { body }, read);
+    await app.start();
+
+    const headers = { 'x-user': 'ada' };
+    const seen = { page: '2', user: 'ada', aborted: false };
+    expect(
+      (await engine.send('GET', '/plain?page=2', undefined, headers)).body,
+    ).toEqual({ ...seen, method: 'GET', input: {} });
+    expect(
+      (await engine.send('POST', '/checked?page=2', { name: 'Ada' }, headers))
+        .body,
+    ).toEqual({ ...seen, method: 'POST', input: { body: { name: 'Ada' } } });
   });
 
   it('reads method, path, params, query and headers through the engine', async () => {
