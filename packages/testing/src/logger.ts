@@ -1,5 +1,6 @@
 import {
   consoleLogger,
+  logMethods,
   type LogFields,
   type LogLevel,
   type Logger,
@@ -84,23 +85,13 @@ export function testLogger(options: TestLoggerOptions = {}): TestLogger {
   const printer = print === false ? undefined : consoleLogger({ level: print });
   const isLevelEnabled = (level: LogLevel): boolean =>
     levels.indexOf(level) >= lowest;
-  const record =
-    (level: LogLevel) =>
-    (
-      ...line: [message: string] | [fields: LogFields, message: string]
-    ): void => {
-      if (!isLevelEnabled(level)) return;
-      const [fields, message] = line.length === 1 ? [{}, line[0]] : line;
-      entries.push({ level, message, fields });
-      printer?.[level](fields, message);
-    };
   return {
     entries,
-    trace: record('trace'),
-    debug: record('debug'),
-    info: record('info'),
-    warn: record('warn'),
-    error: record('error'),
+    ...logMethods((level, fields, message) => {
+      if (!isLevelEnabled(level)) return;
+      entries.push({ level, message, fields });
+      printer?.[level](fields, message);
+    }),
     isLevelEnabled,
     lines: (level) =>
       entries

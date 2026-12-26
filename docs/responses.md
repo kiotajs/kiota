@@ -230,6 +230,7 @@ mismatch does:
 - `'warn'` logs the mismatch to [`app.log`](logging.md) and sends the failing body as it is, fields the schema doesn't
   list included. It never fails a request: a body the check can't handle is logged too. Use it while you add schemas to
   an app that already has clients.
+- **A function** `(error, body, call) => ...` decides for each mismatch, [as below](#decide-for-each-mismatch).
 
 ```ts
 import { z } from 'zod';
@@ -285,6 +286,47 @@ What is checked:
 
 Each checked response costs a walk to its JSON form and a run of the schema. Where that matters, on a route that sends
 very large lists, say, document the status without a schema (`{ description }`).
+
+### Decide for each mismatch
+
+Both have a cost in production. `'warn'` can send a field nobody was to see, and `'throw'` answers a `500` for an order
+that was saved, so the client may place it again. A function chooses for each: it gets the `ResponseValidationError`, the
+body as the client would have got it, and the call. Throw the error to fail the request, or return what to send instead:
+a body, which keeps the response's status and headers, a `reply(...)`, or nothing, for no body. What it returns isn't
+checked, so name the fields it sends rather than spread the body:
+
+```ts
+import { z } from 'zod';
+import { Application, reply } from '@kiotajs/core';
+import { TestEngine, testLogger } from '@kiotajs/testing';
+
+const Order = z.object({ id: z.string(), total: z.number() });
+// Typed `unknown`, as data from outside the code is.
+const saved = (): unknown => ({ id: 'o1', total: '25', costPrice: 9 });
+
+const log = testLogger();
+const engine = new TestEngine();
+const app = new Application(engine, {
+  log,
+  onResponseMismatch: (error, body, call) => {
+    // Nothing was changed: fail, and the client can ask again.
+    if (call.method === 'GET') throw error;
+    // The work is done: say so, with nothing but the id.
+    call.log.error({ err: error }, 'A saved change had a wrong response');
+    return { id: (body as { id?: unknown }).id };
+  },
+}).post('/orders', { responses: { 201: Order } }, () => reply(201, saved()));
+try {
+  await app.start();
+  const { status, body } = await engine.post('/orders');
+  console.log(status, body); // 201 { id: 'o1' }
+} finally {
+  await app.stop();
+}
+```
+
+`call.route` tells routes apart, by `path` or by what their `docs` say. A body the check can't handle fails the request,
+as with `'throw'`.
 
 ### The content type
 
@@ -343,3 +385,33 @@ Hooks run once the response is complete (for a handler that responds itself, whe
 away), in the order added, before the request's scope is disposed, so they can still resolve from `call.scope`. The
 response is out by then, so a hook can't change it, and an error a hook throws is written to the app's
 [log](logging.md) once the other hooks have run.
+
+## Answer 304 when nothing changed
+
+`etag()` is an interceptor for what clients read again and again, such as a product catalog. It sends each `200` answer
+to a `GET` with an `ETag`, a hash of the body. A client that sends the tag back in `If-None-Match`, as browsers do on
+their own, gets a `304` without the body while it is the same:
+
+```ts
+import { Application, etag } from '@kiotajs/core';
+import { TestEngine } from '@kiotajs/testing';
+
+const engine = new TestEngine();
+const app = new Application(engine).group('/products', (products) => {
+  products.intercept(etag()).get('/', () => [{ id: 1, title: 'T-shirt' }]);
+});
+try {
+  await app.start();
+  const first = await engine.get('/products');
+  const again = await engine.get('/products', {
+    headers: { 'if-none-match': String(first.headers.etag) },
+  });
+  console.log(first.status, again.status); // 200 304
+} finally {
+  await app.stop();
+}
+```
+
+The handler still runs, so this saves the transfer and not the work. A reply with an `etag` header of its own keeps it,
+such as one made of a version column. A stream or a `Blob` gets no tag, since the interceptor would have to read it.
+Set another status than `200` with `reply(...)` here: the interceptor doesn't see one set on the engine's response.

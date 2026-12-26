@@ -2,7 +2,8 @@ import { BODILESS } from '../../http/encode.js';
 import { isJsonType } from '../../http/headers.js';
 import { isReply, Reply, type ResponseHeaders } from '../../http/reply.js';
 import { toJsonValue } from '../../http/json-value.js';
-import type { Logger } from '../log.js';
+import { HttpError } from '../../http/problem.js';
+import type { Call } from './call.js';
 import { isStream } from '../../http/stream.js';
 import {
   check,
@@ -14,14 +15,30 @@ import type { ResponseSpec, RouteResponses } from './contract.js';
 /**
  * What the app does with a body that doesn't match the schema its route's
  * `responses` give: `'throw'` (the default) fails the request with
- * `ResponseValidationError`; `'warn'` logs it and sends the body as it is.
+ * `ResponseValidationError`; `'warn'` logs it and sends the body as it is;
+ * a function decides for each one.
  * A body that matches is sent as the schema returns it either way.
  */
-export type ResponseMismatch = 'throw' | 'warn';
+export type ResponseMismatch = 'throw' | 'warn' | ResponseMismatchHandler;
+
+/**
+ * Decides what goes out in place of a body that doesn't match its schema.
+ * It gets the error, the body as the client would have got it (its JSON
+ * value), and the call, whose `method` and `route` say what was asked for.
+ * What it returns is sent unchecked: a body, with the status and headers
+ * the response had, a `reply(...)`, or nothing, for no body. Throw `error`
+ * to fail the request, as `'throw'` does.
+ */
+export type ResponseMismatchHandler = (
+  error: ResponseValidationError,
+  body: unknown,
+  call: Call,
+) => unknown;
 
 /**
  * A response didn't match the schema its route gives for its status, and
- * the app's `onResponseMismatch` isn't `'warn'`. It fails the request like
+ * the app's `onResponseMismatch` isn't `'warn'`, or is a function that got
+ * it. Thrown, it fails the request like
  * any error the handler throws: a `500` that is logged and tells the client
  * nothing about the schema, unless an exception handler answers it.
  */
@@ -57,38 +74,37 @@ export class ResponseValidationError extends Error {
  * route doesn't document with a schema.
  */
 export class ResponseChecker {
-  constructor(
-    private readonly mode: ResponseMismatch,
-    private readonly log: Logger,
-  ) {}
+  constructor(private readonly mode: ResponseMismatch) {}
 
   /**
    * Check `value`, about to be sent with `status`, and return what to send:
    * with a body that passes, the schema's output in its place (its defaults
    * and transforms applied, and unknown fields dropped by a schema that
    * drops them, such as `z.object`); otherwise `value` itself, with
-   * `'warn'`.
+   * `'warn'`, or what the app's function gives in its place.
    */
   async check(
     value: unknown,
     status: number,
     responses: RouteResponses,
     route: string,
+    call: Call,
   ): Promise<unknown> {
     const schema = schemaOf(responses[status]);
     if (schema === undefined) return value;
+    let sent: unknown;
     let issues: readonly ValidationIssue[];
     try {
-      const sent = toJsonBody(isReply(value) ? value.body : value);
+      sent = toJsonBody(isReply(value) ? value.body : value);
       if (sent === skip) return value;
       const result = await check(sent, schema);
       if (!('issues' in result)) return withBody(value, result.value);
       issues = result.issues;
     } catch (error) {
       // The check itself failed (a body JSON can't hold, a schema that
-      // throws): an error in throw mode, never a failed request in warn.
-      if (this.mode === 'throw') throw error;
-      this.log.warn(
+      // throws): never a failed request in warn, an error otherwise.
+      if (this.mode !== 'warn') throw error;
+      call.log.warn(
         { err: error },
         `${route} sent ${String(status)}; its body could not be checked`,
       );
@@ -96,8 +112,16 @@ export class ResponseChecker {
     }
     const error = new ResponseValidationError(route, status, issues);
     if (this.mode === 'throw') throw error;
-    this.log.warn(error.message);
-    return value;
+    if (this.mode === 'warn') {
+      call.log.warn(error.message);
+      return value;
+    }
+    const instead = await this.mode(error, sent, call);
+    if (instead instanceof HttpError) throw instead;
+    if (isReply(instead)) return instead;
+    return isReply(value)
+      ? new Reply(value.status, instead, value.headers)
+      : new Reply(undefined, instead);
   }
 }
 

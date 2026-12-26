@@ -1,4 +1,4 @@
-import type { Container, Key } from '../../di/index.js';
+import type { Container } from '../../di/index.js';
 import type { ApplicationAddress } from '../address.js';
 import type { ConfigKey } from '../config.js';
 import type { Logger } from '../log.js';
@@ -49,15 +49,6 @@ export interface ApplicationSetup extends RouteGroup {
    * setting can each register it.
    */
   config(key: ConfigKey<unknown>): this;
-  /**
-   * Name a key that an interceptor gives each request's scope with
-   * `call.scope.value`, such as the signed-in user, as the module that adds
-   * the interceptor knows it. `start` then counts the key as provided by
-   * every request scope, so a scoped service that depends on it, or an alias
-   * to it, isn't reported as missing it. The engine's request and response
-   * keys are always counted. Declaring a key twice is harmless.
-   */
-  declareScopeValue(key: Key): this;
   /**
    * Run `hook` as the app starts: once the configuration is read, the
    * container built and the routes handed to the engine, before the

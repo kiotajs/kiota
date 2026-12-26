@@ -25,6 +25,8 @@ export interface Route {
   readonly exceptions: readonly ExceptionHandlers[];
   /** The largest body it reads, in bytes; `undefined` for the app's limit. */
   readonly bodyLimit: number | undefined;
+  /** The scope values declared where they apply, outermost first: the app's, then each group's. */
+  readonly scopeKeys: readonly ReadonlySet<Key>[];
 }
 
 /**
@@ -41,6 +43,8 @@ export interface GroupState {
   readonly exceptions: readonly ExceptionHandlers[];
   /** What it passes on to its routes, the enclosing groups' included. */
   readonly options: GroupOptions;
+  /** The scope values declared where they apply, outermost first; its own are last. */
+  readonly scopeKeys: readonly Set<Key>[];
 }
 
 /** The state of a group inside `outer`, or the app's own, which is in none. */
@@ -54,6 +58,7 @@ export function newGroupState(
     interceptors: [...(outer?.interceptors ?? []), []],
     exceptions: [new ExceptionHandlers(), ...(outer?.exceptions ?? [])],
     options,
+    scopeKeys: [...(outer?.scopeKeys ?? []), new Set()],
   };
 }
 
@@ -62,6 +67,8 @@ export interface Host {
   /** The app, for what a module adds that isn't a route. */
   app(): ApplicationSetup;
   add(route: Route): void;
+  /** Count `key` as one that some request scopes provide. */
+  declare(key: Key): void;
   /** Throw if the app started: it can't `action` any more. */
   assertConfiguring(action: string): void;
 }
@@ -101,35 +108,78 @@ export class RouteTable {
 
 /**
  * Throw if a route, or the app's own interceptors (which also run for
- * unmatched requests), name a key that `container` doesn't have and that
- * isn't one of `scopeKeys`: a handler or interceptor with `service`, or
- * a service a function takes with `inject`.
+ * unmatched requests), name a key that nothing provides: a handler or
+ * interceptor with `service`, or a service a function takes with `inject`.
+ * The container has it, or `always` does (what each request's scope
+ * holds), or it is a scope value declared where the handler or interceptor
+ * was added, or around it.
+ *
+ * Follows what those services name in turn, for a value that is declared
+ * (one of `declared`), but only in groups the route isn't in. The rest of
+ * what is wrong between services is for `container.build` to say.
  */
-export function assertKeysRegistered(
+export function assertKeysProvided(
   routes: readonly Route[],
-  appInterceptors: readonly InterceptorLike[],
+  app: GroupState,
   container: Container,
-  scopeKeys: readonly Key[] = [],
+  always: readonly Key[],
+  declared: ReadonlySet<Key>,
 ): void {
   const missing = new Set<string>();
-  const present = new Set<Key>(scopeKeys);
-  const need = (key: Key): void => {
-    if (!present.has(key) && !container.has(key)) {
-      missing.add(describeKey(key));
+  const elsewhere = new Set<string>();
+  const check = (
+    value: unknown,
+    provided: ReadonlySet<Key>,
+    user: string,
+  ): void => {
+    const keys =
+      value instanceof ServiceRef ? [value.key] : injectedKeys(value);
+    for (const key of keys) {
+      const lacking = container.unregistered(key, provided);
+      if (lacking.has(key) && !declared.has(key)) missing.add(describeKey(key));
+      for (const one of lacking) {
+        if (!declared.has(one)) continue;
+        const through = one === key ? '' : ` (for ${describeKey(key)})`;
+        elsewhere.add(`${user} needs ${describeKey(one)}${through}`);
+      }
     }
   };
-  const check = (value: unknown): void => {
-    if (value instanceof ServiceRef) need(value.key);
-    else injectedKeys(value).forEach(need);
+  /**
+   * Check `handler` with every value of `scopeKeys`, and each list of
+   * interceptors with those declared up to its level.
+   */
+  const checkAll = (
+    user: string,
+    scopeKeys: readonly ReadonlySet<Key>[],
+    interceptors: readonly (readonly InterceptorLike[])[],
+    handler?: HandlerLike,
+  ): void => {
+    const provided = (level?: number): ReadonlySet<Key> =>
+      new Set([
+        ...always,
+        ...scopeKeys.slice(0, level).flatMap((keys) => [...keys]),
+      ]);
+    if (handler !== undefined) check(handler, provided(), user);
+    interceptors.forEach((list, level) => {
+      if (list.length === 0) return;
+      const here = provided(level + 1);
+      for (const interceptor of list) check(interceptor, here, user);
+    });
   };
-  appInterceptors.forEach(check);
-  for (const route of routes) {
-    check(route.handler);
-    route.interceptors.flat().forEach(check);
+  checkAll('An interceptor of the app', app.scopeKeys, app.interceptors);
+  for (const { method, path, handler, interceptors, scopeKeys } of routes) {
+    // The app's own interceptors are checked above.
+    const own = interceptors.map((list, level) => (level === 0 ? [] : list));
+    checkAll(`${method} ${path.text}`, scopeKeys, own, handler);
   }
   if (missing.size > 0) {
     throw new ApplicationError(
       `Routes use services that are not registered: ${[...missing].join(', ')}.`,
+    );
+  }
+  if (elsewhere.size > 0) {
+    throw new ApplicationError(
+      `Scope values are used where no interceptor provides them:\n${[...elsewhere].map((line) => `  - ${line}\n`).join('')}Each is declared with declareScopeValue in a group, which counts for that group's routes only. Move the route into the group, or add the interceptor and the declaration where both apply.`,
     );
   }
 }

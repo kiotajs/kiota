@@ -1,4 +1,4 @@
-import type { AbstractConstructor } from '../../di/index.js';
+import type { AbstractConstructor, Key } from '../../di/index.js';
 import type { JoinPath, RouteParams } from '../../http/params.js';
 import type { ProblemOptions } from '../../http/problem.js';
 import type { HttpMethod } from '../../http/request.js';
@@ -73,11 +73,23 @@ export interface RouteGroup<Prefix extends string = ''> {
    */
   intercept(interceptor: InterceptorLike): this;
   /**
+   * Name a key that an interceptor gives each request's scope with
+   * `call.scope.value`, such as the signed-in user. Declare it where the
+   * interceptor is added: `start` then counts the key as provided for the
+   * routes here (in a group, the group's and those of the groups in it), so
+   * their handlers and interceptors, and the scoped services these name, can
+   * need it. It refuses a route elsewhere that does, which would fail on
+   * each request. The engine's request and response keys are always
+   * counted. Declaring a key twice is harmless.
+   */
+  declareScopeValue(key: Key): this;
+  /**
    * Run a module now, to add its services, routes and interceptors. In a
    * group, the module's routes, interceptors and exception handlers go
    * into the group: they take its prefix, its documentation and its
    * interceptors, such as one that puts an admin API's OpenAPI document
-   * behind authentication. Everything else the module adds (services,
+   * behind authentication; the scope values it declares are the group's too.
+   * Everything else the module adds (services,
    * configuration, hooks) is the app's, wherever it is installed.
    */
   install(module: Module): this;

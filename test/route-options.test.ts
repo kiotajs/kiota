@@ -31,6 +31,10 @@ describe('The route-options codemod', () => {
       "app.get(\n  '/a',\n  { query: Page },\n  // Says hello.\n  () => 'x',\n);",
     ],
     [
+      "app.get('/', home, { ...shared, docs, ...more });",
+      "app.get('/', { ...shared, docs, ...more }, home);",
+    ],
+    [
       "app.get('/a', () => { inner.get('/b', b, { docs }); }, { body });",
       "app.get('/a', { body }, () => { inner.get('/b', { docs }, b); });",
     ],
@@ -54,9 +58,10 @@ describe('The route-options codemod', () => {
     const text = [
       "app.get('/', home, options);",
       "axios.post('/a', data, { headers });",
-      "app.get('/', home, { ...shared, docs });",
+      "app.get('/', home, { ...shared });",
+      "axios.post('/a', data, { ...shared, headers });",
     ].join('\n');
-    expect(moveOptions(text)).toEqual({ text, unsure: [1, 2, 3] });
+    expect(moveOptions(text)).toEqual({ text, unsure: [1, 2, 3, 4] });
   });
 
   it('changes the files it is given, and says what it did', () => {

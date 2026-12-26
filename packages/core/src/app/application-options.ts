@@ -52,7 +52,9 @@ export interface ApplicationOptions {
    * `responses` give for the status. Defaults to `'throw'`: the request
    * fails with `ResponseValidationError`, as if the handler had thrown it,
    * so nothing the schema doesn't allow goes out. `'warn'` logs it to `log`
-   * and sends the body as it is, unlisted fields included.
+   * and sends the body as it is, unlisted fields included. A function
+   * (`ResponseMismatchHandler`) decides for each one: throw the error it
+   * gets, or return what to send instead.
    * A body that matches is sent as the schema returns it either way:
    * defaults and transforms applied, and fields a `z.object` doesn't list
    * dropped, so they can't leak. The body is checked as the client gets it,

@@ -136,17 +136,13 @@ class Profile implements Handler {
 }
 
 const engine = new TestEngine();
-const app = new Application(engine)
-  // Tells `start` that each request's scope will have it.
-  .declareScopeValue(CurrentUser)
-  .group('/me', (me) => {
-    me.intercept(service(Authenticate))
-      .get('/', service(Profile))
-      .get(
-        '/greeting',
-        ({ scope }) => `Hello, ${scope.get(CurrentUser).name}!`,
-      );
-  });
+const app = new Application(engine).group('/me', (me) => {
+  me.intercept(service(Authenticate))
+    // Tells `start` that these routes' requests will have it.
+    .declareScopeValue(CurrentUser)
+    .get('/', service(Profile))
+    .get('/greeting', ({ scope }) => `Hello, ${scope.get(CurrentUser).name}!`);
+});
 try {
   app.container
     .class(Authenticate)
@@ -163,10 +159,18 @@ try {
 }
 ```
 
-Put the interceptor on the app, or on the group of routes whose handlers need the value, rather than on each route: a
-handler that asks for the user on a route without the interceptor fails on every request with `NotRegisteredError`,
-which `start` can't see coming, since the value only exists while a request runs. `app.declareScopeValue(key)` says that
-requests will have the key, so that `start` accepts the scoped services and `inject` functions that name it. The handler must be `scoped` (or
+The value only exists while a request runs, so `declareScopeValue(key)` tells `start` which requests will have it. Call
+it where you add the interceptor. On a group, it counts for that group's routes and those of the groups in it; on the
+app, for every route. `start` then refuses a route elsewhere whose `inject`, `service(key)` or interceptors need the
+value, themselves or through the services they name, since it would fail on every request:
+
+```text
+Scope values are used where no interceptor provides them:
+  - GET /greeting needs Token(CurrentUser)
+```
+
+It can't see what a handler asks for as it runs, with `call.scope.get(CurrentUser)`: on a route without the interceptor
+that fails with `NotRegisteredError`. The handler must be `scoped` (or
 resolve the value from `call.scope`), since a singleton is built once, outside any request. Forget it, and `start` fails
 with a `ContainerBuildError` that says to make the handler scoped.
 

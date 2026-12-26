@@ -14,6 +14,7 @@ export {
   LoggerKey,
   RequestLoggerKey,
   consoleLogger,
+  logMethods,
   withLogFields,
 } from './log.js';
 export { StopSignalKey } from './stop-signal.js';
@@ -26,9 +27,11 @@ export type {
 } from './log.js';
 export { ServiceRef, service } from './request/service.js';
 export { inject } from './request/inject.js';
+export { etag } from './request/etag.js';
 export {
   ResponseValidationError,
   type ResponseMismatch,
+  type ResponseMismatchHandler,
 } from './request/responses.js';
 export { ValidationError } from '../http/schema.js';
 export type {
