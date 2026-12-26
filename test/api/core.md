@@ -643,6 +643,10 @@ export declare function inject<
   R,
 >(keys: K, fn: (...args: [...Injected<K>, ...A]) => R): (...args: A) => R;
 
+export declare function logMethods(
+  write: (level: LogLevel, fields: LogFields, message: string) => void,
+): Pick<Logger, LogLevel>;
+
 export declare function mergeConfig(sources: ConfigSources): ConfigSource;
 
 export declare function readConfig<T>(

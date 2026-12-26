@@ -11,7 +11,7 @@ The container holds the logger under the `LoggerKey` key, so services can depend
 
 It defaults to `consoleLogger()`, which writes to `console`, in tests too, so a request that fails with a `500` says
 why. Pass `log` to `new Application` to use another: a [`testLogger()`](testing.md#checking-the-log) in tests, to keep
-them quiet and check what was logged, or [pino](#pino), which fits as it is.
+them quiet and check what was logged, [pino](#pino), which fits as it is, or [another library](#another-library).
 
 ## A logger per request
 
@@ -233,4 +233,33 @@ await app.start({ port: 3000 });
 app.container.get(Mailer).send('ada@example.com');
 await app.stop();
 console.log(lines); // [ 'info Listening on http://127.0.0.1:3000 {}', 'info Mail sent {"to":"ada@example.com"}' ]
+```
+
+## Another library
+
+`logMethods(write)` makes the five methods of a logger from one function, which gets each line's level, fields (`{}`
+when it has none) and message. Use it for a library that takes its arguments another way, or to change the lines of
+another logger. Add `isLevelEnabled` so that tracing costs nothing when it is off, and `child` if the library has its
+own; without one, `call.addLogFields` adds the fields to each line.
+
+```ts
+import { logMethods, type Logger } from '@kiotajs/core';
+
+// A library that takes the message first.
+const lines: string[] = [];
+const library = {
+  log: (level: string, message: string, data: object) =>
+    void lines.push(`${level} ${message} ${JSON.stringify(data)}`),
+};
+
+const log: Logger = {
+  ...logMethods((level, fields, message) => {
+    if (log.isLevelEnabled?.(level)) library.log(level, message, fields);
+  }),
+  isLevelEnabled: (level) => level !== 'trace' && level !== 'debug',
+};
+
+log.info({ orderId: 7 }, 'Order placed');
+log.debug('Not written');
+console.log(lines); // [ 'info Order placed {"orderId":7}' ]
 ```

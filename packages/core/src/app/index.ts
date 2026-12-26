@@ -14,6 +14,7 @@ export {
   LoggerKey,
   RequestLoggerKey,
   consoleLogger,
+  logMethods,
   withLogFields,
 } from './log.js';
 export { StopSignalKey } from './stop-signal.js';

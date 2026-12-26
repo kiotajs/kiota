@@ -24,8 +24,7 @@ export interface LogMethod {
 /**
  * Where the application and its engine write what they have to report,
  * such as the address they listen on and errors no one else can answer.
- * A pino logger is one as it is; wrap another library in an object of these
- * methods to use it.
+ * A pino logger is one as it is; `logMethods` makes one of another library.
  *
  * Fields come before the message, as in pino, and an error is the field
  * `err`: `log.error({ err: error }, 'Sending the invoice failed')`.
@@ -67,15 +66,25 @@ export const RequestLoggerKey: Token<Logger> = new Token<Logger>(
 /** What a `LogMethod` is called with. */
 type Line = [message: string] | [fields: LogFields, message: string];
 
-/** The fields and the message of `line`. */
-function partsOf(line: Line): [LogFields, string] {
-  return line.length === 1 ? [{}, line[0]] : line;
-}
-
-/** A logger's methods, each made by `method`. */
-function methods(
-  method: (level: LogLevel) => (...line: Line) => void,
+/**
+ * The methods of a `Logger`, each giving `write` its level and the line's
+ * fields and message, with `{}` for a line without fields: to make a
+ * logger of another library, or one around another logger.
+ *
+ * @example
+ * const log: Logger = logMethods((level, fields, message) => {
+ *   winston.log(level, message, fields);
+ * });
+ */
+export function logMethods(
+  write: (level: LogLevel, fields: LogFields, message: string) => void,
 ): Pick<Logger, LogLevel> {
+  const method =
+    (level: LogLevel): LogMethod =>
+    (...line: Line) => {
+      if (line.length === 1) write(level, {}, line[0]);
+      else write(level, line[0], line[1]);
+    };
   return {
     trace: method('trace'),
     debug: method('debug'),
@@ -99,8 +108,7 @@ export function withLogFields(log: Logger, fields: LogFields): Logger {
  */
 function addFields(log: Logger, fields: LogFields): Logger {
   return {
-    ...methods((level) => (...line) => {
-      const [own, message] = partsOf(line);
+    ...logMethods((level, own, message) => {
       log[level]({ ...fields, ...own }, message);
     }),
     isLevelEnabled: (level) => levelEnabled(log, level),
@@ -184,8 +192,8 @@ export function consoleLogger(options: ConsoleLoggerOptions = {}): Logger {
   }
   const enabled = (at: LogLevel): boolean => logLevels.indexOf(at) >= from;
   return {
-    ...methods((at) => (...line) => {
-      if (enabled(at)) writeToConsole(at, ...partsOf(line));
+    ...logMethods((at, fields, message) => {
+      if (enabled(at)) writeToConsole(at, fields, message);
     }),
     isLevelEnabled: enabled,
   };
