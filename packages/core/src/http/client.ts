@@ -47,7 +47,7 @@ export class TrustedProxies {
   readonly #addresses: BlockList | undefined;
 
   /** Throws an `ApplicationError` for an entry that names no address or network. */
-  constructor(trusted: readonly string[] = []) {
+  constructor(trusted: readonly string[]) {
     // Unknown: plain JavaScript can pass anything, and `true` elsewhere.
     const given: unknown = trusted;
     if (!Array.isArray(given)) {

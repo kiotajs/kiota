@@ -80,6 +80,9 @@ its own and returns the typed value: `const { PORT } = await readConfig(z.object
 services or hooks, not while it installs, since they are read at `start`. kiota doesn't load `.env` files: Node's
 `--env-file` does.
 
+The application's `trustProxy` option can wait for the settings: give it a [function of the
+container](requests.md#the-clients-address).
+
 ## Structured settings and layered sources
 
 A source holds any values, not only strings, so settings parsed from a JSON file fit as they are. The `config` option

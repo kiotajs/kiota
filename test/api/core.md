@@ -39,7 +39,8 @@ export interface ApplicationOptions {
   readonly container?: Container;
   readonly stopTimeout?: number;
   readonly bodyLimit?: number | string;
-  readonly trustProxy?: readonly string[];
+  readonly trustProxy?:
+    readonly string[] | ((container: Resolver) => readonly string[]);
   readonly config?: ConfigSources;
   readonly log?: Logger;
   readonly onResponseMismatch?: ResponseMismatch;

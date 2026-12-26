@@ -79,7 +79,8 @@ export class Application<E extends HttpEngine = HttpEngine>
   readonly #lifecycle: Lifecycle;
   readonly #onResponse: ResponseHook[] = [];
   readonly #bodyLimit: number;
-  readonly #proxies: TrustedProxies;
+  /** The proxies, or what makes them once the container is built. */
+  readonly #proxies: () => TrustedProxies;
   readonly #configSource: ConfigSources;
   readonly #config: ConfigEntry[] = [];
   /** Every declared scope value, the app's and its groups'. */
@@ -115,7 +116,13 @@ export class Application<E extends HttpEngine = HttpEngine>
       dispose: () => this.container.dispose(),
     });
     this.#bodyLimit = parseBodyLimit(options.bodyLimit ?? BODY_LIMIT);
-    this.#proxies = new TrustedProxies(options.trustProxy);
+    const { trustProxy = [] } = options;
+    if (typeof trustProxy === 'function') {
+      this.#proxies = () => new TrustedProxies(trustProxy(this.container));
+    } else {
+      const proxies = new TrustedProxies(trustProxy);
+      this.#proxies = () => proxies;
+    }
     this.#onMismatch = checkMismatch(options.onResponseMismatch ?? 'throw');
     this.#configSource = options.config ?? process.env;
     this.container
@@ -264,7 +271,7 @@ export class Application<E extends HttpEngine = HttpEngine>
         onResponse: this.#onResponse,
         log: this.log,
         responses: new ResponseChecker(this.#onMismatch),
-        proxies: this.#proxies,
+        proxies: this.#proxies(),
       },
       routes,
       {

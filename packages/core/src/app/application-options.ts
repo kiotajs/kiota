@@ -1,4 +1,4 @@
-import type { Container } from '../di/index.js';
+import type { Container, Resolver } from '../di/index.js';
 import type { ConfigSources } from './config.js';
 import type { Logger } from './log.js';
 import type { ResponseMismatch } from './request/responses.js';
@@ -30,8 +30,14 @@ export interface ApplicationOptions {
    * headers say; anybody else's are ignored. So the proxy must set each of
    * them, or remove it: what it passes on from the client counts too.
    * Defaults to none.
+   *
+   * For a list that comes from the configuration, give a function of the
+   * container, such as `(container) => container.get(Settings).PROXIES`. It
+   * runs once as the app starts, when the container is built and before the
+   * start hooks.
    */
-  readonly trustProxy?: readonly string[];
+  readonly trustProxy?:
+    readonly string[] | ((container: Resolver) => readonly string[]);
   /**
    * Where `app.config` reads configuration from. Defaults to `process.env`;
    * pass an object in tests, such as `{ DATABASE_URL: 'memory:' }`, or a
