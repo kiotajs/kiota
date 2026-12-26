@@ -1,5 +1,22 @@
 # @kiotajs/openapi
 
+## 0.14.0
+
+### Patch Changes
+
+- [#75](https://github.com/kiotajs/kiota/pull/75) [`913f59c`](https://github.com/kiotajs/kiota/commit/913f59cb66025ece2ee60c1b26eed8c0558f0d38) Thanks [@augusito](https://github.com/augusito)! - Fix what a review of the whole source found:
+
+  - On Fastify, a request whose handler rejected with `undefined` (`Promise.reject()`) was never answered, nor logged. It is a `500` now.
+  - On Express, a handler that threw `undefined`, `null` or another falsy value, `'route'` or `'router'` passed the request on to later middleware, or a `404`, and nothing was logged. It is a `500` now.
+  - On Fastify, response hooks get the error of a stream whose first chunk is an object.
+  - `{ override: true }` is refused after `container.build()`, `app.start()` or `getAll()` too, as it was after `get()`.
+  - An OpenAPI document gives a named string schema (`z.string().meta({ id })`) as `text/plain`, as it is sent, and describes routes whose paths differ only in parameter names as one path, with the first one's names.
+  - `engineChecks` has a check that a thrown value that is no `Error` is reported.
+
+- [#73](https://github.com/kiotajs/kiota/pull/73) [`d63eb93`](https://github.com/kiotajs/kiota/commit/d63eb9363de4120472ed13518c9b949773e4b13d) Thanks [@augusito](https://github.com/augusito)! - Tidy the internals and the doc comments. Nothing changes in how they behave.
+- Updated dependencies [[`413b41d`](https://github.com/kiotajs/kiota/commit/413b41dcc13d7646a648aad9b4bcd61579e141c4), [`413b41d`](https://github.com/kiotajs/kiota/commit/413b41dcc13d7646a648aad9b4bcd61579e141c4), [`74f34b2`](https://github.com/kiotajs/kiota/commit/74f34b2c137d70a0dcbb12a5ed9792647bdebf37), [`4befc39`](https://github.com/kiotajs/kiota/commit/4befc394b01f1cc93afcc4f9b2e7d5a16fc6fc0e), [`413b41d`](https://github.com/kiotajs/kiota/commit/413b41dcc13d7646a648aad9b4bcd61579e141c4), [`913f59c`](https://github.com/kiotajs/kiota/commit/913f59cb66025ece2ee60c1b26eed8c0558f0d38), [`d63eb93`](https://github.com/kiotajs/kiota/commit/d63eb9363de4120472ed13518c9b949773e4b13d), [`939d494`](https://github.com/kiotajs/kiota/commit/939d49436393c24136c91094395ede3f7bc5f36e)]:
+  - @kiotajs/core@0.14.0
+
 ## 0.13.0
 
 ### Minor Changes
