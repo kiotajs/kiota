@@ -164,7 +164,7 @@ type Shared = Pick<
   | 'addLogFields'
   | 'readBody'
   | 'readRawBody'
->;
+> & { readonly [GIVEN]?: CallHeaders | undefined };
 
 /**
  * The call for one request, with the headers it gives the response. It asks
@@ -182,6 +182,7 @@ export function makeCall(
   let body: Promise<unknown> | undefined;
   let raw: Promise<Uint8Array> | undefined;
   const shared: Shared = {
+    [GIVEN]: headers,
     route,
     scope,
     log,
@@ -245,6 +246,17 @@ function hasGetter(
  */
 const SOURCE = Symbol('kiota.callSource');
 
+/**
+ * Where a call keeps the headers `setHeader` and `appendHeader` gave: a
+ * member like any other, so that `{ ...call }` has it too.
+ */
+const GIVEN = Symbol('kiota.callHeaders');
+
+/** The value `call.setHeader` gave the header `name`, in lower case, if it did. */
+export function givenHeader(call: Call, name: string): string | undefined {
+  return (call as Partial<RequestCall>)[GIVEN]?.get(name);
+}
+
 /*
  * The members that are only read from the request when asked for. Every call
  * shares these getters: with getters of its own, as an object literal would
@@ -272,6 +284,7 @@ function getter(read: (source: CallSource) => unknown): PropertyDescriptor {
  */
 class RequestCall implements Call {
   declare readonly [SOURCE]: CallSource;
+  readonly [GIVEN]?: CallHeaders | undefined;
   readonly method: string;
   readonly path: string;
   readonly params: Params;
@@ -295,6 +308,7 @@ class RequestCall implements Call {
     shared: Shared,
     input: CallInput,
   ) {
+    this[GIVEN] = shared[GIVEN];
     this.method = request.method;
     this.path = request.path;
     this.params = request.params;

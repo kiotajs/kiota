@@ -291,7 +291,7 @@ very large lists, say, document the status without a schema (`{ description }`).
 
 Both have a cost in production. `'warn'` can send a field nobody was to see, and `'throw'` answers a `500` for an order
 that was saved, so the client may place it again. A function chooses for each: it gets the `ResponseValidationError`, the
-body as the client would have got it, and the call. Throw the error to fail the request, or return what to send instead:
+body as the client would have got it, and the call. Throw (or return) the error to fail the request, or return what to send instead:
 a body, which keeps the response's status and headers, a `reply(...)`, or nothing, for no body. What it returns isn't
 checked, so name the fields it sends rather than spread the body:
 
@@ -412,6 +412,6 @@ try {
 }
 ```
 
-The handler still runs, so this saves the transfer and not the work. A reply with an `etag` header of its own keeps it,
-such as one made of a version column. A stream or a `Blob` gets no tag, since the interceptor would have to read it.
+The handler still runs, so this saves the transfer and not the work. An `etag` header of your own is kept, from a
+`reply` or `call.setHeader`, such as one made of a version column. A stream or a `Blob` gets no tag, since the interceptor would have to read it.
 Set another status than `200` with `reply(...)` here: the interceptor doesn't see one set on the engine's response.

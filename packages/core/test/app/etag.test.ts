@@ -60,6 +60,8 @@ describe('etag', () => {
         ETag: '"7"',
         'cache-control': 'max-age=5',
         'content-language': 'en',
+        'content-location': '/products/7',
+        'content-security-policy': "default-src 'none'",
       });
     expect((await ask(versioned)).headers).toMatchObject({ etag: '"7"' });
     const again = await ask(versioned, { 'if-none-match': 'W/"7"' });
@@ -67,7 +69,52 @@ describe('etag', () => {
     expect(again.headers).toEqual({
       etag: '"7"',
       'cache-control': 'max-age=5',
+      'content-location': '/products/7',
+      'content-security-policy': "default-src 'none'",
     });
+  });
+
+  it.each<[string, HandlerLike]>([
+    [
+      'the call',
+      (call) => {
+        call.setHeader('ETag', '"7"');
+        return 'v7';
+      },
+    ],
+    [
+      'a copy of the call',
+      (call) => {
+        ({ ...call }).setHeader('ETag', '"7"');
+        return 'v7';
+      },
+    ],
+  ])('keeps a tag set on %s', async (_what, handler) => {
+    const first = await ask(handler);
+    expect(first).toMatchObject({ status: 200, body: 'v7' });
+    const again = await ask(handler, { 'if-none-match': '"7"' });
+    expect(again.status).toBe(304);
+    for (const { headers } of [first, again]) {
+      expect(new Headers(headers as Record<string, string>).get('etag')).toBe(
+        '"7"',
+      );
+    }
+  });
+
+  it('sees a tag through a copy of the call an interceptor passed on', async () => {
+    const engine = new FakeEngine();
+    await using app = new Application(engine)
+      .intercept((call, next) => next.handle({ ...call }))
+      .intercept(etag())
+      .get('/', (call) => {
+        call.setHeader('etag', '"7"');
+        return 'v7';
+      });
+    await app.start();
+    const headers = { 'if-none-match': '"7"' };
+    expect((await engine.send('GET', '/', undefined, headers)).status).toBe(
+      304,
+    );
   });
 
   it.each<[string, HandlerLike, string?]>([
