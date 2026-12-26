@@ -124,13 +124,11 @@ async function readBytes(
   limit: number,
 ): Promise<Buffer | undefined> {
   if (bytes === undefined) return undefined;
-  const chunks: Uint8Array[] = [];
-  let size = 0;
+  const chunks = new Chunks();
   try {
     for await (const chunk of bytes) {
-      size += chunk.length;
-      if (size > limit) break;
-      chunks.push(chunk);
+      chunks.add(chunk);
+      if (chunks.size > limit) break;
     }
   } catch (cause) {
     // The client went away, or sent what a decoder can't read.
@@ -139,16 +137,54 @@ async function readBytes(
       new HttpError(400, 'The request body could not be read.', { cause })
     );
   }
-  if (size > limit) {
+  if (chunks.size > limit) {
     throw new HttpError(
       413,
       `The request body is larger than ${String(limit)} bytes.`,
     );
   }
-  const [first] = chunks;
-  return first !== undefined && chunks.length === 1
-    ? asBuffer(first)
-    : Buffer.concat(chunks, size);
+  return chunks.toBuffer();
+}
+
+/** How many chunks in a row are merged into one, when they are small. */
+const RUN = 256;
+/** The average size, in bytes, from which merging chunks saves too little. */
+const LARGE = 1024;
+
+/**
+ * The chunks of a body so far. The client decides how small they are, down
+ * to a byte each, and each takes some 200 bytes of memory beside its own. So
+ * small ones are merged as they come: a body takes memory for its size, which
+ * the limit bounds, and not for how many chunks it came in.
+ */
+class Chunks {
+  /** How many bytes they have together. */
+  size = 0;
+  readonly #chunks: Uint8Array[] = [];
+  /** How many at the end of `#chunks` came since the last run, and their bytes. */
+  #run = 0;
+  #runSize = 0;
+
+  add(chunk: Uint8Array): void {
+    this.size += chunk.length;
+    this.#chunks.push(chunk);
+    this.#run += 1;
+    this.#runSize += chunk.length;
+    if (this.#run < RUN) return;
+    if (this.#runSize < RUN * LARGE) {
+      const run = this.#chunks.splice(-RUN);
+      this.#chunks.push(Buffer.concat(run, this.#runSize));
+    }
+    this.#run = 0;
+    this.#runSize = 0;
+  }
+
+  toBuffer(): Buffer {
+    const [first] = this.#chunks;
+    return first !== undefined && this.#chunks.length === 1
+      ? asBuffer(first)
+      : Buffer.concat(this.#chunks, this.size);
+  }
 }
 
 /** `bytes` as a `Buffer`, sharing its memory. */

@@ -1,3 +1,6 @@
+import { setImmediate } from 'node:timers/promises';
+import { setFlagsFromString } from 'node:v8';
+import { runInNewContext } from 'node:vm';
 import { describe, expect, it } from 'vitest';
 import { ApplicationError } from '../../src/errors.js';
 import {
@@ -126,6 +129,48 @@ describe('RequestBody', () => {
     expect(given).toBe(3);
     expect(await body('[1,2]', JSON_TYPE, 5).value()).toEqual([1, 2]);
   });
+
+  it('puts a body together from chunks of any size', async () => {
+    const text = JSON.stringify({ a: 'é'.repeat(300_000) });
+    const bytes = Buffer.from(text);
+    for (const size of [1, 700, 5_000]) {
+      const chunks = function* (): Generator<Uint8Array> {
+        for (let at = 0; at < bytes.length; at += size) {
+          yield bytes.subarray(at, at + size);
+        }
+      };
+      const raw = await body({ bytes: chunks() }).raw();
+      expect(raw.equals(bytes)).toBe(true);
+    }
+  });
+
+  // Bun and Deno don't give the collector this way.
+  it.skipIf('Bun' in globalThis || 'Deno' in globalThis)(
+    'lets go of small chunks as they come',
+    async () => {
+      setFlagsFromString('--expose-gc');
+      const collectGarbage = runInNewContext('gc') as () => void;
+      let alive = 0;
+      let most = 0;
+      const freed = new FinalizationRegistry(() => (alive -= 1));
+      async function* small(): AsyncGenerator<Uint8Array> {
+        for (let sent = 1; sent <= 5_000; sent += 1) {
+          const chunk = Buffer.from(' ');
+          freed.register(chunk, undefined);
+          alive += 1;
+          yield chunk;
+          if (sent % 1_000 !== 0) continue;
+          collectGarbage();
+          // Finalizers run in a task of their own.
+          await setImmediate();
+          await setImmediate();
+          most = Math.max(most, alive);
+        }
+      }
+      expect((await body({ bytes: small() }).raw()).length).toBe(5_000);
+      expect(most).toBeLessThan(1_000);
+    },
+  );
 
   it('refuses what is not JSON in UTF-8, or not an object or an array', async () => {
     const malformed = [400, 'The request body is not valid JSON.'];
