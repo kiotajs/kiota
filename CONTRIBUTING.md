@@ -24,6 +24,8 @@ pnpm run check
 | `pnpm run test:node`      | Build, then run the docs examples on plain Node.js, and test the example app      |
 | `pnpm run check:packages` | Build, then check each package as it would be published, and its public API       |
 | `pnpm run api`            | Build, then record the public API in `test/api/`, after a change that you meant   |
+| `pnpm run website`        | Serve the documentation website locally, reloading as you edit `docs/`            |
+| `pnpm run build:website`  | Build the website into `website/dist/`, failing on a link to a page that is gone  |
 | `pnpm run check`          | Everything above, as CI runs it                                                   |
 | `pnpm changeset`          | Describe your change for the changelog (see [`.changeset`](.changeset/README.md)) |
 
@@ -103,6 +105,9 @@ with `await using`.
 - `docs/`: the documentation, one page per topic, with the container's pages in `docs/di/`; `test/docs-links.test.ts`
   checks its links, and `test/docs.test.ts` type-checks and runs every example in it and in the README, and
   `test/docs-node.mjs` runs them on plain Node.js (both find them with `test/docs-examples.mjs`)
+- `website/`: the documentation website, made by [VitePress](https://vitepress.dev) from the same files in `docs/`.
+  `index.md` is its home page. Its sidebar is read from `docs/README.md`, so a new page goes there. Links stay as GitHub
+  needs them: `.vitepress/pages.ts` turns them into the website's, and links to code into links to GitHub
 - `benchmarks/`: `pnpm run bench` times requests through `TestEngine` and lookups in the container, and
   `pnpm run bench:server` measures what a request over HTTP costs each engine, beside its framework alone. Run them
   before and after a change to the request path. They aren't part of CI, whose machines are too noisy
@@ -113,6 +118,8 @@ with `await using`.
 - `.github/workflows/release.yml` keeps a "Version packages" pull request open on `main` and publishes to npm when it is
   merged. The checks and the build run in jobs that can only read; the job that may publish only sends the tarballs they
   made
+- `.github/workflows/website.yml` publishes the website to GitHub Pages with each release, so that it describes the
+  version on npm. Run it by hand to publish a fix to the docs sooner
 - `renovate.json`: dependency updates with [Renovate](https://docs.renovatebot.com), weekly, holding back the versions
   the packages support on purpose (peer ranges, Node, `@types/node`)
 - `SECURITY.md`: how to report a vulnerability privately

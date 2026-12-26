@@ -12,6 +12,8 @@
     "examples/*/src",
     "examples/*/test",
     "test",
+    "website/.vitepress/*.ts",
+    "website/.vitepress/theme/*.ts",
     "*.config.ts"
   ]
 }

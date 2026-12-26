@@ -31,6 +31,7 @@ it('Links in the documentation lead to a page and a heading that exist', () => {
     'docs/**/*.md',
     'packages/*/README.md',
     'examples/*/README.md',
+    'website/*.md',
   ].flatMap((pattern) => globSync(pattern, { cwd: root }));
   expect(pages.length).toBeGreaterThan(20);
 
