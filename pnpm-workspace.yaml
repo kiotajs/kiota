@@ -1,10 +1,16 @@
 packages:
   - packages/*
   - examples/*
+  - website
 
 # The core's tests use @kiotajs/testing, which depends on the core. That
 # cycle is between dev dependencies only: no build or publish depends on it.
 ignoreWorkspaceCycles: true
+
+# No dependency's install script runs, and pnpm asks for each to be named.
+allowBuilds:
+  # Only makes its command start faster.
+  esbuild: false
 
 # Supply-chain guards. A version must be a day old before pnpm installs it,
 # and pnpm refuses one published with weaker trust evidence (for example,

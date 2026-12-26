@@ -1,0 +1,106 @@
+import { readFileSync } from 'node:fs';
+import { resolve } from 'node:path';
+import { fileURLToPath } from 'node:url';
+import { defineConfig } from 'vitepress';
+import { resolveLinks, rewrites, sidebar, slugify } from './pages.js';
+
+const root = fileURLToPath(new URL('../..', import.meta.url))
+  .replaceAll('\\', '/')
+  .replace(/\/$/, '');
+
+const { version } = JSON.parse(
+  readFileSync(resolve(root, 'packages/core/package.json'), 'utf8'),
+) as { version: string };
+
+// Where the website is served. The deploy workflow sets both from the
+// repository's Pages settings, so a custom domain needs no change here.
+const origin = process.env.SITE_ORIGIN ?? 'https://kiotajs.github.io';
+const base = `${(process.env.SITE_BASE ?? '/kiota').replace(/\/$/, '')}/`;
+
+const description =
+  'A typed HTTP framework for Node.js, with a scope for every request.';
+
+export default defineConfig({
+  title: 'kiota',
+  description,
+  lang: 'en',
+  base,
+  cleanUrls: true,
+  // The pages stay in docs/, where GitHub shows them too.
+  srcDir: root,
+  srcExclude: [
+    '!(docs|website|examples)/**',
+    '*.md',
+    'examples/*/!(README.md)',
+  ],
+  outDir: resolve(root, 'website/dist'),
+  rewrites,
+  // Links to an application the reader runs, as in "Creating a project".
+  ignoreDeadLinks: 'localhostLinks',
+  sitemap: { hostname: `${origin}${base}` },
+  head: [
+    ['link', { rel: 'icon', type: 'image/svg+xml', href: `${base}logo.svg` }],
+    ['meta', { property: 'og:type', content: 'website' }],
+    ['meta', { property: 'og:site_name', content: 'kiota' }],
+  ],
+  transformHead: ({ title, description: summary }) => [
+    ['meta', { property: 'og:title', content: title }],
+    ['meta', { property: 'og:description', content: summary }],
+  ],
+  markdown: {
+    anchor: { slugify },
+    config: (md) => {
+      resolveLinks(md, root);
+    },
+  },
+  vite: {
+    publicDir: resolve(root, 'website/public'),
+    plugins: [
+      {
+        // The pages are outside website/, so Vite can't find Vue from them.
+        // What renders them to HTML runs in website/, where Node.js does.
+        name: 'vue-of-the-website',
+        enforce: 'pre',
+        resolveId: (id, _importer, { ssr }) =>
+          ssr === true && /^vue(\/server-renderer)?$/.test(id)
+            ? { id, external: true }
+            : undefined,
+      },
+    ],
+  },
+  themeConfig: {
+    logo: '/logo.svg',
+    nav: [
+      { text: 'Docs', link: '/getting-started', activeMatch: '^/(?!$)' },
+      {
+        text: `v${version}`,
+        items: [
+          {
+            text: 'Changelog',
+            link: 'https://github.com/kiotajs/kiota/blob/main/packages/core/CHANGELOG.md',
+          },
+          {
+            text: 'Releases',
+            link: 'https://github.com/kiotajs/kiota/releases',
+          },
+          {
+            text: 'Contributing',
+            link: 'https://github.com/kiotajs/kiota/blob/main/CONTRIBUTING.md',
+          },
+        ],
+      },
+    ],
+    sidebar: sidebar(root),
+    outline: [2, 3],
+    search: { provider: 'local' },
+    editLink: {
+      pattern: 'https://github.com/kiotajs/kiota/edit/main/:path',
+      text: 'Edit this page on GitHub',
+    },
+    socialLinks: [
+      { icon: 'github', link: 'https://github.com/kiotajs/kiota' },
+      { icon: 'npm', link: 'https://www.npmjs.com/package/@kiotajs/core' },
+    ],
+    footer: { message: 'Released under the MIT License.' },
+  },
+});

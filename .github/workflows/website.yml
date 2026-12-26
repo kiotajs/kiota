@@ -1,0 +1,62 @@
+name: Website
+
+# Publishes the documentation website (website/) to GitHub Pages with each
+# release, so that it describes the version on npm: only a release changes
+# the changelog. Run it by hand to publish what is on main now.
+#
+# It needs Pages turned on, with "GitHub Actions" as the source (Settings >
+# Pages), and is skipped until then.
+
+on:
+  push:
+    branches: [main]
+    paths: [packages/core/CHANGELOG.md]
+  workflow_dispatch:
+
+permissions: {}
+
+concurrency:
+  group: website
+  cancel-in-progress: false
+
+jobs:
+  build:
+    if: >-
+      github.repository == 'kiotajs/kiota' && github.ref == 'refs/heads/main'
+      && github.event.repository.has_pages
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      pages: read # where the website is served
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v6
+        with:
+          node-version: '26'
+          package-manager-cache: false
+      - uses: pnpm/action-setup@v6
+      - run: pnpm install --frozen-lockfile
+      - uses: actions/configure-pages@v6
+        id: pages
+      - run: pnpm run build:website
+        env:
+          SITE_ORIGIN: ${{ steps.pages.outputs.origin }}
+          SITE_BASE: ${{ steps.pages.outputs.base_path }}
+      - uses: actions/upload-pages-artifact@v5
+        with:
+          path: website/dist
+
+  deploy:
+    needs: build
+    runs-on: ubuntu-latest
+    permissions:
+      pages: write
+      id-token: write # proves to Pages which workflow deploys
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+    steps:
+      - uses: actions/deploy-pages@v5
+        id: deployment

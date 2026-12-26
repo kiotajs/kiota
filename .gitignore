@@ -7,4 +7,6 @@ coverage/
 .DS_Store
 test/.docs/
 test/.docs-node/
+website/.vitepress/cache/
+website/.vitepress/.temp/
 *.tgz

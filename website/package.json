@@ -1,0 +1,16 @@
+{
+  "name": "kiota-website",
+  "private": true,
+  "description": "The documentation website, made from docs/",
+  "license": "MIT",
+  "type": "module",
+  "scripts": {
+    "dev": "vitepress dev",
+    "build": "vitepress build",
+    "preview": "vitepress preview"
+  },
+  "devDependencies": {
+    "vitepress": "^1.6.4",
+    "vue": "^3.5.13"
+  }
+}

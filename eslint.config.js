@@ -104,7 +104,16 @@ const layerOrder = {
 };
 
 export default tseslint.config(
-  { ignores: ['**/dist/', 'coverage/', 'test/.docs/', 'test/.docs-node/'] },
+  {
+    ignores: [
+      '**/dist/',
+      'coverage/',
+      'test/.docs/',
+      'test/.docs-node/',
+      'website/.vitepress/cache/',
+      'website/.vitepress/.temp/',
+    ],
+  },
   eslint.configs.recommended,
   tseslint.configs.strictTypeChecked,
   {

@@ -8,6 +8,7 @@ import { join } from 'node:path';
 export function docFiles(root) {
   return [
     'README.md',
+    'website/index.md',
     'packages/core/README.md',
     'packages/express/README.md',
     'packages/fastify/README.md',
