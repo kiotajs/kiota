@@ -17,7 +17,6 @@ export declare class Application<E extends HttpEngine = HttpEngine>
   get stopSignal(): AbortSignal;
   routes(): readonly RouteInfo[];
   config(key: ConfigKey<unknown>): this;
-  declareScopeValue(key: Key): this;
   onStart(hook: LifecycleHook): this;
   onReady(hook: ReadyHook): this;
   onStopping(hook: LifecycleHook): this;
@@ -51,7 +50,6 @@ export interface ApplicationSetup extends RouteGroup {
   readonly log: Logger;
   readonly stopSignal: AbortSignal;
   config(key: ConfigKey<unknown>): this;
-  declareScopeValue(key: Key): this;
   onStart(hook: LifecycleHook): this;
   onReady(hook: ReadyHook): this;
   onStopping(hook: LifecycleHook): this;
@@ -446,7 +444,13 @@ export interface ResponseInfo {
   readonly duration: number;
 }
 
-export type ResponseMismatch = 'throw' | 'warn';
+export type ResponseMismatch = 'throw' | 'warn' | ResponseMismatchHandler;
+
+export type ResponseMismatchHandler = (
+  error: ResponseValidationError,
+  body: unknown,
+  call: Call,
+) => unknown;
 
 export type ResponseSpec =
   | StandardSchema
@@ -491,6 +495,7 @@ export interface RouteDoc {
 export interface RouteGroup<Prefix extends string = ''> {
   readonly prefix: Prefix extends '' ? string : Prefix;
   intercept(interceptor: InterceptorLike): this;
+  declareScopeValue(key: Key): this;
   install(module: Module): this;
   route<Path extends string, R>(
     method: HttpMethod,
@@ -636,6 +641,8 @@ export interface ValueOptions extends OverrideOptions {
 }
 
 export declare function consoleLogger(options?: ConsoleLoggerOptions): Logger;
+
+export declare function etag(): InterceptorFunction;
 
 export declare function inject<
   const K extends readonly Key[],

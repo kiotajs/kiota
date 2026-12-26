@@ -29,7 +29,11 @@ import { CallKey } from './request/call.js';
 import type { RouteInfo } from './request/contract.js';
 import { Dispatcher } from './request/dispatcher.js';
 import type { ResponseHook } from './request/handlers.js';
-import { ResponseChecker, type ResponseMismatch } from './request/responses.js';
+import {
+  ResponseChecker,
+  type ResponseMismatch,
+  type ResponseMismatchHandler,
+} from './request/responses.js';
 import { StopSignalKey } from './stop-signal.js';
 import { RouteBuilder } from './routing/route-builder.js';
 import type {
@@ -39,7 +43,7 @@ import type {
 } from './routing/module.js';
 import {
   RouteTable,
-  assertKeysRegistered,
+  assertKeysProvided,
   newGroupState,
   type GroupState,
 } from './routing/table.js';
@@ -76,6 +80,7 @@ export class Application<E extends HttpEngine = HttpEngine>
   readonly #bodyLimit: number;
   readonly #configSource: ConfigSources;
   readonly #config: ConfigEntry[] = [];
+  /** Every declared scope value, the app's and its groups'. */
   readonly #scopeKeys = new Set<Key>();
   readonly #onMismatch: ResponseMismatch;
 
@@ -87,6 +92,9 @@ export class Application<E extends HttpEngine = HttpEngine>
         app: () => this,
         add: (route) => {
           this.#table.add(route);
+        },
+        declare: (key) => {
+          this.#scopeKeys.add(key);
         },
         assertConfiguring: (action) => {
           this.#lifecycle.assertConfiguring(action);
@@ -132,12 +140,6 @@ export class Application<E extends HttpEngine = HttpEngine>
     // Modules that share a setting can each ask for it.
     if (this.#config.some((entry) => entry.key === key)) return this;
     this.#config.push({ key, schema: key.schema, section: key.section });
-    return this;
-  }
-
-  declareScopeValue(key: Key): this {
-    this.#lifecycle.assertConfiguring('declare a scope value');
-    this.#scopeKeys.add(key);
     return this;
   }
 
@@ -213,20 +215,21 @@ export class Application<E extends HttpEngine = HttpEngine>
     );
     for (const [key, value] of config) this.container.value(key, value);
     this.#trace(() => `Read ${String(config.size)} configuration entries`);
-    const scopeKeys = [
+    // What every request's scope has.
+    const always = [
       this.engine.requestKey,
       this.engine.responseKey,
       RequestLoggerKey,
       CallKey,
-      ...this.#scopeKeys,
     ];
-    assertKeysRegistered(
+    assertKeysProvided(
       this.#table.routes,
-      this.#state.interceptors.flat(),
+      this.#state,
       this.container,
-      scopeKeys,
+      always,
+      this.#scopeKeys,
     );
-    await this.container.build({ scopeKeys });
+    await this.container.build({ scopeKeys: [...always, ...this.#scopeKeys] });
     this.#trace(() => 'Built the container');
     return this.#dispatcher();
   }
@@ -255,7 +258,7 @@ export class Application<E extends HttpEngine = HttpEngine>
         container: this.container,
         onResponse: this.#onResponse,
         log: this.log,
-        responses: new ResponseChecker(this.#onMismatch, this.log),
+        responses: new ResponseChecker(this.#onMismatch),
       },
       routes,
       {
@@ -275,7 +278,8 @@ export class Application<E extends HttpEngine = HttpEngine>
 /** `mode`, if it is a `ResponseMismatch`. */
 function checkMismatch(mode: unknown): ResponseMismatch {
   if (mode === 'warn' || mode === 'throw') return mode;
+  if (typeof mode === 'function') return mode as ResponseMismatchHandler;
   throw new ApplicationError(
-    `onResponseMismatch must be 'throw' or 'warn', not ${String(mode)}.`,
+    `onResponseMismatch must be 'throw', 'warn' or a function, not ${String(mode)}.`,
   );
 }

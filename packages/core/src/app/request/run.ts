@@ -376,6 +376,7 @@ export class RequestRun {
       this.#statusOf(value),
       info.responses,
       `${info.method} ${info.path}`,
+      this.#call,
     );
   }
 

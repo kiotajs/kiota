@@ -110,3 +110,32 @@ function takenAsOne(
     { sites: sitesOf(path) },
   );
 }
+
+/**
+ * The keys that resolving `key` in a scope with `provided` would ask for and
+ * not find, following what registrations name as `checkGraph` does.
+ */
+export function unregistered(
+  registry: Registry,
+  key: Key,
+  provided: ReadonlySet<Key>,
+): ReadonlySet<Key> {
+  const lacking = new Set<Key>();
+  const seen = new Set<Key>();
+  const follow = (next: Key): void => {
+    if (seen.has(next) || provided.has(next)) return;
+    seen.add(next);
+    const found = registry.lookup(next, undefined);
+    if (found === undefined) {
+      lacking.add(next);
+      return;
+    }
+    const each = found.kind === 'multi' ? found.providers : [found];
+    for (const one of each) {
+      if (one.kind === 'alias') follow(one.target);
+      else if (one.kind === 'factory') one.deps?.forEach(follow);
+    }
+  };
+  follow(key);
+  return lacking;
+}
