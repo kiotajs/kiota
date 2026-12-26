@@ -1,4 +1,4 @@
-import { inject, reply, type Module } from '@kiotajs/core';
+import { etag, inject, reply, type Module } from '@kiotajs/core';
 import { z } from 'zod';
 import { Database } from '../database.ts';
 import { librarianOnly, signedIn } from '../members/auth.ts';
@@ -25,6 +25,8 @@ export const books: Module = (app) => {
     .exception(BookNotFoundError, 404)
     .group('/books', { docs: { tags: ['books'] } }, (group) => {
       group
+        // A client that has the answer already gets a 304, until a book changes.
+        .intercept(etag())
         .get(
           '/',
           {
