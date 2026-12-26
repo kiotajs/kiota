@@ -17,6 +17,7 @@ import type {
   ValueOptions,
 } from './types.js';
 import { buildContainer } from './build.js';
+import { unregistered } from './graph.js';
 
 /**
  * A typed dependency injection container, with no dependencies of its own.
@@ -218,6 +219,16 @@ export class Container extends BaseResolver {
   async build(options: BuildOptions = {}): Promise<void> {
     const failures = await buildContainer(this.#resolution, options);
     if (failures.length > 0) throw new ContainerBuildError(failures);
+  }
+
+  /**
+   * The keys that `key` needs, itself included, that are neither registered
+   * nor in `provided`, as far as registrations name what they need.
+   *
+   * @internal
+   */
+  unregistered(key: Key, provided: ReadonlySet<Key>): ReadonlySet<Key> {
+    return unregistered(this.#resolution.registry, key, provided);
   }
 
   /**

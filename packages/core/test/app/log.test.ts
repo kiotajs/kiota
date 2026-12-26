@@ -5,6 +5,7 @@ import {
   HttpError,
   LoggerKey,
   consoleLogger,
+  logMethods,
   reply,
   type Logger,
 } from '../../src/index.js';
@@ -215,5 +216,24 @@ describe('Server errors answered by an exception handler', () => {
 
     expect((await engine.send('GET', '/boom')).status).toBe(502);
     expect(logged).toEqual([[{ err: error }, 'A request failed']]);
+  });
+});
+
+describe('logMethods', () => {
+  it('gives write each line’s level, fields and message', () => {
+    const lines: unknown[] = [];
+    const log: Logger = logMethods((...line) => lines.push(line));
+    log.trace('a');
+    log.debug({ n: 1 }, 'b');
+    log.info('c');
+    log.warn({}, 'd');
+    log.error({ err: 'boom' }, 'e');
+    expect(lines).toEqual([
+      ['trace', {}, 'a'],
+      ['debug', { n: 1 }, 'b'],
+      ['info', {}, 'c'],
+      ['warn', {}, 'd'],
+      ['error', { err: 'boom' }, 'e'],
+    ]);
   });
 });

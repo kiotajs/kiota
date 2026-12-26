@@ -9,8 +9,8 @@
 //   node route-options.mjs src test
 //
 // It changes calls that end in a route's options written out as an object.
-// It lists those that end in anything else, such as a variable, for you to
-// look at: it can't tell options from a handler, or a route from a call of
+// It lists those that end in anything else, such as a variable or an object
+// of nothing but spreads, for you to look at: it can't tell options from a handler, or a route from a call of
 // another library's, there.
 import console from 'node:console';
 import { readFileSync, readdirSync, statSync, writeFileSync } from 'node:fs';
@@ -88,10 +88,16 @@ function isFunction(node) {
   return ts.isArrowFunction(node) || ts.isFunctionExpression(node);
 }
 
-/** Whether `node` is an object with nothing in it but a route's options. */
+/**
+ * Whether `node` is an object with nothing in it but a route's options.
+ * What a spread (`...shared`) adds isn't known, so it counts only beside
+ * an option that is written out.
+ */
 function isOptions(node) {
   if (!ts.isObjectLiteralExpression(node)) return false;
-  return node.properties.every(({ name }) => OPTIONS.has(name?.getText()));
+  const named = node.properties.filter((one) => !ts.isSpreadAssignment(one));
+  if (named.length === 0) return node.properties.length === 0;
+  return named.every(({ name }) => OPTIONS.has(name?.getText()));
 }
 
 /** Whether `node` may be a handler: anything but an object without a `handle`. */

@@ -87,6 +87,13 @@ class Builder implements RouteGroup<string> {
     return this;
   }
 
+  declareScopeValue(key: Key): this {
+    this.#host.assertConfiguring('declare a scope value');
+    this.#state.scopeKeys.at(-1)?.add(key);
+    this.#host.declare(key);
+    return this;
+  }
+
   exception(
     type: AbstractConstructor<unknown>,
     handler: ExceptionHandler<never> | number,
@@ -129,6 +136,7 @@ class Builder implements RouteGroup<string> {
       info,
       interceptors: [...state.interceptors, own],
       exceptions: state.exceptions,
+      scopeKeys: state.scopeKeys,
       bodyLimit:
         bodyLimit === undefined ? undefined : parseBodyLimit(bodyLimit),
     });
@@ -245,11 +253,6 @@ class GroupSetup extends RouteBuilder implements ApplicationSetup {
 
   config(key: ConfigKey<unknown>): this {
     this.#app.config(key);
-    return this;
-  }
-
-  declareScopeValue(key: Key): this {
-    this.#app.declareScopeValue(key);
     return this;
   }
 

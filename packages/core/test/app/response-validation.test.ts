@@ -10,6 +10,7 @@ import {
   reply,
   type Logger,
   type ResponseInfo,
+  type ResponseMismatchHandler,
   type StandardSchema,
 } from '../../src/index.js';
 import { FakeEngine } from './fake-engine.js';
@@ -50,6 +51,103 @@ describe('Response validation', () => {
           onResponseMismatch: mode as 'warn',
         }),
     ).toThrow(ApplicationError);
+  });
+
+  describe('with a function', () => {
+    /** An app whose routes answer with a cost price nobody should see. */
+    const shop = (onResponseMismatch: ResponseMismatchHandler) => {
+      const engine = new FakeEngine();
+      const log = testLogger();
+      const responses = { 200: Order, 201: Order };
+      const wrong = { id: 1, costPrice: 5, at: new Date(0) };
+      const app = new Application(engine, { log, onResponseMismatch })
+        .get('/', { responses }, (): unknown => wrong)
+        .post('/', { responses }, () =>
+          reply(201, wrong as unknown, { location: '/1' }),
+        )
+        .get('/fine', { responses }, () => ({
+          id: 'a',
+          placedAt: new Date(0),
+        }));
+      return { engine, app, log };
+    };
+
+    it('gives it the error, the body as JSON and the call', async () => {
+      const seen: unknown[] = [];
+      const { app, engine } = shop((error, body, call) => {
+        seen.push([error.status, body, call.method, call.route?.path]);
+        return 'instead';
+      });
+      await using running = app;
+      await running.start();
+      expect(await engine.send('GET', '/')).toMatchObject({
+        status: 200,
+        body: 'instead',
+      });
+      await engine.send('GET', '/fine');
+      const body = { id: 1, costPrice: 5, at: '1970-01-01T00:00:00.000Z' };
+      expect(seen).toEqual([[200, body, 'GET', '/']]);
+    });
+
+    it('sends what it returns with the response’s status and headers', async () => {
+      const { app, engine } = shop(async (_error, body) => {
+        await Promise.resolve();
+        return { id: (body as { id: unknown }).id };
+      });
+      await using running = app;
+      await running.start();
+      expect(await engine.send('POST', '/')).toMatchObject({
+        status: 201,
+        body: { id: 1 },
+        headers: { location: '/1' },
+      });
+    });
+
+    it('sends its reply, or no body when it returns nothing', async () => {
+      const { app, engine } = shop((_error, _body, { method }) =>
+        method === 'GET' ? reply(202, 'later') : undefined,
+      );
+      await using running = app;
+      await running.start();
+      expect(await engine.send('GET', '/')).toMatchObject({
+        status: 202,
+        body: 'later',
+      });
+      const posted = await engine.send('POST', '/');
+      expect(posted.status).toBe(201);
+      expect(posted.body).toBeUndefined();
+    });
+
+    it('fails the request with what it throws, or an HttpError it returns', async () => {
+      const { app, engine } = shop((error, _body, { method }) => {
+        if (method === 'GET') throw error;
+        return new HttpError(502);
+      });
+      await using running = app;
+      await running.start();
+      await expect(engine.send('GET', '/')).rejects.toThrow(
+        ResponseValidationError,
+      );
+      expect((await engine.send('POST', '/')).status).toBe(502);
+    });
+  });
+
+  it('warns on the request’s logger', async () => {
+    const engine = new FakeEngine();
+    const log = testLogger();
+    await using app = new Application(engine, {
+      log,
+      onResponseMismatch: 'warn',
+    })
+      .intercept((call, next) => {
+        call.addLogFields({ requestId: 'r1' });
+        return next.handle(call);
+      })
+      .get('/', { responses: { 200: Order } }, (): unknown => ({ id: 1 }));
+    await app.start();
+    await engine.send('GET', '/');
+    const warning = log.entries.find(({ level }) => level === 'warn');
+    expect(warning?.fields).toEqual({ requestId: 'r1' });
   });
 
   it('checks what an interceptor sends in place of the handler’s value', async () => {
