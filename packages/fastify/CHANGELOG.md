@@ -11,7 +11,7 @@
   To upgrade, move each route's options with the script below, in your project, which needs `typescript` installed. It lists the calls it isn't sure of. Then follow the table, and the compiler.
 
   ```sh
-  curl -O https://raw.githubusercontent.com/kiotajs/kiota/main/codemods/route-options.mjs
+  curl -O https://raw.githubusercontent.com/kiotajs/kiota/4a1d063919ab3dc445d71ece5ff1d76e70f536b1/codemods/route-options.mjs
   node route-options.mjs src test
   ```
 

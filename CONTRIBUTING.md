@@ -98,7 +98,6 @@ with `await using`.
 - `packages/openapi/` (`@kiotajs/openapi`): `buildOpenApi` (`document.ts`), the `openapi` module (`module.ts`) and
   JSON Schema conversion and components (`schemas.ts`); its tests check each document with
   an OpenAPI 3.1 validator
-- `codemods/`: scripts that change an app's code for a release, which its changelog names; tested in `test/`
 - `examples/library/`: a complete application, which `docs/` points to. Its tests run against the built packages, as an
   app has them, and it is type-checked and linted with the rest
 - `docs/`: the documentation, one page per topic, with the container's pages in `docs/di/`; `test/docs-links.test.ts`
