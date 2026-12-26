@@ -9,7 +9,7 @@ import type { Disposer, Factory, Lifetime } from './types.js';
  */
 
 /** Hands out an existing value, as is. */
-export interface ValueProvider {
+interface ValueProvider {
   readonly kind: 'value';
   readonly value: unknown;
   /** Not known for a scope's value. */
@@ -33,14 +33,14 @@ export interface FactoryProvider {
 export type Provider = ValueProvider | FactoryProvider;
 
 /** Makes a key resolve to whatever another key resolves to. */
-export interface AliasRegistration {
+interface AliasRegistration {
   readonly kind: 'alias';
   readonly target: Key;
   readonly site: Site;
 }
 
 /** Every `multi` registration for one key, in registration order. */
-export interface MultiRegistration {
+interface MultiRegistration {
   readonly kind: 'multi';
   readonly providers: Provider[];
 }

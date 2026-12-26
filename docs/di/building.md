@@ -244,10 +244,10 @@ Database as scoped.` A value an interceptor puts in the request's scope, such as
 ### Messages say where each service was registered
 
 The container remembers the file, line and column of every `value`, `factory`, `class` and `alias` call (not of
-`scope.value`, which runs on every request). An error that names keys ends with one line per key it knows the registration of, so you can jump
-straight to the code to fix. The same sites are on the error's `sites` property, a `Map` from key to `file:line:column`,
-in the order the keys are named. Paths are relative to the working directory. For a duplicate key, it is the earlier
-registration's.
+`scope.value`, which runs on every request). An error that names keys ends with one line per key it knows the
+registration of, so you can jump straight to the code to fix. The same sites are on the error's `sites` property, a
+`Map` from key to `file:line:column`, in the order the keys are named. Paths are relative to the working directory. For
+a duplicate key, it is the earlier registration's.
 
 ```text
 No service is registered for Config (while resolving Service -> Repository -> Database). If ...

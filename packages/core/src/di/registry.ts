@@ -40,7 +40,7 @@ export class Registry {
     key: Key,
     registration: SingleRegistration,
     multi: boolean,
-    override = false,
+    override: boolean,
   ): void {
     this.root.assertOpen();
     checkKey(key);

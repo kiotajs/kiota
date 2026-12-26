@@ -20,10 +20,11 @@ The call has these members for reading the request, in web-standard types:
 | `input`            | What the route's schemas checked: see [Declare the input](#declare-the-input).       |
 | `readBody(schema)` | The body, checked against `schema`: see [Reading the body](#reading-the-body).       |
 
-A function handler's `params` is typed from its route's path, and its group's prefixes: on `/users/:id`, `params.id`
-is a `string`, and a name the path doesn't declare doesn't compile. A handler class doesn't know its path, so it types the parameters it reads itself, with
-`Call<{ params: { id: string } }>`; a route that takes it as `service(Handler)` must then have them, or it doesn't
-compile. Typed as plain `Call`, it gets `Readonly<Record<string, string>>`, whose values may be missing.
+A function handler's `params` is typed from its route's path, and its group's prefixes: on `/users/:id`, `params.id` is
+a `string`, and a name the path doesn't declare doesn't compile. A handler class doesn't know its path, so it types the
+parameters it reads itself, with `Call<{ params: { id: string } }>`; a route that takes it as `service(Handler)` must
+then have them, or it doesn't compile. Typed as plain `Call`, it gets `Readonly<Record<string, string>>`, whose values
+may be missing.
 
 ## Declare the input
 
@@ -37,8 +38,8 @@ the schemas returned, typed, as `call.input`. A schema is either:
   invalid.
 
 The `params` schema gets the path parameters as strings, such as `{ id: '7' }`. The `query` schema gets an object with a
-string for each key given once, and an array of strings for a key given more than once; for a list, see
-[Lists in the query](#lists-in-the-query). A value a schema refuses answers `400` with Problem Details whose `errors` name what was
+string for each key given once, and an array of strings for a key given more than once; for a list, see [Lists in the
+query](#lists-in-the-query). A value a schema refuses answers `400` with Problem Details whose `errors` name what was
 wrong, with each message and path, so a handler never sees a bad id, page or body:
 
 ```ts
@@ -395,6 +396,7 @@ the response is complete. In unit tests, `testCall({ signal })` takes the signal
 
 ## Details
 
-- `query`, `headers`, `client` and `signal` are made when they are first read, once per request, so a request that reads none
-  costs nothing. An interceptor that passes on a changed call (`{ ...call, params }`) copies them as they are then, and
-  the copy's `readBody` still reads the request the engine received: override it in the copy too to change what it reads. The route's schemas check what the copy's members read.
+- `query`, `headers`, `client` and `signal` are made when they are first read, once per request, so a request that reads
+  none costs nothing. An interceptor that passes on a changed call (`{ ...call, params }`) copies them as they are then,
+  and the copy's `readBody` still reads the request the engine received: override it in the copy too to change what it
+  reads. The route's schemas check what the copy's members read.

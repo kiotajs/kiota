@@ -10,25 +10,26 @@ down gracefully, and the hooks a module can run along the way.
 1. **Configuring.** `install`, `route`, `group`, `intercept`, `exception`, `onResponse`, `config`,
    `declareScopeValue`, `onStart`, `onReady`, `onStopping` and `onStopped` are allowed only now;
    afterwards they throw `ApplicationError`.
-2. **`start(options?)`** reads the [configuration](configuration.md), checks that every key a route, an interceptor or a service names is
-   registered, builds the container (every singleton, see [building at
-   startup](di/building.md#building-at-startup)), prepares the routes, runs the start hooks, starts the engine, logs
-   the address (`Listening on http://...`) and runs the ready hooks. It resolves to the address the engine listens on.
-   If any step fails, the app stops and `start` rethrows, so a bad config or a taken port fails at boot, not
-   on the first request.
-3. **`stop(options?)`** runs the stopping hooks, aborts `app.stopSignal`, stops the engine, which stops
-   accepting connections, lets requests in flight finish and closes keep-alive connections as their requests end, runs
-   the stopped hooks, then disposes the container. It is safe to call more than once, and during `start`, which it waits for. `app[Symbol.asyncDispose]()`
-   calls it too, so `await using app = ...` stops the app where the runtime has `await using` (Node.js 24 and later).
+2. **`start(options?)`** reads the [configuration](configuration.md), checks that every key a route, an interceptor or a
+   service names is registered, builds the container (every singleton, see [building at
+   startup](di/building.md#building-at-startup)), prepares the routes, runs the start hooks, starts the engine, logs the
+   address (`Listening on http://...`) and runs the ready hooks. It resolves to the address the engine listens on. If
+   any step fails, the app stops and `start` rethrows, so a bad config or a taken port fails at boot, not on the first
+   request.
+3. **`stop(options?)`** runs the stopping hooks, aborts `app.stopSignal`, stops the engine, which stops accepting
+   connections, lets requests in flight finish and closes keep-alive connections as their requests end, runs the stopped
+   hooks, then disposes the container. It is safe to call more than once, and during `start`, which it waits for.
+   `app[Symbol.asyncDispose]()` calls it too, so `await using app = ...` stops the app where the runtime has
+   `await using` (Node.js 24 and later).
 
 ## Graceful shutdown
 
 `stop` waits up to 10 seconds for requests in flight. Set another limit with the app's `stopTimeout` option or
-`stop({ timeout })`, in milliseconds, or `Infinity` to wait as long as they take. When it runs out, the engine
-closes the connections still open, and `stop` goes on. Handlers of
-those requests may still be running when the container is disposed, so their services can fail with `DisposedError`;
-their clients have lost the response either way. A process manager usually kills the process some seconds after
-`SIGTERM`, so pick a timeout below that. `stopTimeout` also limits the cleanup after a failed `start`.
+`stop({ timeout })`, in milliseconds, or `Infinity` to wait as long as they take. When it runs out, the engine closes
+the connections still open, and `stop` goes on. Handlers of those requests may still be running when the container is
+disposed, so their services can fail with `DisposedError`; their clients have lost the response either way. A process
+manager usually kills the process some seconds after `SIGTERM`, so pick a timeout below that. `stopTimeout` also limits
+the cleanup after a failed `start`.
 
 ```ts no-run
 import { Application } from '@kiotajs/core';

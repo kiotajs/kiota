@@ -132,6 +132,7 @@ export class SchemaRegistry {
     }
     return names;
   }
+
   /**
    * The object schema behind `schema` (following a top-level reference to
    * a component), for splitting into parameters; `undefined` if it isn't

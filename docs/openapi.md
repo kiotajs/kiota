@@ -1,5 +1,7 @@
 # OpenAPI
 
+> **Package:** `@kiotajs/openapi`
+
 `@kiotajs/openapi` builds an [OpenAPI 3.1](https://spec.openapis.org/oas/v3.1.1) document from the routes of an app:
 their paths, the input schemas they [declare](requests.md#declare-the-input) and the
 [documentation](routing.md#describe-routes) in their options. Clients and tools (code generators, API explorers,
@@ -85,12 +87,12 @@ For each route, unless it is `hidden`:
   and one query parameter for each property of the `query` schema, required when the schema requires it.
 - **The request body**, from the `body` schema, as `application/json`, required unless the schema accepts no body
   (such as Zod's `.optional()`).
-- **Responses**, from `responses`: a schema, or `{ description, schema, contentType, headers }`. For how routes
-  are held to these, see [Check responses against their schemas](responses.md#check-responses-against-their-schemas).
-  A string is
-  documented as `text/plain`, as it is sent, unless `contentType` says otherwise. The description defaults to the status text, such as `Not Found`. An error status (`4xx`, `5xx`) without a schema is
-  documented as Problem Details (`application/problem+json`), as `HttpError` sends it. A route that declares input also
-  gets the `400` its schemas answer with, which lists each problem under `errors`, unless it documents a `400` itself.
+- **Responses**, from `responses`: a schema, or `{ description, schema, contentType, headers }`. For how routes are held
+  to these, see [Check responses against their schemas](responses.md#check-responses-against-their-schemas). A string is
+  documented as `text/plain`, as it is sent, unless `contentType` says otherwise. The description defaults to the status
+  text, such as `Not Found`. An error status (`4xx`, `5xx`) without a schema is documented as Problem Details
+  (`application/problem+json`), as `HttpError` sends it. A route that declares input also gets the `400` its schemas
+  answer with, which lists each problem under `errors`, unless it documents a `400` itself.
 - **Security**, from `docs.security`, a route's or its group's: `[{ bearerAuth: [] }]`, each entry a set of schemes that
   together let a request in. `[]` marks a public route under a document or group that requires something, such as a
   login route. Declare the schemes in `document.components.securitySchemes`. It documents only: an interceptor does the

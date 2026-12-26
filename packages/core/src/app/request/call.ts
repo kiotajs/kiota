@@ -136,10 +136,9 @@ export interface Call<T extends CallFields = CallFields> extends Omit<
    */
   readonly log: Logger;
   /**
-   * Put `fields` on every later line of `log`, such as
-   * `{ requestId: 'abc' }`, replacing fields of the same name. Through the
-   * logger's `child` when it has one (pino's), otherwise merged into each
-   * line's own fields, which win.
+   * Put `fields` on every later line of `log`, such as `{ requestId: 'abc' }`,
+   * replacing fields of the same name. Through the logger's `child` when it has
+   * one (pino's), otherwise merged into each line's own fields, which win.
    */
   addLogFields(this: void, fields: LogFields): void;
 }
@@ -152,7 +151,7 @@ export interface Call<T extends CallFields = CallFields> extends Omit<
 export const CallKey: Token<Call> = new Token<Call>('kiota.Call');
 
 /** What `call.input` holds before the route's schemas are checked. */
-export const NO_INPUT: CallInput = Object.freeze({});
+const NO_INPUT: CallInput = Object.freeze({});
 
 /** The members of a call that aren't read from its source as they are. */
 type Shared = Pick<
@@ -169,8 +168,8 @@ type Shared = Pick<
 
 /**
  * The call for one request, with the headers it gives the response. It asks
- * `source` about the query, the headers, the client, the signal and the body only when
- * they are read.
+ * `source` about the query, the headers, the client, the signal and the body
+ * only when they are read.
  */
 export function makeCall(
   source: CallSource,
@@ -197,7 +196,7 @@ export function makeCall(
     },
     readBody: async <T>(schema: Schema<T>): Promise<T> => {
       body ??= Promise.resolve(source.readBody());
-      return validate(await body, schema, 'The request body is invalid.', []);
+      return validate(await body, schema, 'The request body is invalid.');
     },
     readRawBody: () => (raw ??= Promise.resolve(source.readRawBody())),
   };

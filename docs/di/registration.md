@@ -308,7 +308,6 @@ registerQueueModule(container);
 container.factory(
   HealthService,
   (r) => new HealthService(r.getAll(HealthChecks)),
-  {},
 );
 
 console.log(await container.get(HealthService).report()); // { database: true, queue: false }

@@ -77,5 +77,5 @@ export function readQuery<T>(view: RequestView, schema: Schema<T>): Promise<T> {
       return [key, values.length === 1 ? values[0] : values];
     }),
   );
-  return validate(query, schema, 'The query string is invalid.', []);
+  return validate(query, schema, 'The query string is invalid.');
 }

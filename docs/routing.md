@@ -9,10 +9,9 @@ before it starts.
 ## Define a route
 
 `app.route(method, path, handler)` adds a route, and `get`, `post`, `put`, `patch` and `delete` are shortcuts for it. A
-route's options, such as the [schemas of its input](requests.md#declare-the-input), go before the handler: `app.get(path,
-options, handler)`.
-Routes match in the order they were added, so add the more specific one first, such as `/users/me` before `/users/:id`
-(see [Route order](#route-order)).
+route's options, such as the [schemas of its input](requests.md#declare-the-input), go before the handler:
+`app.get(path, options, handler)`. Routes match in the order they were added, so add the more specific one first, such
+as `/users/me` before `/users/:id` (see [Route order](#route-order)).
 
 ```ts
 import { Application } from '@kiotajs/core';

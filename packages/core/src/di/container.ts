@@ -67,8 +67,8 @@ export class Container extends BaseResolver {
   }
 
   /**
-   * Register a factory that builds the service with the services `deps`
-   * name, which it gets in that order:
+   * Register a factory that builds the service with the services `deps` name,
+   * which it gets in that order:
    * `factory(Db, [Config], (config) => new Db(config.url))`.
    */
   factory<T, const K extends readonly Key[]>(

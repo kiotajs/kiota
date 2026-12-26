@@ -176,9 +176,10 @@ export class Application<E extends HttpEngine = HttpEngine>
    * Read the configuration, check that every handler and interceptor key is
    * registered, build the container (with the engine's request and response
    * keys and the declared keys as scope values), run the start hooks, start
-   * listening, log the address and run the ready hooks. If any step fails, the app is stopped (its container disposed),
-   * waiting at most `stopTimeout` for requests in flight, and the error is
-   * rethrown; an error while stopping it is logged. An app starts once.
+   * listening, log the address and run the ready hooks. If any step fails, the
+   * app is stopped (its container disposed), waiting at most `stopTimeout` for
+   * requests in flight, and the error is rethrown; an error while stopping it
+   * is logged. An app starts once.
    */
   start(options: ListenOptions = {}): Promise<ApplicationAddress> {
     return this.#lifecycle.start(options);
@@ -197,10 +198,11 @@ export class Application<E extends HttpEngine = HttpEngine>
    * request's handler must not wait for it either: it waits for the request.
    *
    * `options.timeout` (or the app's `stopTimeout`, 10 seconds by default)
-   * bounds the wait for requests in flight: after that many milliseconds
-   * the engine closes their connections; `Infinity` waits for them all. Their handlers may still be running when the
-   * container is then disposed, so services they use can fail with
-   * `DisposedError`; the client has lost the response either way.
+   * bounds the wait for requests in flight: after that many milliseconds the
+   * engine closes their connections; `Infinity` waits for them all. Their
+   * handlers may still be running when the container is then disposed, so
+   * services they use can fail with `DisposedError`; the client has lost the
+   * response either way.
    */
   stop(options: StopOptions = {}): Promise<void> {
     return this.#lifecycle.stop(options);

@@ -46,12 +46,12 @@ so the examples stay true to the code.
 
 ## Testing
 
-- [Testing](testing.md): `testClient`, `TestEngine` and `testCall`.
+- [Testing](testing.md): `testClient`, `TestEngine`, `testCall` and `testLogger`.
 
 ## Recipes
 
-- [Recipes](recipes.md): one transaction across several services, CORS, security headers, access logs and a readiness
-  check.
+- [Recipes](recipes.md): one transaction across several services, CORS, security headers, access logs, request ids, a
+  readiness check and webhooks.
 
 ## Extending kiota
 

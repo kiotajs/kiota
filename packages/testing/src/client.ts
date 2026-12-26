@@ -69,8 +69,8 @@ export interface TestClient extends AsyncDisposable {
     init?: TestClientRequestInit,
   ): Promise<TestClientResponse>;
   /**
-   * A client for the same app with more default headers, such as an
-   * admin's token beside an anonymous client:
+   * A client for the same app with more default headers, such as an admin's
+   * token beside an anonymous client:
    * `const admin = client.with({ headers: { authorization: 'Bearer staff' } })`.
    * It shares the app, so closing either one stops it.
    */

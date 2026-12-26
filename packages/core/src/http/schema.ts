@@ -58,8 +58,8 @@ export interface ValidationIssue {
  * What a function schema throws to refuse a value:
  * `throw new ValidationError('Expected a text')`, or with a list of issues,
  * each with where in the value it is. A request's client gets them in the
- * `400`; any other error a function schema throws is a fault of the schema,
- * and fails the request as one a handler throws does.
+ * `400`; any other error a function schema throws is a fault of the schema, and
+ * fails the request as one a handler throws does.
  */
 export class ValidationError extends Error {
   override readonly name = 'ValidationError';
@@ -79,14 +79,13 @@ export class ValidationError extends Error {
 /**
  * Check `value` against `schema` and return the typed value, or throw an
  * `HttpError` 400 with `detail` whose Problem Details list each issue under
- * `errors`, each path starting with `prefix`. What a function schema throws
- * that isn't a `ValidationError` is rethrown.
+ * `errors`. What a function schema throws that isn't a `ValidationError` is
+ * rethrown.
  */
 export async function validate<T>(
   value: unknown,
   schema: Schema<T>,
   detail: string,
-  prefix: readonly (string | number)[],
 ): Promise<T> {
   const result = await check(value, schema);
   if (!('issues' in result)) return result.value;
@@ -94,12 +93,7 @@ export async function validate<T>(
     throw result.cause;
   }
   throw new HttpError(400, detail, {
-    extensions: {
-      errors: result.issues.map((issue) => ({
-        ...issue,
-        path: [...prefix, ...issue.path],
-      })),
-    },
+    extensions: { errors: result.issues },
     ...('cause' in result ? { cause: result.cause } : {}),
   });
 }
