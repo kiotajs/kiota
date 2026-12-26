@@ -77,9 +77,16 @@ export class ValidationError extends Error {
 }
 
 /**
+ * How many issues of a request or a response are reported, at most. The
+ * client decides how many a body has: without a limit, a small one with
+ * thousands of invalid items gets an answer many times its size.
+ */
+export const MAX_ISSUES = 100;
+
+/**
  * Check `value` against `schema` and return the typed value, or throw an
- * `HttpError` 400 with `detail` whose Problem Details list each issue under
- * `errors`. What a function schema throws that isn't a `ValidationError` is
+ * `HttpError` 400 with `detail` whose Problem Details list the issues, up to
+ * `MAX_ISSUES` of them, under `errors`. What a function schema throws that isn't a `ValidationError` is
  * rethrown.
  */
 export async function validate<T>(
@@ -87,7 +94,7 @@ export async function validate<T>(
   schema: Schema<T>,
   detail: string,
 ): Promise<T> {
-  const result = await check(value, schema);
+  const result = await check(value, schema, MAX_ISSUES);
   if (!('issues' in result)) return result.value;
   if ('cause' in result && !(result.cause instanceof ValidationError)) {
     throw result.cause;
@@ -101,11 +108,13 @@ export async function validate<T>(
 /**
  * Check `value` against `schema`: the typed value, or each issue found. A
  * function schema that throws gives the issues of its `ValidationError`, or
- * one for any other error, with the error as `cause`.
+ * one for any other error, with the error as `cause`. Gives the first `limit`
+ * issues when there are more.
  */
 export async function check<T>(
   value: unknown,
   schema: Schema<T, never>,
+  limit = Infinity,
 ): Promise<
   | { readonly value: T }
   | { readonly issues: readonly ValidationIssue[]; readonly cause?: unknown }
@@ -116,7 +125,7 @@ export async function check<T>(
       return { value: await (schema as (value: unknown) => T)(value) };
     } catch (error) {
       if (error instanceof ValidationError) {
-        return { issues: error.issues, cause: error };
+        return { issues: error.issues.slice(0, limit), cause: error };
       }
       const message = error instanceof Error ? error.message : String(error);
       return { issues: [{ message, path: [] }], cause: error };
@@ -124,7 +133,7 @@ export async function check<T>(
   }
   const result = await schema['~standard'].validate(value);
   if (result.issues === undefined) return { value: result.value };
-  return { issues: result.issues.map(toValidationIssue) };
+  return { issues: result.issues.slice(0, limit).map(toValidationIssue) };
 }
 
 function toValidationIssue(issue: SchemaIssue): ValidationIssue {

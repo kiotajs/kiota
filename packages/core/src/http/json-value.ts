@@ -10,69 +10,85 @@
  * `NaN` and the infinities. `undefined` for a value JSON can't hold at
  * the top. Throws a `TypeError` for a `BigInt` or a cycle, as
  * `JSON.stringify` does.
+ *
+ * Always a copy: a schema that changes what it checks, as some do to drop
+ * fields, must not change what the handler returned.
  */
 export function toJsonValue(value: unknown): unknown {
-  return jsonValue(value, '', new Set());
+  return jsonValue(value, '', []);
 }
 
-function jsonValue(value: unknown, key: string, seen: Set<object>): unknown {
-  let current = value;
-  if (
-    (typeof current === 'object' && current !== null) ||
-    typeof current === 'bigint'
-  ) {
-    const toJSON = (current as { toJSON?: unknown }).toJSON;
-    if (typeof toJSON === 'function') {
-      current = (toJSON as (key: string) => unknown).call(current, key);
-    }
-  }
-  if (current instanceof Number) current = Number(current);
-  else if (current instanceof String) current = String(current);
-  else if (current instanceof Boolean) current = current.valueOf();
-  else if (current instanceof BigInt) current = current.valueOf();
-  else if (isRawJson(current)) {
-    // `JSON.rawJSON(text)`, sent as `text`: checked as the value it holds.
-    return JSON.parse(current.rawJSON) as unknown;
-  }
-  switch (typeof current) {
+/** `within` are the objects around `value`, outermost first. */
+function jsonValue(
+  value: unknown,
+  key: string | number,
+  within: object[],
+): unknown {
+  // First, since most values are one of these.
+  switch (typeof value) {
     case 'string':
     case 'boolean':
-      return current;
+      return value;
     case 'number':
       // `-0` is sent as `0`.
-      return Number.isFinite(current) ? current + 0 : null;
-    case 'bigint':
-      throw new TypeError('Do not know how to serialize a BigInt');
+      return Number.isFinite(value) ? value + 0 : null;
     case 'object':
+      if (value === null) return null;
+      break;
+    case 'bigint':
       break;
     default:
       return undefined;
   }
-  if (current === null) return null;
-  if (seen.has(current)) {
+  const { toJSON } = value as { toJSON?: unknown };
+  const current: unknown =
+    typeof toJSON === 'function'
+      ? (toJSON as (key: string) => unknown).call(value, String(key))
+      : value;
+  if (typeof current === 'bigint' || current instanceof BigInt) {
+    throw new TypeError('Do not know how to serialize a BigInt');
+  }
+  if (typeof current !== 'object' || current === null) {
+    return jsonValue(current, key, within);
+  }
+  if (Array.isArray(current)) {
+    enter(current, within);
+    const list: unknown[] = [];
+    // Not over its iterator: a hole is `null`, as `undefined` is.
+    for (let index = 0; index < current.length; index += 1) {
+      const json = jsonValue(current[index], index, within);
+      list.push(json === undefined ? null : json);
+    }
+    within.pop();
+    return list;
+  }
+  if (current instanceof Number) return jsonValue(Number(current), key, within);
+  if (current instanceof String) return String(current);
+  if (current instanceof Boolean) return current.valueOf();
+  if (isRawJson(current)) {
+    // `JSON.rawJSON(text)`, sent as `text`: checked as the value it holds.
+    return JSON.parse(current.rawJSON) as unknown;
+  }
+  enter(current, within);
+  const object: Record<string, unknown> = {};
+  for (const name of Object.keys(current)) {
+    const json = jsonValue(
+      (current as Record<string, unknown>)[name],
+      name,
+      within,
+    );
+    if (json !== undefined) setField(object, name, json);
+  }
+  within.pop();
+  return object;
+}
+
+/** Add `value` to `within`; throws when it is there, so holds itself. */
+function enter(value: object, within: object[]): void {
+  if (within.includes(value)) {
     throw new TypeError('Converting circular structure to JSON');
   }
-  seen.add(current);
-  let result: unknown;
-  if (Array.isArray(current)) {
-    result = Array.from(current as unknown[], (item, index) => {
-      const json = jsonValue(item, String(index), seen);
-      return json === undefined ? null : json;
-    });
-  } else {
-    const object: Record<string, unknown> = {};
-    for (const name of Object.keys(current)) {
-      const json = jsonValue(
-        (current as Record<string, unknown>)[name],
-        name,
-        seen,
-      );
-      if (json !== undefined) setField(object, name, json);
-    }
-    result = object;
-  }
-  seen.delete(current);
-  return result;
+  within.push(value);
 }
 
 /**

@@ -5,12 +5,18 @@ import {
   type IncomingMessage,
 } from 'node:http';
 import { once } from 'node:events';
+import { connect } from 'node:net';
 import { Duplex, Readable } from 'node:stream';
 import { text } from 'node:stream/consumers';
 import { setTimeout } from 'node:timers/promises';
 import { describe, expect, expectTypeOf, it, vi } from 'vitest';
 import { testClient, testLogger } from '@kiotajs/testing';
-import { inject, Application, HttpError } from '../../src/index.js';
+import {
+  inject,
+  Application,
+  HttpError,
+  respondsItself,
+} from '../../src/index.js';
 import {
   NodeResponseKey,
   NodeEngine,
@@ -27,6 +33,41 @@ function make(options?: NodeEngineOptions) {
 }
 
 describe('NodeEngine', () => {
+  it('ends the requests waiting on a connection that closes, and no others', async () => {
+    const { app } = make();
+    const ended: string[] = [];
+    let arrived = 0;
+    app
+      .get('/:client', () => {
+        arrived += 1;
+        return respondsItself;
+      })
+      .onResponse(({ params }) => {
+        ended.push(String(params.client));
+      });
+    const { port } = await app.start({ host: '127.0.0.1' });
+    const clients = ['a', 'b'].map((name) => {
+      const socket = connect(port, '127.0.0.1');
+      // Without waiting for the answers.
+      socket.write(
+        `GET /${name} HTTP/1.1\r\nHost: localhost\r\n\r\n`.repeat(3),
+      );
+      return socket;
+    });
+    await vi.waitFor(() => {
+      expect(arrived).toBe(6);
+    });
+    clients[0]?.destroy();
+    await vi.waitFor(() => {
+      expect(ended).toEqual(['a', 'a', 'a']);
+    });
+    clients[1]?.destroy();
+    await vi.waitFor(() => {
+      expect(ended).toEqual(['a', 'a', 'a', 'b', 'b', 'b']);
+    });
+    await app.stop();
+  });
+
   it("hands handlers node:http's request and response", async () => {
     const { app } = make();
     app

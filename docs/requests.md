@@ -40,7 +40,8 @@ the schemas returned, typed, as `call.input`. A schema is either:
 The `params` schema gets the path parameters as strings, such as `{ id: '7' }`. The `query` schema gets an object with a
 string for each key given once, and an array of strings for a key given more than once; for a list, see [Lists in the
 query](#lists-in-the-query). A value a schema refuses answers `400` with Problem Details whose `errors` name what was
-wrong, with each message and path, so a handler never sees a bad id, page or body:
+wrong, with each message and path (of the first 100 problems, when there are more), so a handler never sees a bad id,
+page or body:
 
 ```ts
 import { z } from 'zod';

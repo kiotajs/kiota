@@ -69,13 +69,17 @@ export function toList(value: unknown): unknown {
  * `errors`.
  */
 export function readQuery<T>(view: RequestView, schema: Schema<T>): Promise<T> {
+  // In one pass: `getAll` for each key would search the whole query again,
+  // and a client may send thousands of keys.
+  const values = new Map<string, string | string[]>();
+  for (const [key, value] of view.query) {
+    const before = values.get(key);
+    if (before === undefined) values.set(key, value);
+    else if (typeof before === 'string') values.set(key, [before, value]);
+    else before.push(value);
+  }
   // fromEntries defines own properties, so a key such as `__proto__` is
   // data like any other, never the object's prototype.
-  const query = Object.fromEntries(
-    [...new Set(view.query.keys())].map((key) => {
-      const values = view.query.getAll(key);
-      return [key, values.length === 1 ? values[0] : values];
-    }),
-  );
+  const query = Object.fromEntries(values);
   return validate(query, schema, 'The query string is invalid.');
 }

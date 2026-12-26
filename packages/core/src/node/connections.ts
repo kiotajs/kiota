@@ -22,11 +22,6 @@ export class ServerConnections {
     readonly socket: Socket;
     readonly atOpening: number;
   }>();
-  /**
-   * Responses that began behind others: a client may send requests on one
-   * connection without waiting for the answers, which go out in order.
-   */
-  readonly #queued = new Roster<ServerResponse>();
   /** While the server stops: new responses close their connection. */
   #stopping = false;
 
@@ -39,7 +34,7 @@ export class ServerConnections {
       const place = this.#open.add({ socket, atOpening: socket.bytesRead });
       socket.once('close', () => {
         this.#open.remove(place);
-        this.#closeQueued(socket);
+        closeQueued(socket);
       });
     };
     server.on('connection', opened);
@@ -57,10 +52,11 @@ export class ServerConnections {
     if (this.#stopping) response.setHeader('connection', 'close');
     const place = this.#responses.add(response);
     const queued =
-      response.socket === null ? this.#queued.add(response) : undefined;
+      response.socket === null ? queueOf(request.socket) : undefined;
+    const turn = queued?.add(response);
     const done = (): void => {
       this.#responses.remove(place);
-      if (queued !== undefined) this.#queued.remove(queued);
+      if (turn !== undefined) queued?.remove(turn);
       // Once Node has released the connection, it is idle: close it.
       if (this.#stopping) {
         setImmediate(() => {
@@ -76,20 +72,6 @@ export class ServerConnections {
       done();
     });
     response.on('close', done);
-  }
-
-  /**
-   * Close the responses still waiting for their turn on `socket`, which
-   * closed. Node.js gives a response its connection only once the earlier
-   * ones are out, so one that never got it has no `close` of its own, and
-   * whoever waits for it (a request's scope, a stream) would wait forever.
-   */
-  #closeQueued(socket: Socket): void {
-    for (const response of this.#queued.toArray()) {
-      if (response.req.socket !== socket || response.socket !== null) continue;
-      response.destroy();
-      response.emit('close');
-    }
   }
 
   /**
@@ -145,5 +127,32 @@ export class ServerConnections {
     if ('Deno' in globalThis && this.#responses.isEmpty) {
       this.#server.closeAllConnections();
     }
+  }
+}
+
+const QUEUED = Symbol('kiota.queued');
+
+type QueuedSocket = Socket & { [QUEUED]?: Roster<ServerResponse> | undefined };
+
+/**
+ * The responses on `socket` that began behind others: a client may send
+ * requests on one connection without waiting for the answers, which go out in
+ * order. Kept on the socket, so that one that closes only looks at its own.
+ */
+function queueOf(socket: QueuedSocket): Roster<ServerResponse> {
+  return (socket[QUEUED] ??= new Roster());
+}
+
+/**
+ * Close the responses still waiting for their turn on `socket`, which
+ * closed. Node.js gives a response its connection only once the earlier
+ * ones are out, so one that never got it has no `close` of its own, and
+ * whoever waits for it (a request's scope, a stream) would wait forever.
+ */
+function closeQueued(socket: QueuedSocket): void {
+  for (const response of socket[QUEUED]?.toArray() ?? []) {
+    if (response.socket !== null) continue;
+    response.destroy();
+    response.emit('close');
   }
 }
