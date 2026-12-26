@@ -343,6 +343,40 @@ console.log((await engine.get('/', direct)).body); // 198.51.100.1: not a proxy
 await app.stop();
 ```
 
+To take the list from [the configuration](configuration.md), give a function of the container in its place. It runs once
+as the application starts, after the settings are read and checked, and before the start hooks:
+
+```ts
+import { z } from 'zod';
+import { Application, ConfigKey } from '@kiotajs/core';
+import { TestEngine } from '@kiotajs/testing';
+
+const ProxySettings = new ConfigKey(
+  'ProxySettings',
+  z.object({
+    // Such as TRUSTED_PROXIES=loopback,10.0.0.0/8
+    TRUSTED_PROXIES: z
+      .string()
+      .optional()
+      .transform((list) => list?.split(',') ?? []),
+  }),
+);
+
+const engine = new TestEngine();
+const app = new Application(engine, {
+  config: { TRUSTED_PROXIES: 'loopback,10.0.0.0/8' },
+  trustProxy: (container) => container.get(ProxySettings).TRUSTED_PROXIES,
+})
+  .config(ProxySettings)
+  .get('/', ({ client }) => client.address);
+
+await app.start();
+const headers = { 'x-forwarded-for': '203.0.113.7' };
+const connection = { address: '10.0.0.1' };
+console.log((await engine.get('/', { headers, connection })).body); // 203.0.113.7
+await app.stop();
+```
+
 - The list takes addresses, subnets, and the names `'loopback'`, `'linklocal'` (`169.254.0.0/16`, `fe80::/10`) and
   `'uniquelocal'` (the private networks: `10.0.0.0/8`, `172.16.0.0/12`, `192.168.0.0/16`, `fc00::/7`). For a proxy in
   front of another, name both.

@@ -4,7 +4,7 @@ import { TrustedProxies } from '../../src/http/client.js';
 
 /** The client of a request from `address`, with what `for`, `proto` and `host` headers say of it. */
 function clientOf(
-  trusted: readonly string[] | undefined,
+  trusted: readonly string[],
   address: string | undefined,
   forwarded: { for?: string; proto?: string; host?: string } = {},
   {
@@ -29,8 +29,7 @@ const SPOOFED = {
 
 describe('TrustedProxies', () => {
   it.each([
-    ['nobody', undefined, PROXY],
-    ['an empty list', [], PROXY],
+    ['nobody', [], PROXY],
     ['another address', ['10.0.0.2', '192.168.0.0/16'], PROXY],
     ['every address, over a Unix socket', ['0.0.0.0/0', '::/0'], undefined],
   ])('gives the connection when trusting %s', (_, trusted, address) => {
@@ -148,9 +147,12 @@ describe('TrustedProxies', () => {
     );
   });
 
-  it.each([true, 1, 'loopback'])('refuses %j in place of a list', (value) => {
-    expect(() => new TrustedProxies(value as never)).toThrow(
-      /trustProxy must be a list/,
-    );
-  });
+  it.each([undefined, null, true, 1, 'loopback'])(
+    'refuses %j in place of a list',
+    (value) => {
+      expect(() => new TrustedProxies(value as never)).toThrow(
+        /trustProxy must be a list/,
+      );
+    },
+  );
 });
