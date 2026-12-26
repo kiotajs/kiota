@@ -2,7 +2,7 @@ import { createHash } from 'node:crypto';
 import { asBytes } from '../../http/encode.js';
 import { Reply, isReply, respondsItself } from '../../http/reply.js';
 import { isStream } from '../../http/stream.js';
-import type { Call } from './call.js';
+import { givenHeader, type Call } from './call.js';
 import type { Handler, InterceptorFunction } from './handlers.js';
 
 /**
@@ -12,8 +12,9 @@ import type { Handler, InterceptorFunction } from './handlers.js';
  * tag. The handler still runs: what it saves is sending the body.
  *
  * Add it to the routes that are read again and again:
- * `catalog.intercept(etag())`. A reply that has an `etag` header keeps it,
- * such as one made of a version column. A stream or a `Blob` gets none
+ * `catalog.intercept(etag())`. A response that has an `etag` already, from
+ * the reply's headers or `call.setHeader`, keeps it, such as one made of a
+ * version column. A stream or a `Blob` gets none
  * otherwise, since it isn't read here.
  */
 export function etag(): InterceptorFunction {
@@ -25,9 +26,10 @@ export function etag(): InterceptorFunction {
       ? value
       : new Reply(undefined, value);
     if (status !== undefined && status !== 200) return value;
-    const own = Object.entries(headers).find(
-      ([name]) => name.toLowerCase() === 'etag',
-    )?.[1];
+    const own =
+      Object.entries(headers).find(
+        ([name]) => name.toLowerCase() === 'etag',
+      )?.[1] ?? givenHeader(call, 'etag');
     const tag = typeof own === 'string' ? own : tagOf(body);
     if (tag === undefined) return value;
     if (!matches(call.headers.get('if-none-match'), tag)) {
@@ -36,7 +38,7 @@ export function etag(): InterceptorFunction {
         : value;
     }
     const kept = Object.entries(headers).filter(
-      ([name]) => !name.toLowerCase().startsWith('content-'),
+      ([name]) => !OF_BODY.has(name.toLowerCase()),
     );
     return new Reply(304, undefined, {
       ...Object.fromEntries(kept),
@@ -44,6 +46,15 @@ export function etag(): InterceptorFunction {
     });
   };
 }
+
+/** The headers that describe a body, which a `304` has none of. */
+const OF_BODY: ReadonlySet<string> = new Set([
+  'content-encoding',
+  'content-language',
+  'content-length',
+  'content-range',
+  'content-type',
+]);
 
 /**
  * A tag for `body` as it is sent, or `undefined` for one that isn't read

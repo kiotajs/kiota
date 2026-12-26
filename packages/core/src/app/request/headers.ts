@@ -36,6 +36,11 @@ export class CallHeaders {
     }
   }
 
+  /** The value `setHeader` gave the header `name`, in lower case, if it did. */
+  get(name: string): string | undefined {
+    return this.#entries?.get(name)?.set;
+  }
+
   /** The headers as they would go out on a response with none of its own. */
   toHeaders(): ResponseHeaders {
     return Object.fromEntries(

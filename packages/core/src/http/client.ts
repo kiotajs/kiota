@@ -140,9 +140,22 @@ function parseAddress(text: string | undefined): string | undefined {
   const [, bracketed, dotted] =
     /^(?:\[([^\]]+)\]|([\d.]+))(?::\d+)?$/.exec(text) ?? [];
   const address = bracketed ?? dotted ?? text;
-  const mapped = /^::ffff:([\d.]+)$/i.exec(address)?.[1];
-  const plain = mapped ?? address;
-  return isIP(plain) === 0 ? undefined : plain;
+  if (isIP(address) === 0) return undefined;
+  return mappedAddress(address) ?? address;
+}
+
+/** The IPv4 address that the IP address `address` maps into IPv6, however it is written: `::ffff:203.0.113.7`, `::ffff:cb00:7107`. */
+function mappedAddress(address: string): string | undefined {
+  if (!/:ffff:/i.test(address) || address.includes('%')) return undefined;
+  // A URL writes every form of an address the same way.
+  const { hostname } = new URL(`http://[${address}]`);
+  const [, high, low] =
+    /^\[::ffff:([\da-f]{1,4}):([\da-f]{1,4})\]$/.exec(hostname) ?? [];
+  if (high === undefined || low === undefined) return undefined;
+  return [high, low]
+    .map((part) => Number.parseInt(part, 16))
+    .flatMap((part) => [part >> 8, part & 255])
+    .join('.');
 }
 
 /** `text` when it can be a host, with or without a port. */

@@ -27,7 +27,7 @@ export type ResponseMismatch = 'throw' | 'warn' | ResponseMismatchHandler;
  * value), and the call, whose `method` and `route` say what was asked for.
  * What it returns is sent unchecked: a body, with the status and headers
  * the response had, a `reply(...)`, or nothing, for no body. Throw `error`
- * to fail the request, as `'throw'` does.
+ * (or return it) to fail the request, as `'throw'` does.
  */
 export type ResponseMismatchHandler = (
   error: ResponseValidationError,
@@ -117,11 +117,19 @@ export class ResponseChecker {
       return value;
     }
     const instead = await this.mode(error, sent, call);
-    if (instead instanceof HttpError) throw instead;
+    // Returned rather than thrown: an error is never a body to send.
+    if (
+      instead instanceof HttpError ||
+      instead instanceof ResponseValidationError
+    ) {
+      throw instead;
+    }
     if (isReply(instead)) return instead;
-    return isReply(value)
-      ? new Reply(value.status, instead, value.headers)
-      : new Reply(undefined, instead);
+    // No body, with the status there is: `undefined` alone would be a 204.
+    if (instead === undefined && !isReply(value))
+      return new Reply(undefined, undefined);
+    // As the handler returned it, so interceptors read it the same way.
+    return withBody(value, instead);
   }
 }
 

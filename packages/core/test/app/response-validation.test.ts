@@ -132,6 +132,44 @@ describe('Response validation', () => {
     });
   });
 
+  it('gives interceptors what a function returns as the handler would have', async () => {
+    const engine = new FakeEngine();
+    const instead = { id: 'o1' };
+    let seen: unknown;
+    await using app = new Application(engine, {
+      onResponseMismatch: () => instead,
+    })
+      .intercept(async (call, next) => (seen = await next.handle(call)))
+      .get('/', { responses: { 200: Order } }, (): unknown => ({ id: 1 }));
+    await app.start();
+    expect(await engine.send('GET', '/')).toMatchObject({
+      status: 200,
+      body: instead,
+    });
+    expect(seen).toBe(instead);
+  });
+
+  it('keeps the status of a plain value a function returns nothing for', async () => {
+    const engine = new FakeEngine();
+    await using app = new Application(engine, {
+      onResponseMismatch: () => undefined,
+    }).get('/', { responses: { 200: Order } }, (): unknown => ({ id: 1 }));
+    await app.start();
+    const { status, body } = await engine.send('GET', '/');
+    expect([status, body]).toEqual([200, undefined]);
+  });
+
+  it('fails the request with the mismatch a function returns', async () => {
+    const engine = new FakeEngine();
+    await using app = new Application(engine, {
+      onResponseMismatch: (error) => error,
+    }).get('/', { responses: { 200: Order } }, (): unknown => ({ id: 1 }));
+    await app.start();
+    await expect(engine.send('GET', '/')).rejects.toThrow(
+      ResponseValidationError,
+    );
+  });
+
   it('warns on the request’s logger', async () => {
     const engine = new FakeEngine();
     const log = testLogger();
