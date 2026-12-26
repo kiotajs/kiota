@@ -146,6 +146,22 @@ function templateOf({ segments }: RouteInfo): string {
     .join('/')}`;
 }
 
+/**
+ * The same for the paths that OpenAPI takes for one, whose parameters differ
+ * only in their names. A wildcard isn't a parameter here: it matches more.
+ */
+function shapeOf({ segments }: RouteInfo): string {
+  return segments
+    .map((segment) =>
+      segment.kind === 'literal'
+        ? `/${segment.text}`
+        : segment.kind === 'param'
+          ? '/:'
+          : '/*',
+    )
+    .join('');
+}
+
 /** Whether the route path `path` is `prefix` or under it, by whole segments. */
 function isUnder(path: string, prefix: string | undefined): boolean {
   if (prefix === undefined) return true;
@@ -185,6 +201,8 @@ export function buildDocument(
     validation: new OwnSchema('ValidationProblem'),
   };
   const operationIds = new Set<string>();
+  /** The first route of each shape: its parameters name those of the others. */
+  const first = new Map<string, RouteInfo>();
 
   for (const route of routes) {
     if (route.docs.hidden === true) continue;
@@ -195,7 +213,10 @@ export function buildDocument(
       continue;
     }
     if (!isUnder(route.path, prefix)) continue;
-    const template = templateOf(route);
+    const shape = shapeOf(route);
+    const named = first.get(shape) ?? route;
+    first.set(shape, named);
+    const template = templateOf(named);
     const method = route.method.toLowerCase();
     const item = (paths[template] ??= {});
     if (method in item) {
@@ -206,6 +227,7 @@ export function buildDocument(
     }
     const operation = new OperationBuilder(
       route,
+      named.segments,
       registry,
       own,
       where,
@@ -250,6 +272,8 @@ export function buildDocument(
 /** Builds the operation of one route. */
 class OperationBuilder {
   readonly #route: RouteInfo;
+  /** The segments of the path it is described under, which name its parameters. */
+  readonly #named: RouteInfo['segments'];
   readonly #registry: SchemaRegistry;
   readonly #own: OwnSchemas;
   readonly #where: string;
@@ -257,12 +281,14 @@ class OperationBuilder {
 
   constructor(
     route: RouteInfo,
+    named: RouteInfo['segments'],
     registry: SchemaRegistry,
     own: OwnSchemas,
     where: string,
     warn: (message: string) => void,
   ) {
     this.#route = route;
+    this.#named = named;
     this.#registry = registry;
     this.#own = own;
     this.#where = where;
@@ -271,12 +297,16 @@ class OperationBuilder {
 
   build(): Record<string, unknown> {
     const schemas = this.#paramSchemas();
-    const pathParams = this.#route.segments.flatMap((segment) => {
+    const pathParams = this.#route.segments.flatMap((segment, index) => {
       if (segment.kind === 'literal') return [];
       const schema = schemas[segment.name] ?? { type: 'string' };
+      const named = this.#named[index];
       return [
         {
-          name: segment.name,
+          name:
+            named === undefined || named.kind === 'literal'
+              ? segment.name
+              : named.name,
           in: 'path',
           required: true,
           ...descriptionOf(schema, segment.kind === 'wildcard'),
@@ -435,7 +465,11 @@ class OperationBuilder {
       );
       // As the core sends it: a string as text, unless the route says a type.
       const type =
-        schema.type === 'string' ? 'text/plain' : error ? PROBLEM : JSON_TYPE;
+        this.#registry.resolve(schema).type === 'string'
+          ? 'text/plain'
+          : error
+            ? PROBLEM
+            : JSON_TYPE;
       response.content = { [options.contentType ?? type]: { schema } };
     } else if (error) {
       response.content = {

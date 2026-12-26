@@ -107,6 +107,7 @@ export class Resolution {
     path: DependencyPath,
   ): unknown[] {
     this.#assertOpen(scope);
+    this.registry.markResolved();
     if (isOnPath(path, key)) throw this.#cycle(path, key);
 
     // Lists belong to the container: a scope's values never shadow them.

@@ -1,3 +1,4 @@
+import { Readable } from 'node:stream';
 import { describe, expect, expectTypeOf, it } from 'vitest';
 import {
   inject,
@@ -429,6 +430,19 @@ describe('Errors on Fastify', () => {
     expect(sent).toEqual(['request']);
     expect((await client.get('/error')).status).toBe(500);
     expect(sent).toContain('error');
+  });
+
+  it('tells response hooks why a stream of objects failed', async () => {
+    const { app } = make();
+    const seen: unknown[] = [];
+    app
+      .get('/objects', () => Readable.from([{ a: 1 }]))
+      .onResponse((_call, { error }) => {
+        seen.push(error);
+      });
+    await using client = await testClient(app);
+    expect((await client.get('/objects')).status).toBe(500);
+    expect(seen).toEqual([expect.any(TypeError)]);
   });
 
   it("answers a plugin's errors through the app", async () => {

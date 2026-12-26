@@ -133,7 +133,11 @@ export class ExpressEngine implements HttpEngine {
       // The client has its whole response: Express would cut the connection.
       if (response.writableEnded) return app.fail(exchange, error);
       this.#left.add(request);
-      next(error);
+      next(
+        isErrorTo(error)
+          ? error
+          : new Error('A value that is no Error was thrown.', { cause: error }),
+      );
     });
   }
 
@@ -155,6 +159,14 @@ export class ExpressEngine implements HttpEngine {
       .handleUnmatched(exchange, error)
       .catch((unanswered: unknown) => app.fail(exchange, unanswered));
   }
+}
+
+/**
+ * Whether `next(error)` is an error to Express: a value that is falsy goes on
+ * to the next middleware instead, and these texts skip routes.
+ */
+function isErrorTo(error: unknown): boolean {
+  return Boolean(error) && error !== 'route' && error !== 'router';
 }
 
 /** One Express request and response: `NodeExchange`, with the body as middleware parsed it. */

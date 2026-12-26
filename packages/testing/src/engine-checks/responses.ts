@@ -1,6 +1,6 @@
 import { Readable } from 'node:stream';
 import { HttpError, reply, type ResponseInfo } from '@kiotajs/core';
-import { deepEqual, equal, eventually, ok } from './assert.js';
+import { deepEqual, delay, equal, eventually, ok } from './assert.js';
 import {
   PROBLEM,
   check,
@@ -214,6 +214,30 @@ export function responseChecks(bench: Bench): readonly EngineCheck[] {
         async (request) => {
           await request({ method: 'GET', path: '/' });
           equal(before, false, 'headersSent in the handler');
+        },
+      );
+    }),
+
+    check('reports a thrown value that is no Error', () => {
+      // Each means something else to some server, such as "no error".
+      const values = [undefined, null, 0, '', 'route', 'router'];
+      return bench.withApp(
+        (app) =>
+          app.get('/thrown/:index', ({ params }) => {
+            // eslint-disable-next-line @typescript-eslint/only-throw-error -- What is checked.
+            throw values[Number(params.index)];
+          }),
+        async (request) => {
+          for (const [index, value] of values.entries()) {
+            const outcome = await Promise.race([
+              request({ method: 'GET', path: `/thrown/${String(index)}` }).then(
+                ({ status }) => (status >= 500 ? 'reported' : status),
+                () => 'reported',
+              ),
+              delay(1000).then(() => 'no answer'),
+            ]);
+            equal(outcome, 'reported', `throwing ${JSON.stringify(value)}`);
+          }
         },
       );
     }),
