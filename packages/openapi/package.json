@@ -9,7 +9,7 @@
     "http",
     "kiota"
   ],
-  "homepage": "https://github.com/kiotajs/kiota/tree/main/packages/openapi#readme",
+  "homepage": "https://kiotajs.github.io/kiota/openapi",
   "bugs": "https://github.com/kiotajs/kiota/issues",
   "repository": {
     "type": "git",

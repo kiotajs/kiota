@@ -14,7 +14,7 @@ const app = new Application(new FastifyEngine()).get('/hello', () => 'Hello!');
 await app.start({ port: 3000 });
 ```
 
-See [Fastify engine](https://github.com/kiotajs/kiota/blob/main/docs/fastify.md) in the documentation.
+See [Fastify engine](https://kiotajs.github.io/kiota/fastify) in the documentation.
 
 ## Status
 

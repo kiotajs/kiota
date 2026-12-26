@@ -75,11 +75,11 @@ await app.start({ port: 3000 });
 
 ## Documentation
 
-- [The documentation](https://github.com/kiotajs/kiota/blob/main/docs/README.md), starting with [Creating a
-  project](https://github.com/kiotajs/kiota/blob/main/docs/getting-started.md)
-- [Dependency injection](https://github.com/kiotajs/kiota/blob/main/docs/di/README.md)
-- [Writing an engine](https://github.com/kiotajs/kiota/blob/main/docs/engines.md) and the [API
-  reference](https://github.com/kiotajs/kiota/blob/main/docs/reference.md)
+- [The documentation](https://kiotajs.github.io/kiota/), starting with [Creating a
+  project](https://kiotajs.github.io/kiota/getting-started)
+- [Dependency injection](https://kiotajs.github.io/kiota/di/)
+- [Writing an engine](https://kiotajs.github.io/kiota/engines) and the [API
+  reference](https://kiotajs.github.io/kiota/reference)
 
 ## Status
 

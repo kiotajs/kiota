@@ -6,6 +6,8 @@ MIT](https://img.shields.io/badge/license-MIT-blue)](LICENSE)
 
 _Typed HTTP applications for Node.js, with a scope for every request._
 
+**[Read the documentation](https://kiotajs.github.io/kiota/)**
+
 kiota builds on its own typed, dependency-free DI container to provide a minimalist HTTP framework for Node.js and
 TypeScript, with the following features:
 
@@ -131,6 +133,8 @@ with [Node.js alone](docs/node.md), install neither.
 The packages are ESM only and need Node.js 22.13 or later. They share one version and are released together.
 
 ## Documentation
+
+The [website](https://kiotajs.github.io/kiota/) has these pages with search, for the latest release:
 
 - [Creating a project](docs/getting-started.md) takes you from an empty folder to a running, tested application.
 - [How kiota works](docs/concepts.md) explains the few ideas it is built from, and the path of a request.
