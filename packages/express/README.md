@@ -15,7 +15,7 @@ const app = new Application(new ExpressEngine()).get('/hello', () => 'Hello!');
 await app.start({ port: 3000 });
 ```
 
-See [Express engine](https://github.com/kiotajs/kiota/blob/main/docs/express.md) in the documentation.
+See [Express engine](https://kiotajs.github.io/kiota/express) in the documentation.
 
 ## Status
 

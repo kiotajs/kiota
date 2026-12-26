@@ -6,6 +6,16 @@ import { expect, it } from 'vitest';
 const root = resolve(dirname(fileURLToPath(import.meta.url)), '..');
 /** The repository's own pages, as the packages' READMEs link to them from npm. */
 const home = 'https://github.com/kiotajs/kiota/blob/main/';
+/** The website, whose pages are those in docs/ (see website/). */
+const website = 'https://kiotajs.github.io/kiota/';
+
+/** The file in docs/ that a page of the website is made from. */
+function sourceOf(url: string): string {
+  const [path = '', anchor] = url.slice(website.length).split('#');
+  const file = path === 'docs' ? '' : path;
+  const page = file === '' || file.endsWith('/') ? `${file}README` : file;
+  return `${home}docs/${page}.md${anchor === undefined ? '' : `#${anchor}`}`;
+}
 
 /** A page without its code blocks, where a `#` or a `](` means something else. */
 const textOf = (page: string): string =>
@@ -38,7 +48,7 @@ it('Links in the documentation lead to a page and a heading that exist', () => {
   const broken = pages.flatMap((page) =>
     Array.from(
       textOf(join(root, page)).matchAll(/\]\(([^)\s]+)\)/g),
-      ([, link = '']) => link,
+      ([, link = '']) => (link.startsWith(website) ? sourceOf(link) : link),
     )
       .filter((link) => link.startsWith(home) || !/^[a-z]+:/.test(link))
       .filter((link) => {

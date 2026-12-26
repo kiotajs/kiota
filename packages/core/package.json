@@ -11,7 +11,7 @@
     "kiota",
     "typescript"
   ],
-  "homepage": "https://github.com/kiotajs/kiota/tree/main/packages/core#readme",
+  "homepage": "https://kiotajs.github.io/kiota/",
   "bugs": "https://github.com/kiotajs/kiota/issues",
   "repository": {
     "type": "git",

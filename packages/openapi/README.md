@@ -43,7 +43,7 @@ const document = buildOpenApi(app.routes(), {
 console.log(Object.keys(document.paths)); // [ '/products/{id}' ]: /openapi.json itself is hidden
 ```
 
-See [OpenAPI](https://github.com/kiotajs/kiota/blob/main/docs/openapi.md) in the documentation.
+See [OpenAPI](https://kiotajs.github.io/kiota/openapi) in the documentation.
 
 ## Status
 

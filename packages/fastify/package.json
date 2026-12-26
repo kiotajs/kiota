@@ -8,7 +8,7 @@
     "http",
     "kiota"
   ],
-  "homepage": "https://github.com/kiotajs/kiota/tree/main/packages/fastify#readme",
+  "homepage": "https://kiotajs.github.io/kiota/fastify",
   "bugs": "https://github.com/kiotajs/kiota/issues",
   "repository": {
     "type": "git",

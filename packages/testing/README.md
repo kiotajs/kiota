@@ -11,8 +11,8 @@ Test tools for [kiota](https://github.com/kiotajs/kiota) applications and engine
 npm install --save-dev @kiotajs/testing
 ```
 
-See [Testing](https://github.com/kiotajs/kiota/blob/main/docs/testing.md) and [Checking an
-engine](https://github.com/kiotajs/kiota/blob/main/docs/engines.md#checking-an-engine).
+See [Testing](https://kiotajs.github.io/kiota/testing) and [Checking an
+engine](https://kiotajs.github.io/kiota/engines#checking-an-engine).
 
 ## Status
 

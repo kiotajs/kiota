@@ -8,7 +8,7 @@
     "http",
     "kiota"
   ],
-  "homepage": "https://github.com/kiotajs/kiota/tree/main/packages/express#readme",
+  "homepage": "https://kiotajs.github.io/kiota/express",
   "bugs": "https://github.com/kiotajs/kiota/issues",
   "repository": {
     "type": "git",
