@@ -82,7 +82,8 @@ the only way to read it.
 For each route, unless it is `hidden`:
 
 - **The path**, in OpenAPI's syntax: `/users/:id` becomes `/users/{id}`. A `*rest` wildcard becomes `{rest}`, noted as
-  matching slashes too.
+  matching slashes too. Routes whose paths differ only in a parameter's name, such as `GET /users/:id` and
+  `DELETE /users/:userId`, are one path to OpenAPI, so they share the first one's names.
 - **Parameters**: every path parameter, typed by the `params` schema when the route declares one (a string otherwise),
   and one query parameter for each property of the `query` schema, required when the schema requires it.
 - **The request body**, from the `body` schema, as `application/json`, required unless the schema accepts no body

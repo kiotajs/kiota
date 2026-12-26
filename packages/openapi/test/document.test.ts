@@ -694,6 +694,50 @@ describe('buildOpenApi', () => {
     });
   });
 
+  it('documents a string schema with a name of its own as text too', () => {
+    const { document } = build((app) =>
+      app.get(
+        '/a',
+        { responses: { 200: z.string().meta({ id: 'Name' }) } },
+        () => 'x',
+      ),
+    );
+    expect(document.paths['/a']?.get).toMatchObject({
+      responses: {
+        200: {
+          content: {
+            'text/plain': { schema: { $ref: '#/components/schemas/Name' } },
+          },
+        },
+      },
+    });
+  });
+
+  it('describes paths that differ only in parameter names as one', async () => {
+    const { document, warnings } = build((app) =>
+      app
+        .get('/shops/:shop/users/:id', () => 'x')
+        .delete(
+          '/shops/:id/users/:userId',
+          { params: z.object({ id: z.string(), userId: z.uuid() }) },
+          () => undefined,
+        )
+        .put('/shops/:shop/*rest', () => 'x'),
+    );
+    expect(warnings).toEqual([]);
+    expect(Object.keys(document.paths)).toEqual([
+      '/shops/{shop}/users/{id}',
+      '/shops/{shop}/{rest}',
+    ]);
+    expect(document.paths['/shops/{shop}/users/{id}']?.delete).toMatchObject({
+      parameters: [
+        { name: 'shop', schema: { type: 'string' } },
+        { name: 'id', schema: { type: 'string', format: 'uuid' } },
+      ],
+    });
+    await assertValid(document);
+  });
+
   it('documents a query list read with toList as a list', () => {
     const { document, warnings } = build((app) =>
       app.get(

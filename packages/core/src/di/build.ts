@@ -36,6 +36,7 @@ export async function buildContainer(
   };
   checkGraph(registry, new Set(options.scopeKeys), report);
   if (failures.length > 0) return failures;
+  registry.markResolved();
   for (const [key, registration] of registry.entries()) {
     // Each provider on its own, so one broken plugin doesn't hide the next.
     const providers =

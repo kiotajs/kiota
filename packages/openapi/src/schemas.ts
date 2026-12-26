@@ -139,14 +139,21 @@ export class SchemaRegistry {
    * one with `properties`.
    */
   objectOf(schema: JsonSchema): JsonSchema | undefined {
-    let target: JsonSchema | undefined = schema;
-    const ref = schema.$ref;
-    if (typeof ref === 'string' && ref.startsWith('#/components/schemas/')) {
-      target = this.components[ref.slice('#/components/schemas/'.length)];
+    const target = this.resolve(schema);
+    return isObject(target.properties) ? target : undefined;
+  }
+
+  /** The schema that `schema` stands for: what its top-level references to components lead to. */
+  resolve(schema: JsonSchema): JsonSchema {
+    const seen = new Set<JsonSchema>();
+    let target = schema;
+    while (!seen.has(target)) {
+      seen.add(target);
+      const { $ref } = target;
+      if (typeof $ref !== 'string' || !$ref.startsWith(COMPONENTS)) break;
+      target = this.components[$ref.slice(COMPONENTS.length)] ?? target;
     }
-    return target !== undefined && isObject(target.properties)
-      ? target
-      : undefined;
+    return target;
   }
 
   #toRaw(
@@ -213,9 +220,11 @@ function pascal(where: string): string {
   return name === '' ? 'Schema' : name;
 }
 
+const COMPONENTS = '#/components/schemas/';
+
 /** The reference to the component `name`. */
 function componentRef(name: string): string {
-  return `#/components/schemas/${name}`;
+  return `${COMPONENTS}${name}`;
 }
 
 /** Whether `value` holds a `$ref` to `target`. */

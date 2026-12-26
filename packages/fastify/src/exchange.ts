@@ -200,10 +200,20 @@ export class FastifyExchange implements HttpExchange {
 async function started(stream: Readable): Promise<Readable> {
   const chunks = stream[Symbol.asyncIterator]();
   let next = await chunks.next();
+  // Refused here, while the application can still answer it.
+  if (next.done !== true && !isBytes(next.value)) {
+    throw new TypeError(
+      'A stream returned as a response must give text or bytes, not objects.',
+    );
+  }
   async function* all(): AsyncGenerator {
     for (; next.done !== true; next = await chunks.next()) yield next.value;
   }
   // Not in object mode, so a chunk that is no text or bytes fails the
   // stream, where writing it to the response would end the process.
   return Readable.from(all(), { objectMode: false });
+}
+
+function isBytes(chunk: unknown): boolean {
+  return typeof chunk === 'string' || chunk instanceof Uint8Array;
 }

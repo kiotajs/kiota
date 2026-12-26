@@ -360,7 +360,7 @@ export class FastifyEngine implements HttpEngine {
     const exchange = new FastifyExchange(request, reply, state.decoded);
     handle(exchange).catch((error: unknown) => {
       // Fastify had it too, as of a stream that failed as it was sent.
-      if (state.failed?.error === error) return;
+      if (state.failed !== undefined && state.failed.error === error) return;
       if (exchange.headersSent) void app.fail(exchange, error);
       else leave(error);
     });

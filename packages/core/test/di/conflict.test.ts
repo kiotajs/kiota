@@ -70,6 +70,19 @@ describe('override', () => {
     expect(container.get(key('c'))).toBe(3);
   });
 
+  it('is refused once the container was built, or a list was read', async () => {
+    const built = new Container().factory(key('a'), () => 1);
+    await built.build();
+    expect(() => built.value(key('a'), 2, { override: true })).toThrow(
+      /resolved services already/,
+    );
+    const read = new Container().factory(key('list'), () => 1, { multi: true });
+    read.getAll(key('list'));
+    expect(() => read.value(key('list'), 2, { override: true })).toThrow(
+      /resolved services already/,
+    );
+  });
+
   it('disposes what the replaced registration never built, and what the new one did', async () => {
     const built: Resource[] = [];
     const container = new Container()
