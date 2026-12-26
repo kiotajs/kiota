@@ -1,7 +1,13 @@
-import { Agent, createServer, request as send } from 'node:http';
+import {
+  Agent,
+  createServer,
+  request as send,
+  type IncomingMessage,
+} from 'node:http';
 import { once } from 'node:events';
 import { Duplex, Readable } from 'node:stream';
 import { text } from 'node:stream/consumers';
+import { setTimeout } from 'node:timers/promises';
 import { describe, expect, expectTypeOf, it, vi } from 'vitest';
 import { testClient, testLogger } from '@kiotajs/testing';
 import { inject, Application, HttpError } from '../../src/index.js';
@@ -190,7 +196,7 @@ describe('The parts of an engine on node:http', () => {
       request.on('end', () => {
         void (async () => {
           for (const late of [false, true]) {
-            if (late) await new Promise((resolve) => setTimeout(resolve, 20));
+            if (late) await setTimeout(20);
             const chunks = requestBody(request)?.bytes;
             read.push(chunks && (await text(Readable.from(chunks))));
           }
@@ -207,6 +213,82 @@ describe('The parts of an engine on node:http', () => {
     await text(response);
     server.close();
     expect(read).toEqual(['', '']);
+  });
+
+  /** Send `body` to a server that reads it with `read`, and give what that resolves to. */
+  async function readWith<T>(
+    body: Buffer,
+    read: (request: IncomingMessage) => Promise<T>,
+  ): Promise<T> {
+    let settle: ((reading: Promise<T>) => void) | undefined;
+    const result = new Promise<T>((resolve) => (settle = resolve));
+    const server = createServer((request, response) => {
+      const reading = read(request);
+      settle?.(reading);
+      const end = (): unknown => response.end();
+      reading.then(end, end);
+    });
+    await once(server.listen(0, '127.0.0.1'), 'listening');
+    const { port } = server.address() as { port: number };
+    const request = send({ port, host: '127.0.0.1', method: 'POST' });
+    request.on('error', () => undefined);
+    request.end(body);
+    try {
+      return await result;
+    } finally {
+      request.destroy();
+      server.closeAllConnections();
+      server.close();
+    }
+  }
+
+  const large = Buffer.alloc(3_000_000, 'abcdefg');
+
+  it('read a body no faster than its reader takes it, and whole', async () => {
+    let waiting = 0;
+    const got = await readWith(large, async (request) => {
+      const chunks: Uint8Array[] = [];
+      let size = 0;
+      let seen = 0;
+      request.on('data', (chunk: Buffer) => (seen += chunk.length));
+      for await (const chunk of requestBody(request)?.bytes ?? []) {
+        chunks.push(chunk);
+        size += chunk.length;
+        if (chunks.length % 10 === 1) await setTimeout(5);
+        waiting = Math.max(waiting, seen - size);
+      }
+      return Buffer.concat(chunks);
+    });
+    expect(got.equals(large)).toBe(true);
+    expect(waiting).toBeLessThan(500_000);
+  });
+
+  it('read a body that something paused before', async () => {
+    const got = await readWith(Buffer.from('hello'), async (request) => {
+      request.pause();
+      return text(Readable.from(requestBody(request)?.bytes ?? []));
+    });
+    expect(got).toBe('hello');
+  });
+
+  it('leave the rest of a body unread when its reader stops', async () => {
+    const paused = await readWith(large, async (request) => {
+      for await (const chunk of requestBody(request)?.bytes ?? []) {
+        expect(chunk.length).toBeGreaterThan(0);
+        break;
+      }
+      return [request.isPaused(), request.destroyed, request.readableEnded];
+    });
+    expect(paused).toEqual([true, false, false]);
+  });
+
+  it('fail to read a body whose client leaves', async () => {
+    const reading = readWith(large, async (request) => {
+      for await (const chunk of requestBody(request)?.bytes ?? []) {
+        if (chunk.length > 0) request.socket.destroy();
+      }
+    });
+    await expect(reading).rejects.toThrow();
   });
 
   // Bun and Deno don't take one.
