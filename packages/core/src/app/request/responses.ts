@@ -6,6 +6,7 @@ import { HttpError } from '../../http/problem.js';
 import type { Call } from './call.js';
 import { isStream } from '../../http/stream.js';
 import {
+  MAX_ISSUES,
   check,
   type StandardSchema,
   type ValidationIssue,
@@ -50,7 +51,7 @@ export class ResponseValidationError extends Error {
     readonly route: string,
     /** The status the response was to be sent with. */
     readonly status: number,
-    /** Each problem the schema found, with where in the body it is. */
+    /** The problems the schema found, the first 100 at most, with where in the body each is. */
     readonly issues: readonly ValidationIssue[],
   ) {
     super(
@@ -97,7 +98,7 @@ export class ResponseChecker {
     try {
       sent = toJsonBody(isReply(value) ? value.body : value);
       if (sent === skip) return value;
-      const result = await check(sent, schema);
+      const result = await check(sent, schema, MAX_ISSUES);
       if (!('issues' in result)) return withBody(value, result.value);
       issues = result.issues;
     } catch (error) {
