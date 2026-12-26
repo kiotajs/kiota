@@ -1,5 +1,11 @@
 # @kiotajs/core
 
+## 0.15.0
+
+### Minor Changes
+
+- [#78](https://github.com/kiotajs/kiota/pull/78) [`de3c395`](https://github.com/kiotajs/kiota/commit/de3c39553505e5622289134503130f9a36615df9) Thanks [@augusito](https://github.com/augusito)! - The `trustProxy` option also takes a function of the container, so that the list can come from `app.config`: `trustProxy: (container) => container.get(ProxySettings).TRUSTED_PROXIES`. It runs once as the app starts, after the settings are read and before the start hooks; a list that isn't valid fails `start`.
+
 ## 0.14.0
 
 ### Minor Changes
