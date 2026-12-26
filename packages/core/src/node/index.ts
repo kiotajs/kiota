@@ -7,4 +7,9 @@ export { requestBody } from './body.js';
 export { ServerConnections } from './connections.js';
 export { NodeServer, type CreateServer } from './server.js';
 export { asStream, discardStream } from './stream.js';
-export { requestHeaders, responseFinished, responseSignal } from './message.js';
+export {
+  requestConnection,
+  requestHeaders,
+  responseFinished,
+  responseSignal,
+} from './message.js';

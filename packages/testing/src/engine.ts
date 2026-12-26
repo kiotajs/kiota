@@ -8,6 +8,7 @@ import {
 import type {
   BodySource,
   EncodedResponse,
+  HttpConnection,
   HttpExchange,
   ListenAddress,
   HttpApp,
@@ -22,6 +23,8 @@ export interface TestRequest {
   readonly url: string;
   /** The request headers; `get` ignores case. */
   readonly headers: Headers;
+  /** The connection it came on; see `TestEngineRequestOptions.connection`. */
+  readonly connection: HttpConnection;
   /** The body, as an engine would have parsed it (a JSON value). */
   readonly body: unknown;
   /** The body's bytes, for `call.readRawBody`; see `TestEngineRequestOptions.rawBody`. */
@@ -68,6 +71,12 @@ export interface TestEngineRequestOptions {
   readonly rawBody?: Uint8Array | string;
   /** The request headers: `{ 'x-user': 'ada' }` or a `Headers`. */
   readonly headers?: ConstructorParameters<typeof Headers>[0];
+  /**
+   * The connection the request comes on, for `call.client`: such as
+   * `{ address: '10.0.0.1' }`, a proxy's, with its `x-forwarded-for` in
+   * `headers`. Defaults to `127.0.0.1`, not encrypted.
+   */
+  readonly connection?: Partial<HttpConnection>;
   /**
    * Abort it to act as a client that goes away: `call.signal` aborts with
    * it, with its reason. The call still resolves once the app is done with
@@ -236,6 +245,11 @@ export class TestEngine implements HttpEngine {
       method,
       url,
       headers: new Headers(options.headers),
+      connection: {
+        address: '127.0.0.1',
+        secure: false,
+        ...options.connection,
+      },
       body: sentValue(options.body),
       rawBody: sentBytes(options.rawBody ?? options.body),
       ...(options.signal === undefined ? {} : { signal: options.signal }),
@@ -264,6 +278,10 @@ class TestExchange implements HttpExchange {
 
   get url(): string {
     return this.request.url;
+  }
+
+  get connection(): HttpConnection {
+    return this.request.connection;
   }
 
   get headers(): Headers {

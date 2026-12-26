@@ -28,6 +28,7 @@ export declare class NodeExchange<
   readonly method: string;
   readonly url: string;
   constructor(request: Req, response: Res);
+  get connection(): HttpConnection;
   get headers(): Headers;
   get body(): BodySource | undefined;
   get signal(): AbortSignal;
@@ -68,6 +69,10 @@ export declare function discardStream(stream: Readable): void;
 export declare function requestBody(
   request: IncomingMessage,
 ): BodySource | undefined;
+
+export declare function requestConnection(
+  request: IncomingMessage,
+): HttpConnection;
 
 export declare function requestHeaders(request: IncomingMessage): Headers;
 

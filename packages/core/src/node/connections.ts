@@ -33,6 +33,9 @@ export class ServerConnections {
   constructor(server: Server) {
     this.#server = server;
     const opened = (socket: Socket): void => {
+      // Node.js keeps the address once it is read, so that what runs after the
+      // client left, such as an access log, still has it.
+      Reflect.get(socket, 'remoteAddress');
       const place = this.#open.add({ socket, atOpening: socket.bytesRead });
       socket.once('close', () => {
         this.#open.remove(place);

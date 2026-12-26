@@ -15,6 +15,7 @@ import type {
 } from '../engine/contract.js';
 import { ApplicationError } from '../errors.js';
 import { BODY_LIMIT, parseBodyLimit } from '../http/body.js';
+import { TrustedProxies } from '../http/client.js';
 import type { ApplicationAddress } from './address.js';
 import type { ApplicationOptions } from './application-options.js';
 import { Lifecycle } from './lifecycle.js';
@@ -78,6 +79,7 @@ export class Application<E extends HttpEngine = HttpEngine>
   readonly #lifecycle: Lifecycle;
   readonly #onResponse: ResponseHook[] = [];
   readonly #bodyLimit: number;
+  readonly #proxies: TrustedProxies;
   readonly #configSource: ConfigSources;
   readonly #config: ConfigEntry[] = [];
   /** Every declared scope value, the app's and its groups'. */
@@ -113,6 +115,7 @@ export class Application<E extends HttpEngine = HttpEngine>
       dispose: () => this.container.dispose(),
     });
     this.#bodyLimit = parseBodyLimit(options.bodyLimit ?? BODY_LIMIT);
+    this.#proxies = new TrustedProxies(options.trustProxy);
     this.#onMismatch = checkMismatch(options.onResponseMismatch ?? 'throw');
     this.#configSource = options.config ?? process.env;
     this.container
@@ -259,6 +262,7 @@ export class Application<E extends HttpEngine = HttpEngine>
         onResponse: this.#onResponse,
         log: this.log,
         responses: new ResponseChecker(this.#onMismatch),
+        proxies: this.#proxies,
       },
       routes,
       {

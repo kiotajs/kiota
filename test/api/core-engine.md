@@ -34,11 +34,17 @@ export interface HttpApp {
   fail(exchange: HttpExchange, error: unknown): Promise<void>;
 }
 
+export interface HttpConnection {
+  readonly address: string | undefined;
+  readonly secure: boolean;
+}
+
 export interface HttpExchange extends BodyRequest {
   readonly request: unknown;
   readonly response: unknown;
   readonly method: string;
   readonly url: string;
+  readonly connection: HttpConnection;
   readonly headers: Headers;
   readonly body: BodyRequest['body'];
   readonly signal: AbortSignal;

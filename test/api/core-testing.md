@@ -18,6 +18,7 @@ export interface TestCallOptions<
   readonly params?: P;
   readonly query?: ConstructorParameters<typeof URLSearchParams>[0];
   readonly headers?: ConstructorParameters<typeof Headers>[0];
+  readonly client?: Partial<Client>;
   readonly body?: unknown;
   readonly rawBody?: Uint8Array | string;
   readonly signal?: AbortSignal;

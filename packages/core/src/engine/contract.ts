@@ -1,5 +1,6 @@
 import type { Key } from '../di/index.js';
 import type { BodyRequest } from '../http/body.js';
+import type { HttpConnection } from '../http/client.js';
 import type { EncodedResponse } from '../http/encode.js';
 
 /** Where an engine listens. */
@@ -45,6 +46,12 @@ export interface HttpExchange extends BodyRequest {
   readonly method: string;
   /** The URL as it came, such as `/users/7?page=2`. */
   readonly url: string;
+  /**
+   * The connection it came on, for `call.client`: its own two ends, whatever
+   * a proxy's headers say, since the application reads those. Read at most
+   * once, when something asks for the client.
+   */
+  readonly connection: HttpConnection;
   /** Read at most once, when something asks for a header. */
   readonly headers: Headers;
   /**

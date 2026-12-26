@@ -18,12 +18,12 @@ engine](application.md#choose-an-engine).
 `new FastifyEngine(options)` takes [Fastify's server options](https://fastify.dev/docs/latest/Reference/Server/), such
 as:
 
-| Option             | Type                             | Default  | Description                                                                |
-| ------------------ | -------------------------------- | -------- | -------------------------------------------------------------------------- |
-| `https`            | `ServerOptions` of `node:https`  | HTTP     | Serve [HTTPS](application.md#the-http-server), with this `key` and `cert`. |
-| `keepAliveTimeout` | `number`                         | `72_000` | Milliseconds an idle connection stays open.                                |
-| `trustProxy`       | `boolean`, addresses or a number | `false`  | Read the client's address from `X-Forwarded-*` headers, for `request.ip`.  |
-| `logger`           | Pino options, or `true`          | `false`  | Fastify's own log of each request, beside the app's [log](logging.md).     |
+| Option             | Type                             | Default  | Description                                                                                                    |
+| ------------------ | -------------------------------- | -------- | -------------------------------------------------------------------------------------------------------------- |
+| `https`            | `ServerOptions` of `node:https`  | HTTP     | Serve [HTTPS](application.md#the-http-server), with this `key` and `cert`.                                     |
+| `keepAliveTimeout` | `number`                         | `72_000` | Milliseconds an idle connection stays open.                                                                    |
+| `trustProxy`       | `boolean`, addresses or a number | `false`  | For Fastify's own `request.ip`. `call.client` has the application's [option](requests.md#the-clients-address). |
+| `logger`           | Pino options, or `true`          | `false`  | Fastify's own log of each request, beside the app's [log](logging.md).                                         |
 
 It refuses `bodyLimit`, for which the application has its [own option](requests.md#the-body-limit), `frameworkErrors`,
 since the application answers those errors, and `http2`. `routerOptions` are for the routes you add to `engine.fastify`:

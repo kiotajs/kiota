@@ -22,6 +22,17 @@ export interface ApplicationOptions {
    */
   readonly bodyLimit?: number | string;
   /**
+   * The proxies in front of the app, such as a load balancer: their
+   * addresses, subnets such as `'10.0.0.0/8'`, or the names `'loopback'`,
+   * `'linklocal'` (169.254.0.0/16, fe80::/10) and `'uniquelocal'` (the
+   * private networks). For a request that comes from one, `call.client` is
+   * what its `X-Forwarded-For`, `X-Forwarded-Proto` and `X-Forwarded-Host`
+   * headers say; anybody else's are ignored. So the proxy must set each of
+   * them, or remove it: what it passes on from the client counts too.
+   * Defaults to none.
+   */
+  readonly trustProxy?: readonly string[];
+  /**
    * Where `app.config` reads configuration from. Defaults to `process.env`;
    * pass an object in tests, such as `{ DATABASE_URL: 'memory:' }`, or a
    * list, such as `[fileSettings, process.env]`, merged as the app starts

@@ -4,12 +4,14 @@ import type {
   BodySource,
   BodyStream,
   EncodedResponse,
+  HttpConnection,
   HttpExchange,
 } from '@kiotajs/core/engine';
 import {
   asStream,
   discardStream,
   requestBody,
+  requestConnection,
   requestHeaders,
   responseFinished,
   responseSignal,
@@ -74,6 +76,10 @@ export class FastifyExchange implements HttpExchange {
     this.method = request.raw.method ?? 'GET';
     this.url = request.raw.url ?? '/';
     this.#decoded = decoded;
+  }
+
+  get connection(): HttpConnection {
+    return requestConnection(this.request.raw);
   }
 
   get headers(): Headers {

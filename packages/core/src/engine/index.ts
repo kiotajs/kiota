@@ -10,6 +10,7 @@ export type {
   StopOptions,
 } from './contract.js';
 export type { BodySource } from '../http/body.js';
+export type { HttpConnection } from '../http/client.js';
 export type { EncodedResponse } from '../http/encode.js';
 export type { BodyStream } from '../http/stream.js';
 export type { HttpMethod, RequestView } from '../http/request.js';

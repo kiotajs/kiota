@@ -1,4 +1,5 @@
 import type { HttpExchange } from '../../engine/contract.js';
+import type { Client, TrustedProxies } from '../../http/client.js';
 import { RequestBody, type BodyRequest } from '../../http/body.js';
 import type { RequestTarget, RequestView } from '../../http/request.js';
 
@@ -7,6 +8,8 @@ import type { RequestTarget, RequestView } from '../../http/request.js';
  * call's are.
  */
 export interface CallSource extends RequestView {
+  /** `call.client`. */
+  readonly client: Client;
   /** `call.signal`. */
   readonly signal: AbortSignal;
   /** The body's value, for `call.readBody` to check. */
@@ -23,6 +26,8 @@ export class RequestSource implements CallSource, BodyRequest {
   readonly #exchange: HttpExchange;
   readonly #search: string;
   readonly #bodyLimit: number;
+  readonly #proxies: TrustedProxies;
+  #client: Client | undefined;
   #query: URLSearchParams | undefined;
   #headers: Headers | undefined;
   #signal: AbortSignal | undefined;
@@ -33,6 +38,7 @@ export class RequestSource implements CallSource, BodyRequest {
     { path, search }: RequestTarget,
     params: Readonly<Record<string, string>>,
     bodyLimit: number,
+    proxies: TrustedProxies,
   ) {
     this.method = exchange.method;
     this.path = path;
@@ -40,6 +46,7 @@ export class RequestSource implements CallSource, BodyRequest {
     this.#exchange = exchange;
     this.#search = search;
     this.#bodyLimit = bodyLimit;
+    this.#proxies = proxies;
   }
 
   get query(): URLSearchParams {
@@ -48,6 +55,13 @@ export class RequestSource implements CallSource, BodyRequest {
 
   get headers(): Headers {
     return (this.#headers ??= this.#exchange.headers);
+  }
+
+  get client(): Client {
+    return (this.#client ??= this.#proxies.clientOf(
+      this.#exchange.connection,
+      this.headers,
+    ));
   }
 
   get signal(): AbortSignal {

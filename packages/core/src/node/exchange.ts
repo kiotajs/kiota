@@ -1,9 +1,15 @@
 import type { IncomingMessage, ServerResponse } from 'node:http';
 import type { HttpExchange } from '../engine/contract.js';
 import type { BodySource } from '../http/body.js';
+import type { HttpConnection } from '../http/client.js';
 import type { EncodedResponse } from '../http/encode.js';
 import { requestBody } from './body.js';
-import { requestHeaders, responseFinished, responseSignal } from './message.js';
+import {
+  requestConnection,
+  requestHeaders,
+  responseFinished,
+  responseSignal,
+} from './message.js';
 import { sendResponse } from './send.js';
 
 /**
@@ -25,6 +31,10 @@ export class NodeExchange<
     this.response = response;
     this.method = request.method ?? 'GET';
     this.url = request.url ?? '/';
+  }
+
+  get connection(): HttpConnection {
+    return requestConnection(this.request);
   }
 
   get headers(): Headers {

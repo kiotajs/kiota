@@ -1,5 +1,10 @@
 import { gzipSync } from 'node:zlib';
-import { HttpError, reply, type ResponseInfo } from '@kiotajs/core';
+import {
+  HttpError,
+  reply,
+  type ApplicationOptions,
+  type ResponseInfo,
+} from '@kiotajs/core';
 import { deepEqual, delay, equal, eventually, gate, ok } from './assert.js';
 import { check, type Bench, type EngineCheck } from './harness.js';
 
@@ -43,6 +48,40 @@ export function requestChecks(bench: Bench): readonly EngineCheck[] {
         },
       ),
     ),
+
+    check("gives the connection's client, and a trusted proxy's", async () => {
+      const client = async (
+        options: ApplicationOptions,
+        headers: Readonly<Record<string, string>>,
+      ): Promise<unknown> => {
+        let seen: unknown;
+        await bench.withApp(
+          (app) =>
+            app.get('/', ({ client: { address, protocol } }) => ({
+              address,
+              protocol,
+            })),
+          async (request) => {
+            seen = (await request({ method: 'GET', path: '/', headers })).body;
+          },
+          options,
+        );
+        return seen;
+      };
+      const forwarded = {
+        'x-forwarded-for': '198.51.100.1, 203.0.113.7',
+        'x-forwarded-proto': 'https',
+      };
+      const local = { address: '127.0.0.1', protocol: 'http' };
+      deepEqual(await client({}, forwarded), local, 'trusting nobody');
+      const options = { trustProxy: ['loopback'] };
+      deepEqual(await client(options, {}), local, 'no headers');
+      deepEqual(
+        await client(options, forwarded),
+        { address: '203.0.113.7', protocol: 'https' },
+        'trusting the proxy',
+      );
+    }),
 
     check('holds the request and response in the scope under its keys', () =>
       bench.withApp(

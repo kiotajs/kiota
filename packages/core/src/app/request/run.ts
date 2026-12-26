@@ -2,6 +2,7 @@ import { isPromiseLike } from '../../di/guards.js';
 import type { Container, Scope } from '../../di/index.js';
 import type { HttpExchange, HttpEngine } from '../../engine/contract.js';
 import { ApplicationError } from '../../errors.js';
+import type { TrustedProxies } from '../../http/client.js';
 import { encode } from '../../http/encode.js';
 import { HttpError } from '../../http/problem.js';
 import { Reply, isReply, respondsItself } from '../../http/reply.js';
@@ -41,6 +42,7 @@ export interface RequestContext {
   readonly onResponse: readonly ResponseHook[];
   readonly log: Logger;
   readonly responses: ResponseChecker;
+  readonly proxies: TrustedProxies;
 }
 
 /** Writes a trace line about one request, when tracing is on. */

@@ -1,4 +1,5 @@
 import type { IncomingMessage, ServerResponse } from 'node:http';
+import type { HttpConnection } from '../http/client.js';
 
 /** `request`'s headers as a `Headers`: a repeated one has all its values. */
 export function requestHeaders(request: IncomingMessage): Headers {
@@ -10,6 +11,12 @@ export function requestHeaders(request: IncomingMessage): Headers {
     }
   }
   return headers;
+}
+
+/** The connection `request` came on: an exchange's `connection`. */
+export function requestConnection(request: IncomingMessage): HttpConnection {
+  const { socket } = request;
+  return { address: socket.remoteAddress, secure: 'encrypted' in socket };
 }
 
 /**

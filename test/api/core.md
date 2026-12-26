@@ -39,6 +39,7 @@ export interface ApplicationOptions {
   readonly container?: Container;
   readonly stopTimeout?: number;
   readonly bodyLimit?: number | string;
+  readonly trustProxy?: readonly string[];
   readonly config?: ConfigSources;
   readonly log?: Logger;
   readonly onResponseMismatch?: ResponseMismatch;
@@ -84,6 +85,7 @@ export interface Call<T extends CallFields = CallFields> extends Omit<
   readonly scope: Scope;
   readBody<T>(this: void, schema: Schema<T>): Promise<T>;
   readRawBody(this: void): Promise<Uint8Array>;
+  readonly client: Client;
   readonly signal: AbortSignal;
   setHeader(this: void, name: string, value: string): void;
   appendHeader(this: void, name: string, value: string): void;
@@ -108,6 +110,12 @@ export declare class CircularDependencyError extends ContainerError {
   readonly path: readonly Key[];
   name: string;
   constructor(path: readonly Key[], sites?: RegistrationSites);
+}
+
+export interface Client {
+  readonly address: string | undefined;
+  readonly protocol: 'http' | 'https';
+  readonly host: string | undefined;
 }
 
 export declare class ConfigError extends Error {

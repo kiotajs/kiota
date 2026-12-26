@@ -86,6 +86,7 @@ export interface TestEngineRequestOptions {
   readonly body?: unknown;
   readonly rawBody?: Uint8Array | string;
   readonly headers?: ConstructorParameters<typeof Headers>[0];
+  readonly connection?: Partial<HttpConnection>;
   readonly signal?: AbortSignal;
 }
 
@@ -105,6 +106,7 @@ export interface TestRequest {
   readonly method: HttpMethod;
   readonly url: string;
   readonly headers: Headers;
+  readonly connection: HttpConnection;
   readonly body: unknown;
   readonly rawBody: Uint8Array;
   readonly signal?: AbortSignal;
