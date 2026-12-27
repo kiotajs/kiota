@@ -103,43 +103,67 @@ type BodyMismatch<Responses, Status, Body> = Body extends Unchecked
   : // As unknown as `unknown` is.
     IsOpaque<Body> extends true
     ? never
-    : Status extends keyof Responses
-      ? [DocSchema<Responses[Status]>] extends [never]
-        ? never
-        : unknown extends SchemaInput<DocSchema<Responses[Status]>>
-          ? never
-          : Fits<
-                JsonOf<Body>,
-                SchemaInput<DocSchema<Responses[Status]>>
-              > extends true
-            ? never
-            : {
-                readonly status: Status;
-                readonly problem: BodyProblem<
-                  JsonOf<Body>,
-                  SchemaInput<DocSchema<Responses[Status]>>
-                >;
-              }
-      : // Nothing to send, so nothing to document.
-        undefined extends Body
-        ? never
-        : UndocumentedSuccess<Status, SuccessOf<Responses>>;
+    : // Nothing to send, so nothing to check.
+      undefined extends Body
+      ? never
+      : [DocKey<Responses, Status>] extends [never]
+        ? UndocumentedSuccess<Responses, Status>
+        : SchemaMismatch<
+            Status,
+            JsonOf<Body>,
+            DocSchema<Responses[DocKey<Responses, Status>]>
+          >;
 
-/** The success statuses that `Responses` document. */
-type SuccessOf<Responses> = {
-  [K in keyof Responses]: `${K & number}` extends `2${string}` ? K : never;
-}[keyof Responses];
+/** A body, as JSON, that `Schema` doesn't take, or `never`. */
+type SchemaMismatch<Status, Json, Schema> = [Schema] extends [never]
+  ? never
+  : unknown extends SchemaInput<Schema>
+    ? never
+    : Fits<Json, SchemaInput<Schema>> extends true
+      ? never
+      : {
+          readonly status: Status;
+          readonly problem: BodyProblem<Json, SchemaInput<Schema>>;
+        };
+
+/** A status as a key of `responses` spells it: `201` and `'201'` alike. */
+type Text<Status> = `${Status & (string | number)}`;
 
 /**
- * A success the route doesn't document, though it documents others
- * (`Documented`): most often a plain value, a `200`, for a `201`.
+ * The key of `Responses` that documents `Status`, or `never`: its own, or
+ * `default` for a success that isn't one of those it lists.
  */
-type UndocumentedSuccess<Status, Documented> = [Documented] extends [never]
-  ? never
-  : `${Status & number}` extends `2${string}`
+type DocKey<Responses, Status> = Status extends keyof Responses
+  ? Status
+  : Text<Status> extends keyof Responses
+    ? Text<Status>
+    : IsOtherSuccess<Responses, Status> extends true
+      ? Extract<keyof Responses, 'default'>
+      : never;
+
+/** The success statuses that `Responses` lists. */
+type SuccessOf<Responses> = {
+  [K in keyof Responses]: Text<K> extends `2${string}` ? Text<K> : never;
+}[keyof Responses];
+
+/** Whether `Status` is a success, and `Responses` lists only others. */
+type IsOtherSuccess<Responses, Status> = [SuccessOf<Responses>] extends [never]
+  ? false
+  : Text<Status> extends SuccessOf<Responses>
+    ? false
+    : Text<Status> extends `2${string}`
+      ? true
+      : false;
+
+/**
+ * A success the route doesn't document, though it documents others: most
+ * often a plain value, a `200`, for a `201`.
+ */
+type UndocumentedSuccess<Responses, Status> =
+  IsOtherSuccess<Responses, Status> extends true
     ? {
         readonly status: Status;
-        readonly problem: `the route documents ${Documented & number}, not ${Status & number}: return reply(${Documented & number}${Documented extends 204 | 205 ? '' : ', body'})`;
+        readonly problem: `the route documents ${SuccessOf<Responses>}, not ${Text<Status>}: return reply(${SuccessOf<Responses>}${SuccessOf<Responses> extends '204' | '205' ? '' : ', body'})`;
       }
     : never;
 
@@ -189,7 +213,8 @@ type FitsSome<Responses, S, Body> = S extends unknown
  * handler then fails to match. A plain value is checked against the `200`
  * schema and `reply(status, body)` against its status's schema, both as
  * JSON (a `Date` as its ISO string). A body sent with a success status the
- * route doesn't document, though it documents another, is a mismatch too.
+ * route doesn't document, though it documents another, is checked against
+ * the `default` response, and is a mismatch without one.
  * Any other status it doesn't document with a schema, a status that is only
  * a `number`, and a handler typed to return `unknown` are not checked.
  */

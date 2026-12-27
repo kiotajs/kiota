@@ -104,8 +104,8 @@ function isSuccess(status: number): boolean {
  * checked as its ISO string. Strings are checked as they are; binary
  * bodies, streams and empty bodies are not checked, nor is a status the
  * route doesn't document with a schema. One exception: a success that isn't
- * among those the route documents is a mismatch, since nothing says what its
- * body may hold.
+ * among those the route documents is checked against its `default` response,
+ * and is a mismatch without one, since nothing says what its body may hold.
  */
 export class ResponseChecker {
   constructor(private readonly mode: ResponseMismatch) {}
@@ -123,13 +123,15 @@ export class ResponseChecker {
     { info, successes }: CheckedRoute,
     call: Call,
   ): Promise<unknown> {
-    const doc = info?.responses?.[status];
-    const schema = schemaOf(doc);
-    const undocumented =
-      doc === undefined &&
+    const own = info?.responses?.[status];
+    const other =
+      own === undefined &&
       successes.length > 0 &&
       isSuccess(status) &&
       !BODILESS.has(status);
+    const doc = other ? info?.responses?.default : own;
+    const schema = schemaOf(doc);
+    const undocumented = other && doc === undefined;
     if (info === undefined || (schema === undefined && !undocumented)) {
       return value;
     }

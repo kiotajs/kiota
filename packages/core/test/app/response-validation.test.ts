@@ -438,6 +438,32 @@ describe('Response validation', () => {
     expect(log.lines().join()).toContain('the successes it documents are 201');
   });
 
+  it('checks a success the route doesn’t list against its default', async () => {
+    const engine = new FakeEngine();
+    const Problem = z.object({ title: z.string() });
+    await using app = new Application(engine)
+      .get('/fits', { responses: { 201: Id, default: Id } }, () => ({
+        id: 'o1',
+        secret: 1,
+      }))
+      .get(
+        '/wrong',
+        { responses: { 201: Id, default: Problem } },
+        (): unknown => ({ id: 'o1' }),
+      )
+      .get('/described', { responses: { 201: Id, default: {} } }, () => 'any')
+      .get('/alone', { responses: { default: Problem } }, () => 'any')
+      .get('/error', { responses: { 201: Id, default: Problem } }, () =>
+        reply(409, 'any'),
+      );
+    await app.start();
+    expect((await engine.send('GET', '/fits')).body).toEqual({ id: 'o1' });
+    await expect(engine.send('GET', '/wrong')).rejects.toThrow(/title/);
+    for (const path of ['/described', '/alone', '/error']) {
+      expect((await engine.send('GET', path)).body, path).toBe('any');
+    }
+  });
+
   it('leaves other undocumented statuses alone', async () => {
     const engine = new FakeEngine();
     await using app = new Application(engine)

@@ -212,9 +212,9 @@ set on [the engine's own response](handlers.md#the-engines-own-objects), nor one
 `reply`, or list the status on the route.
 
 Left unchecked, since the types can't tell: a handler typed to return `unknown` (write `(): unknown => ...` to opt out)
-or only `object`, properties typed `any` or `unknown`, a status that is only a `number`
-(`reply(status, body)` with a variable), other statuses the route doesn't document with a schema, its groups' `responses`,
-binary bodies, streams, `undefined`, `respondsItself` and `HttpError`s. The run-time check covers the first three.
+or only `object`, properties typed `any`, a status that is only a `number` (`reply(status, body)` with a variable),
+other statuses the route doesn't document with a schema, its groups' `responses`, binary bodies, streams, `undefined`,
+`respondsItself` and `HttpError`s. The run-time check covers the first three.
 
 The check lets a body carry fields its schema doesn't list, as TypeScript lets an object have more properties than its
 type names. The run-time check drops them before the body is sent (below); to make them fail instead, make the
@@ -285,14 +285,15 @@ What is checked:
   interceptors pass on isn't checked twice, but a copy of it (`{ ...body, extra }`) is, so a schema that transforms
   must accept what it returns if an interceptor copies its bodies. An interceptor that changes the object it was given,
   rather than a copy, isn't noticed.
-- **A success the route doesn't document.** When the route or its groups document a `2xx` status, a body sent with a
-  `2xx` they don't is a mismatch too, whatever it holds, since no schema says which of its fields may go out. The error
-  lists the documented ones in `documented`. A route that documents no success, or only errors, isn't held to this.
-- **Otherwise, only a status the route documents with a schema**, its own or its groups'. Other statuses, the `default`
-  entry, empty bodies, binary bodies (a `Buffer` or `Uint8Array`) and streams are left alone. A string is checked as it
-  is. Nor is anything checked that is never sent (a value returned after the handler answered through the engine's
-  response itself), nor the Problem Details kiota makes from an `HttpError`, nor the `404` or `405` for unmatched
-  requests.
+- **A success the route doesn't document.** When the route or its groups list a `2xx` status, a body sent with another
+  `2xx` is checked against the `default` response, and is a mismatch without one, whatever it holds, since nothing says
+  which of its fields may go out. The error lists the documented ones in `documented`. It is the handler's own status
+  that counts, so a handler returns `reply(201, body)` itself rather than leave the `201` to an interceptor. A route
+  that documents no success isn't held to this.
+- **Otherwise, only a status the route documents with a schema**, its own or its groups'. Other statuses, empty bodies,
+  binary bodies (a `Buffer` or `Uint8Array`) and streams are left alone. A string is checked as it is. Nor is anything
+  checked that is never sent (a value returned after the handler answered through the engine's response itself), nor the
+  Problem Details kiota makes from an `HttpError`, nor the `404` or `405` for unmatched requests.
 
 Each checked response costs a walk to its JSON form and a run of the schema. Where that matters, on a route that sends
 very large lists, say, document the status without a schema (`{ description }`).

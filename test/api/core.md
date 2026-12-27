@@ -722,26 +722,15 @@ type BodyMismatch<Responses, Status, Body> = Body extends Unchecked
   ? never
   : IsOpaque<Body> extends true
     ? never
-    : Status extends keyof Responses
-      ? [DocSchema<Responses[Status]>] extends [never]
-        ? never
-        : unknown extends SchemaInput<DocSchema<Responses[Status]>>
-          ? never
-          : Fits<
-                JsonOf<Body>,
-                SchemaInput<DocSchema<Responses[Status]>>
-              > extends true
-            ? never
-            : {
-                readonly status: Status;
-                readonly problem: BodyProblem<
-                  JsonOf<Body>,
-                  SchemaInput<DocSchema<Responses[Status]>>
-                >;
-              }
-      : undefined extends Body
-        ? never
-        : UndocumentedSuccess<Status, SuccessOf<Responses>>;
+    : undefined extends Body
+      ? never
+      : [DocKey<Responses, Status>] extends [never]
+        ? UndocumentedSuccess<Responses, Status>
+        : SchemaMismatch<
+            Status,
+            JsonOf<Body>,
+            DocSchema<Responses[DocKey<Responses, Status>]>
+          >;
 
 export type BodyProblem<Json, Input> = [Misfit<Json, Input, '', []>] extends [
   never,
@@ -763,6 +752,14 @@ export type CheckReturn<O, R> = unknown extends R
 export type DependencyKeys<A extends readonly unknown[]> = {
   readonly [I in keyof A]: Key<A[I]>;
 };
+
+type DocKey<Responses, Status> = Status extends keyof Responses
+  ? Status
+  : Text<Status> extends keyof Responses
+    ? Text<Status>
+    : IsOtherSuccess<Responses, Status> extends true
+      ? Extract<keyof Responses, 'default'>
+      : never;
 
 type DocSchema<D> = D extends {
   readonly '~standard': unknown;
@@ -791,11 +788,13 @@ type FieldMisfit<
   ? Misfit<J[keyof J], I[keyof I], `${Path}[key]`, Depth>
   : {
       [K in keyof I & string]-?: K extends keyof J
-        ? undefined extends J[K]
-          ? undefined extends I[K]
-            ? Misfit<Exclude<J[K], undefined>, I[K], Field<Path, K>, Depth>
-            : `${Field<Path, K>}: may be missing`
-          : Misfit<J[K], I[K], Field<Path, K>, Depth>
+        ? unknown extends J[K]
+          ? Misfit<J[K], I[K], Field<Path, K>, Depth>
+          : undefined extends J[K]
+            ? undefined extends I[K]
+              ? Misfit<Exclude<J[K], undefined>, I[K], Field<Path, K>, Depth>
+              : `${Field<Path, K>}: may be missing`
+            : Misfit<J[K], I[K], Field<Path, K>, Depth>
         : undefined extends I[K]
           ? never
           : `${Field<Path, K>}: is missing`;
@@ -826,6 +825,14 @@ type IsOpaque<Body> = object extends Body
     ? true
     : false
   : false;
+
+type IsOtherSuccess<Responses, Status> = [SuccessOf<Responses>] extends [never]
+  ? false
+  : Text<Status> extends SuccessOf<Responses>
+    ? false
+    : Text<Status> extends `2${string}`
+      ? true
+      : false;
 
 type IsUnion<T, All = T> = [T] extends [never]
   ? false
@@ -918,23 +925,25 @@ type MaybeLeftOut<V> = unknown extends V
 
 type Misfit<J, I, Path extends string, Depth extends 0[]> = [J] extends [I]
   ? never
-  : Depth['length'] extends MaxDepth
-    ? `${At<Path>}: does not fit`
-    : J extends I
-      ? never
-      : J extends readonly (infer Item)[]
-        ? [Lists<I>] extends [never]
-          ? `${At<Path>}: can't be an array`
-          : Lists<I> extends readonly (infer Allowed)[]
-            ? Misfit<Item, Allowed, `${Path}[]`, [...Depth, 0]>
-            : never
-        : J extends object
-          ? [Objects<I>] extends [never]
-            ? `${At<Path>}: can't be an object`
-            : IsUnion<Objects<I>> extends true
-              ? `${At<Path>}: fits none of the objects the schema takes`
-              : FieldMisfit<J, Objects<I>, Path, [...Depth, 0]>
-          : `${At<Path>}: can't be ${Kind<J>}`;
+  : unknown extends J
+    ? `${At<Path>}: is unknown`
+    : Depth['length'] extends MaxDepth
+      ? `${At<Path>}: does not fit`
+      : J extends I
+        ? never
+        : J extends readonly (infer Item)[]
+          ? [Lists<I>] extends [never]
+            ? `${At<Path>}: can't be an array`
+            : Lists<I> extends readonly (infer Allowed)[]
+              ? Misfit<Item, Allowed, `${Path}[]`, [...Depth, 0]>
+              : never
+          : J extends object
+            ? [Objects<I>] extends [never]
+              ? `${At<Path>}: can't be an object`
+              : IsUnion<Objects<I>> extends true
+                ? `${At<Path>}: fits none of the objects the schema takes`
+                : FieldMisfit<J, Objects<I>, Path, [...Depth, 0]>
+            : `${At<Path>}: can't be ${Kind<J>}`;
 
 type NameOf<Segment extends string> = Segment extends
   `:${infer Name}` | `*${infer Name}`
@@ -1013,6 +1022,17 @@ export interface SchemaIssue {
     | undefined;
 }
 
+type SchemaMismatch<Status, Json, Schema> = [Schema] extends [never]
+  ? never
+  : unknown extends SchemaInput<Schema>
+    ? never
+    : Fits<Json, SchemaInput<Schema>> extends true
+      ? never
+      : {
+          readonly status: Status;
+          readonly problem: BodyProblem<Json, SchemaInput<Schema>>;
+        };
+
 export type SchemaOutput<S> =
   S extends StandardSchema<infer T>
     ? T
@@ -1034,8 +1054,10 @@ type Simplify<T> = {
 } & {};
 
 type SuccessOf<Responses> = {
-  [K in keyof Responses]: `${K & number}` extends `2${string}` ? K : never;
+  [K in keyof Responses]: Text<K> extends `2${string}` ? Text<K> : never;
 }[keyof Responses];
+
+type Text<Status> = `${Status & (string | number)}`;
 
 type TrimSlashes<Text extends string> = Text extends `${infer Head}/`
   ? TrimSlashes<Head>
@@ -1052,12 +1074,11 @@ type Unchecked =
       readonly getReader: Fn;
     };
 
-type UndocumentedSuccess<Status, Documented> = [Documented] extends [never]
-  ? never
-  : `${Status & number}` extends `2${string}`
+type UndocumentedSuccess<Responses, Status> =
+  IsOtherSuccess<Responses, Status> extends true
     ? {
         readonly status: Status;
-        readonly problem: `the route documents ${Documented & number}, not ${Status & number}: return reply(${Documented & number}${Documented extends 204 | 205 ? '' : ', body'})`;
+        readonly problem: `the route documents ${SuccessOf<Responses>}, not ${Text<Status>}: return reply(${SuccessOf<Responses>}${SuccessOf<Responses> extends '204' | '205' ? '' : ', body'})`;
       }
     : never;
 ```

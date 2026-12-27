@@ -94,6 +94,28 @@ describe('Typed handler returns', () => {
     expect(true).toBe(true);
   });
 
+  it('checks a success the route doesn’t list against its default', () => {
+    app()
+      .get('/ok', { responses: { 201: Order, default: Created } }, () => row)
+      .get('/described', { responses: { 201: Order, default: {} } }, () => 1)
+      .get('/alone', { responses: { default: Order } }, () => 1)
+      .get('/errors', { responses: { 404: {}, default: {} } }, () => 1)
+      // @ts-expect-error: it fits neither
+      .get('/bad', { responses: { 201: Created, default: Order } }, () => 1);
+    expect(true).toBe(true);
+  });
+
+  it('takes a status written as a string', () => {
+    app()
+      .get('/200', { responses: { '200': Order } }, () => row)
+      .get('/201', { responses: { '201': Order } }, () => reply(201, row))
+      // @ts-expect-error: a plain value is sent with 200
+      .get('/plain', { responses: { '201': Order } }, () => row)
+      // @ts-expect-error: the body is a number
+      .get('/body', { responses: { '200': Order } }, () => 1);
+    expect(true).toBe(true);
+  });
+
   it('checks a body whose fields are all optional', () => {
     const body: { id?: string } = {};
     app()
@@ -130,6 +152,12 @@ describe('Typed handler returns', () => {
     expectTypeOf<
       BodyProblem<string, { id: string }>
     >().toEqualTypeOf<"the body: can't be a string">();
+  });
+
+  it('says which field is unknown', () => {
+    expectTypeOf<
+      BodyProblem<{ a: unknown; b?: unknown }, { a: string; b?: string }>
+    >().toEqualTypeOf<'a: is unknown' | 'b: is unknown'>();
   });
 
   it('is vaguer about unions, tuples and types that hold themselves', () => {

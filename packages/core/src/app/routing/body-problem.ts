@@ -18,23 +18,25 @@ type MaxDepth = 8;
 /** The misfits of `J`, each member of a union apart, at `Path`; `never` for none. */
 type Misfit<J, I, Path extends string, Depth extends 0[]> = [J] extends [I]
   ? never
-  : Depth['length'] extends MaxDepth
-    ? `${At<Path>}: does not fit`
-    : J extends I
-      ? never
-      : J extends readonly (infer Item)[]
-        ? [Lists<I>] extends [never]
-          ? `${At<Path>}: can't be an array`
-          : Lists<I> extends readonly (infer Allowed)[]
-            ? Misfit<Item, Allowed, `${Path}[]`, [...Depth, 0]>
-            : never
-        : J extends object
-          ? [Objects<I>] extends [never]
-            ? `${At<Path>}: can't be an object`
-            : IsUnion<Objects<I>> extends true
-              ? `${At<Path>}: fits none of the objects the schema takes`
-              : FieldMisfit<J, Objects<I>, Path, [...Depth, 0]>
-          : `${At<Path>}: can't be ${Kind<J>}`;
+  : unknown extends J
+    ? `${At<Path>}: is unknown`
+    : Depth['length'] extends MaxDepth
+      ? `${At<Path>}: does not fit`
+      : J extends I
+        ? never
+        : J extends readonly (infer Item)[]
+          ? [Lists<I>] extends [never]
+            ? `${At<Path>}: can't be an array`
+            : Lists<I> extends readonly (infer Allowed)[]
+              ? Misfit<Item, Allowed, `${Path}[]`, [...Depth, 0]>
+              : never
+          : J extends object
+            ? [Objects<I>] extends [never]
+              ? `${At<Path>}: can't be an object`
+              : IsUnion<Objects<I>> extends true
+                ? `${At<Path>}: fits none of the objects the schema takes`
+                : FieldMisfit<J, Objects<I>, Path, [...Depth, 0]>
+            : `${At<Path>}: can't be ${Kind<J>}`;
 
 /** The misfits of the fields of the object `J`. */
 type FieldMisfit<
@@ -46,11 +48,13 @@ type FieldMisfit<
   ? Misfit<J[keyof J], I[keyof I], `${Path}[key]`, Depth>
   : {
       [K in keyof I & string]-?: K extends keyof J
-        ? undefined extends J[K]
-          ? undefined extends I[K]
-            ? Misfit<Exclude<J[K], undefined>, I[K], Field<Path, K>, Depth>
-            : `${Field<Path, K>}: may be missing`
-          : Misfit<J[K], I[K], Field<Path, K>, Depth>
+        ? unknown extends J[K]
+          ? Misfit<J[K], I[K], Field<Path, K>, Depth>
+          : undefined extends J[K]
+            ? undefined extends I[K]
+              ? Misfit<Exclude<J[K], undefined>, I[K], Field<Path, K>, Depth>
+              : `${Field<Path, K>}: may be missing`
+            : Misfit<J[K], I[K], Field<Path, K>, Depth>
         : undefined extends I[K]
           ? never
           : `${Field<Path, K>}: is missing`;
