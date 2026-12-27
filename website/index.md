@@ -46,6 +46,10 @@ features:
     details: The docs have a guide for agents, and the types and start checks catch mistakes. In our tests, Claude built 16 working apps out of 16.
     link: /agents
     linkText: Coding agents
+  - title: Recipes for common needs
+    details: One transaction across services, CORS, security headers, access logs, readiness checks and webhooks, ready to copy.
+    link: /recipes
+    linkText: Recipes
 ---
 
 ## A service, a route and its schema
