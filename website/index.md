@@ -42,6 +42,10 @@ features:
     details: Run the whole application in memory, and swap any service for a fake.
     link: /testing
     linkText: Testing
+  - title: Works with coding agents
+    details: The docs come with the package, and the types and start checks catch mistakes. In our tests, Claude built 16 working apps out of 16.
+    link: /agents
+    linkText: Coding agents
 ---
 
 ## A service, a route and its schema
