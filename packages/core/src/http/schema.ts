@@ -86,8 +86,8 @@ export const MAX_ISSUES = 100;
 /**
  * Check `value` against `schema` and return the typed value, or throw an
  * `HttpError` 400 with `detail` whose Problem Details list the issues, up to
- * `MAX_ISSUES` of them, under `errors`. What a function schema throws that isn't a `ValidationError` is
- * rethrown.
+ * `MAX_ISSUES` of them, under `errors`. What a function schema throws that
+ * isn't a `ValidationError` is rethrown.
  */
 export async function validate<T>(
   value: unknown,

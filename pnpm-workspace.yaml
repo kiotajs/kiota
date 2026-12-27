@@ -24,3 +24,9 @@ trustPolicyExclude:
   # every undici-types release, but without the provenance some earlier 6.x
   # releases had. Exact version only: a new one is checked again.
   - undici-types@6.21.0
+
+# VitePress 1 asks for Vite 5, whose development server has known holes that
+# are only fixed from 6.4.6 on. Remove this with VitePress 2.
+overrides:
+  vitepress>vite: ^6.4.6
+  '@vitejs/plugin-vue>vite': ^6.4.6
