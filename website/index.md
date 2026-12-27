@@ -3,7 +3,7 @@ layout: home
 hero:
   name: kiota
   text: Typed HTTP applications for Node.js
-  tagline: Your services, wired together and scoped to each request. No decorators, no code generation, and no dependencies in the core.
+  tagline: Your services, wired together and scoped to each request. Agent ready, with no decorators, no code generation, and no dependencies in the core.
   image:
     src: /logo.svg
     alt: An egg in a nest, for which kiota is the Swahili word
