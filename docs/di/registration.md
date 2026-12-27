@@ -100,16 +100,22 @@ interface MailerOptions {
 const MailerOptionsToken = new Token<MailerOptions>('MailerOptions');
 
 class Mailer {
-  constructor(readonly options: MailerOptions) {}
+  readonly options: MailerOptions;
+  constructor(options: MailerOptions) {
+    this.options = options;
+  }
   send(to: string): string {
     return `sent to ${to} via ${this.options.host}`;
   }
 }
 
 class SignupService {
-  constructor(private readonly mailer: Mailer) {}
+  readonly #mailer: Mailer;
+  constructor(mailer: Mailer) {
+    this.#mailer = mailer;
+  }
   signUp(email: string): string {
-    return this.mailer.send(email);
+    return this.#mailer.send(email);
   }
 }
 
@@ -192,16 +198,22 @@ interface MailerOptions {
 const MailerOptionsToken = new Token<MailerOptions>('MailerOptions');
 
 class Mailer {
-  constructor(readonly options: MailerOptions) {}
+  readonly options: MailerOptions;
+  constructor(options: MailerOptions) {
+    this.options = options;
+  }
   send(to: string): string {
     return `sent to ${to} via ${this.options.host}`;
   }
 }
 
 class SignupService {
-  constructor(private readonly mailer: Mailer) {}
+  readonly #mailer: Mailer;
+  constructor(mailer: Mailer) {
+    this.#mailer = mailer;
+  }
   signUp(email: string): string {
-    return this.mailer.send(email);
+    return this.#mailer.send(email);
   }
 }
 
@@ -276,10 +288,13 @@ interface HealthCheck {
 const HealthChecks = new Token<HealthCheck>('HealthChecks');
 
 class HealthService {
-  constructor(private readonly checks: readonly HealthCheck[]) {}
+  readonly #checks: readonly HealthCheck[];
+  constructor(checks: readonly HealthCheck[]) {
+    this.#checks = checks;
+  }
   async report(): Promise<Record<string, boolean>> {
     const results = await Promise.all(
-      this.checks.map(async (c) => [c.name, await c.check()] as const),
+      this.#checks.map(async (c) => [c.name, await c.check()] as const),
     );
     return Object.fromEntries(results);
   }
@@ -348,9 +363,12 @@ const DatabaseUrl = new Token<string>('DatabaseUrl');
 const PoolToken = new Token<Promise<Pool>>('Pool');
 
 class UserRepository {
-  constructor(private readonly pool: Pool) {}
+  readonly #pool: Pool;
+  constructor(pool: Pool) {
+    this.#pool = pool;
+  }
   findAll(): Promise<string[]> {
-    return this.pool.query('select * from users');
+    return this.#pool.query('select * from users');
   }
 }
 const UsersToken = new Token<Promise<UserRepository>>('UserRepository');

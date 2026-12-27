@@ -41,7 +41,9 @@ Every pull request that changes a published package adds a changeset: see [`.cha
 Examples in `docs/` and the README are type-checked and run by `test/docs.test.ts`, except those marked `no-run` (only
 type-checked) or `no-check` (skipped, since they need files that aren't here), so update them with the code they show.
 `test/docs-node.mjs` (`pnpm run test:node`) runs them again on plain Node.js, since Vitest compiles what it runs: an
-example must run on Node.js 22 as it is, so it disposes in a `finally` rather than with `await using`.
+example must run on Node.js 22 as it is, so it disposes in a `finally` rather than with `await using`. The type check
+also refuses what Node.js can't strip, such as `constructor(private readonly db: Db)`, as the project in the
+[getting-started guide](docs/getting-started.md) does.
 
 ## Layout
 

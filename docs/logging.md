@@ -26,9 +26,12 @@ import { Application, RequestLoggerKey, type Logger } from '@kiotajs/core';
 import { TestEngine, testLogger } from '@kiotajs/testing';
 
 class Orders {
-  constructor(private readonly log: Logger) {}
+  readonly #log: Logger;
+  constructor(log: Logger) {
+    this.#log = log;
+  }
   place(): number {
-    this.log.info({ items: 3 }, 'Order placed');
+    this.#log.info({ items: 3 }, 'Order placed');
     return 1;
   }
 }

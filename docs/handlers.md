@@ -41,10 +41,13 @@ class UserRepository {
 type WithId = { params: { id: string } };
 
 class UserHandler implements Handler<WithId> {
-  constructor(private readonly users: UserRepository) {}
+  readonly #users: UserRepository;
+  constructor(users: UserRepository) {
+    this.#users = users;
+  }
 
   handle({ params: { id } }: Call<WithId>): unknown {
-    const name = this.users.find(id);
+    const name = this.#users.find(id);
     if (name === undefined) throw new HttpError(404, `No user ${id}`);
     return { id, name };
   }
@@ -148,23 +151,28 @@ class Database {
 }
 
 class Transaction implements Disposable {
-  constructor(private readonly db: Database) {
+  readonly #db: Database;
+  constructor(db: Database) {
+    this.#db = db;
     db.log.push('begin');
   }
   insert(row: string): void {
-    this.db.log.push(`insert ${row}`);
+    this.#db.log.push(`insert ${row}`);
   }
   [Symbol.dispose](): void {
-    this.db.log.push('commit');
+    this.#db.log.push('commit');
   }
 }
 
 // Every request writes, so the transaction comes through the constructor.
 class CreateOrderHandler implements Handler<{ params: { id: string } }> {
-  constructor(private readonly tx: Transaction) {}
+  readonly #tx: Transaction;
+  constructor(tx: Transaction) {
+    this.#tx = tx;
+  }
 
   handle({ params }: Call<{ params: { id: string } }>): unknown {
-    this.tx.insert(`order ${params.id}`);
+    this.#tx.insert(`order ${params.id}`);
     return 'created';
   }
 }

@@ -70,9 +70,12 @@ class ApiKeys {
 }
 
 class RequireApiKey implements Interceptor {
-  constructor(private readonly keys: ApiKeys) {}
+  readonly #keys: ApiKeys;
+  constructor(keys: ApiKeys) {
+    this.#keys = keys;
+  }
   intercept(call: Call, next: Handler): unknown {
-    if (!this.keys.has(call.headers.get('x-api-key') ?? undefined)) {
+    if (!this.#keys.has(call.headers.get('x-api-key') ?? undefined)) {
       throw new HttpError(401);
     }
     return next.handle(call);
@@ -129,9 +132,12 @@ class Authenticate implements Interceptor {
 
 // Built for each request, so it can take the user in its constructor.
 class Profile implements Handler {
-  constructor(private readonly user: User) {}
+  readonly #user: User;
+  constructor(user: User) {
+    this.#user = user;
+  }
   handle(): unknown {
-    return { name: this.user.name };
+    return { name: this.#user.name };
   }
 }
 

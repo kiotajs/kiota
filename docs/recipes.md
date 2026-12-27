@@ -55,12 +55,14 @@ const Database = new Token<Db>('Database');
 
 // A stand-in database that logs what happens, so the example can show it.
 class MemoryDb implements Db {
-  constructor(
-    readonly log: string[] = [],
-    private readonly name = 'db',
-  ) {}
+  readonly log: string[];
+  readonly #name: string;
+  constructor(log: string[] = [], name = 'db') {
+    this.log = log;
+    this.#name = name;
+  }
   insert(table: string, row: string): void {
-    this.log.push(`${this.name}: insert ${row} into ${table}`);
+    this.log.push(`${this.#name}: insert ${row} into ${table}`);
   }
   async transaction<T>(work: (tx: Db) => Promise<T>): Promise<T> {
     this.log.push('begin');
@@ -76,31 +78,39 @@ class MemoryDb implements Db {
 }
 
 class CartService {
-  constructor(private readonly db: Db) {}
+  readonly #db: Db;
+  constructor(db: Db) {
+    this.#db = db;
+  }
   close(cart: string): void {
-    this.db.insert('carts', `${cart} closed`);
+    this.#db.insert('carts', `${cart} closed`);
   }
 }
 
 class OrderService {
-  constructor(private readonly db: Db) {}
+  readonly #db: Db;
+  constructor(db: Db) {
+    this.#db = db;
+  }
   create(cart: string): string {
     if (cart === 'empty') throw new Error('Nothing to order');
-    this.db.insert('orders', `order for ${cart}`);
+    this.#db.insert('orders', `order for ${cart}`);
     return `order for ${cart}`;
   }
 }
 
 /** Runs `work` in one transaction, with services resolved from a scope that holds it. */
 class UnitOfWork {
-  constructor(
-    private readonly container: Container,
-    private readonly db: Db,
-  ) {}
+  readonly #container: Container;
+  readonly #db: Db;
+  constructor(container: Container, db: Db) {
+    this.#container = container;
+    this.#db = db;
+  }
 
   run<T>(work: (scope: Scope) => T | Promise<T>): Promise<T> {
-    return this.db.transaction((tx) =>
-      this.container.withScope((scope) => work(scope.value(Database, tx))),
+    return this.#db.transaction((tx) =>
+      this.#container.withScope((scope) => work(scope.value(Database, tx))),
     );
   }
 }
@@ -108,10 +118,13 @@ class UnitOfWork {
 type WithCart = { params: { cart: string } };
 
 class CheckoutHandler implements Handler<WithCart> {
-  constructor(private readonly unitOfWork: UnitOfWork) {}
+  readonly #unitOfWork: UnitOfWork;
+  constructor(unitOfWork: UnitOfWork) {
+    this.#unitOfWork = unitOfWork;
+  }
 
   handle({ params: { cart } }: Call<WithCart>): Promise<unknown> {
-    return this.unitOfWork.run((scope) => {
+    return this.#unitOfWork.run((scope) => {
       scope.get(CartService).close(cart);
       return { order: scope.get(OrderService).create(cart) };
     });

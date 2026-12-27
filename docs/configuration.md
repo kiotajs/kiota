@@ -36,7 +36,10 @@ const MailSettings = new ConfigKey(
 );
 
 class Mailer {
-  constructor(readonly settings: { readonly MAIL_FROM: string }) {}
+  readonly settings: { readonly MAIL_FROM: string };
+  constructor(settings: { readonly MAIL_FROM: string }) {
+    this.settings = settings;
+  }
 }
 
 const mail: Module = (app) => {

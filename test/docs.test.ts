@@ -46,9 +46,14 @@ describe('Documentation examples', () => {
     );
     const program = ts.createProgram(
       examples.map((e) => e.file),
-      options,
+      // As getting-started.md sets it, so that each example works in a
+      // project made that way. The packages' source may use more.
+      { ...options, erasableSyntaxOnly: true },
     );
-    const diagnostics = ts.getPreEmitDiagnostics(program).map((d) => {
+    const own = ts
+      .getPreEmitDiagnostics(program)
+      .filter(({ file }) => file?.fileName.startsWith(outDir) ?? true);
+    const diagnostics = own.map((d) => {
       const message = ts.flattenDiagnosticMessageText(d.messageText, '\n');
       if (d.file === undefined || d.start === undefined) return message;
       const { line } = d.file.getLineAndCharacterOfPosition(d.start);

@@ -22,15 +22,23 @@ import { Container, Token, ContainerBuildError } from '@kiotajs/core';
 
 const DatabaseUrl = new Token<string>('DatabaseUrl');
 class Database {
-  constructor(readonly url: string) {
+  readonly url: string;
+  constructor(url: string) {
+    this.url = url;
     console.log('connecting'); // never: the first step fails
   }
 }
 class Transaction {
-  constructor(readonly db: Database) {}
+  readonly db: Database;
+  constructor(db: Database) {
+    this.db = db;
+  }
 }
 class Orders {
-  constructor(readonly transaction: Transaction) {}
+  readonly transaction: Transaction;
+  constructor(transaction: Transaction) {
+    this.transaction = transaction;
+  }
 }
 const Mailer = new Token<unknown>('Mailer');
 const Smtp = new Token<unknown>('Smtp');
