@@ -25,7 +25,7 @@ export interface TestRequest {
   readonly headers: Headers;
   /** The connection it came on; see `TestEngineRequestOptions.connection`. */
   readonly connection: HttpConnection;
-  /** The body, as an engine would have parsed it (a JSON value). */
+  /** The body given as a value (`body`); `undefined` for one the application parses itself, given as `json` or `rawBody`. */
   readonly body: unknown;
   /** The body's bytes, for `call.readRawBody`; see `TestEngineRequestOptions.rawBody`. */
   readonly rawBody: Uint8Array;
@@ -57,7 +57,9 @@ export interface TestResponse {
 export interface TestEngineRequestOptions {
   /**
    * Sent as the body, as JSON, with `content-type: application/json`, as
-   * `testClient`'s `json` is. It wins over `body` and `rawBody`.
+   * `testClient`'s `json` is: the application parses it, and refuses what it
+   * refuses on a server, such as one over its `bodyLimit`. It wins over
+   * `body` and `rawBody`.
    */
   readonly json?: unknown;
   /**
@@ -250,7 +252,7 @@ export class TestEngine implements HttpEngine {
     let { body, rawBody } = options;
     if (options.json !== undefined) {
       rawBody = JSON.stringify(options.json);
-      body = JSON.parse(rawBody) as unknown;
+      body = undefined;
       headers.set('content-type', 'application/json');
     }
     const request: TestRequest = {

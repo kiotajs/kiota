@@ -97,6 +97,30 @@ function isSuccess(status: number): boolean {
   return status >= 200 && status < 300;
 }
 
+/** Whether `status` is a success with a body that the route doesn't list, though it lists others. */
+function isOtherSuccess(
+  { info, successes }: CheckedRoute,
+  status: number,
+): boolean {
+  return (
+    info?.responses?.[status] === undefined &&
+    successes.length > 0 &&
+    isSuccess(status) &&
+    !BODILESS.has(status)
+  );
+}
+
+/** What the route documents for `status`: its own response, or `default` for a success beside those it lists. */
+function responseFor(
+  route: CheckedRoute,
+  status: number,
+): ResponseSpec | undefined {
+  const responses = route.info?.responses;
+  return isOtherSuccess(route, status)
+    ? responses?.default
+    : responses?.[status];
+}
+
 /**
  * Checks what a route returned against the schema its `responses` give
  * for the status it goes out with. The body is checked as the client gets
@@ -120,18 +144,13 @@ export class ResponseChecker {
   async check(
     value: unknown,
     status: number,
-    { info, successes }: CheckedRoute,
+    checked: CheckedRoute,
     call: Call,
   ): Promise<unknown> {
-    const own = info?.responses?.[status];
-    const other =
-      own === undefined &&
-      successes.length > 0 &&
-      isSuccess(status) &&
-      !BODILESS.has(status);
-    const doc = other ? info?.responses?.default : own;
+    const { info, successes } = checked;
+    const doc = responseFor(checked, status);
     const schema = schemaOf(doc);
-    const undocumented = other && doc === undefined;
+    const undocumented = doc === undefined && isOtherSuccess(checked, status);
     if (info === undefined || (schema === undefined && !undocumented)) {
       return value;
     }
@@ -185,7 +204,7 @@ export class ResponseChecker {
 }
 
 /**
- * `reply`, about to be sent with `status`, with what the route's
+ * `reply`, about to be sent with `status`, with what `route`'s
  * `responses` say of its type: the `contentType` they give, or
  * `application/problem+json` for the JSON of an error status. A type the
  * reply has wins, and so does one of the server's response: `typed` is
@@ -194,11 +213,11 @@ export class ResponseChecker {
 export function withDeclaredType(
   reply: Reply,
   status: number,
-  responses: RouteResponses,
+  route: CheckedRoute,
   typed: boolean,
 ): Reply {
   const { body } = reply;
-  const doc = responses[status];
+  const doc = responseFor(route, status);
   if (doc === undefined || body === undefined || typed) return reply;
   if (hasType(reply.headers) || BODILESS.has(status)) return reply;
   // A Blob says its own type.

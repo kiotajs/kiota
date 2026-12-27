@@ -970,8 +970,7 @@ type ResponsesOf<O> = O extends {
   ? R
   : object;
 
-type ReturnMismatch<Responses, X> = X extends
-  undefined | typeof respondsItself | HttpError
+type ReturnMismatch<Responses, X> = X extends undefined | symbol | HttpError
   ? never
   : X extends Reply<infer S, infer B>
     ? number extends S
@@ -991,7 +990,7 @@ export type RouteHandler<
   },
   R
 > &
-  CheckReturn<O, NoInfer<R>>;
+  NoInfer<CheckReturn<O, R>>;
 
 export type RouteParams<
   Prefix extends string,

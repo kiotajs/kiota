@@ -1,3 +1,4 @@
+import { types } from 'node:util';
 import { Token, type Scope } from '../../di/index.js';
 import type { Client } from '../../http/client.js';
 import type { Params } from '../../http/params.js';
@@ -209,11 +210,32 @@ export function makeCall(
  * interceptor put on it, and what a wrapper inherits.
  */
 export function withInput(call: Call, input: CallInput): Call {
+  if (types.isProxy(call)) return throughProxy(call, input);
   if (isAsMade(call)) return new RequestCall(call[SOURCE], call, call, input);
   return Object.create(Object.getPrototypeOf(call) as object, {
     ...Object.getOwnPropertyDescriptors(call),
     input: { value: input, enumerable: true },
   }) as Call;
+}
+
+/**
+ * `call`, a proxy, with `input`. Its traps don't show on its members, so each
+ * is read through it: those with a getter, such as `headers`, when asked for.
+ */
+function throughProxy(call: Call, input: CallInput): Call {
+  const members: PropertyDescriptorMap = {};
+  for (const name of Reflect.ownKeys(call)) {
+    const member = Reflect.getOwnPropertyDescriptor(call, name);
+    if (member === undefined) continue;
+    const read = (): unknown => Reflect.get(call, name);
+    members[name] =
+      'value' in member
+        ? { ...member, value: read() }
+        : { ...member, get: read };
+  }
+  members.input = { value: input, enumerable: true };
+  // What it has that isn't a member of its own is inherited.
+  return Object.create(call, members) as Call;
 }
 
 /**

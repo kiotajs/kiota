@@ -3,23 +3,16 @@ import {
   disposeOwned,
   throwDisposalErrors,
   type Owned,
-  type Ownership,
+  type StoreContext,
 } from './disposal.js';
 import type { DependencyStep } from './dependency-path.js';
 import { DisposedError } from './errors.js';
 import { isObject, isPromiseLike } from './guards.js';
-import type { Observers } from './observers.js';
 import type { FactoryProvider, Registration } from './registration.js';
 import type { Key } from './token.js';
 import { Roster, type Place } from '../roster.js';
 
 const CLOSED = Promise.resolve();
-
-/** What every store of one container shares. */
-export interface StoreContext {
-  readonly ownership: Ownership;
-  readonly observers: Observers;
-}
 
 /**
  * The state of one lifetime boundary, the root container or one scope: the
@@ -89,7 +82,7 @@ export class InstanceStore {
   }
 
   /**
-   * Takes ownership of `instance` if nothing owns it yet. An object is
+   * Takes ownership of `instance` if nothing owns it now. An object is
    * disposed once, by the store that first created it, and never when it
    * was registered as a value, even if a factory returns it.
    */
@@ -150,10 +143,7 @@ export class InstanceStore {
       if (this.#pending) await Promise.all(this.#pending);
       this.instances.clear();
       errors.push(
-        ...(await disposeOwned(
-          this.#owned.splice(0).reverse(),
-          this.context.observers,
-        )),
+        ...(await disposeOwned(this.#owned.splice(0).reverse(), this.context)),
       );
     } finally {
       this.#leaveParent();

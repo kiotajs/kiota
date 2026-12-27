@@ -62,6 +62,74 @@ describe('The request view on the call', () => {
     expect(checked.body).toEqual(seen);
   });
 
+  it('hands on what a Proxy of the call changes, also to a route with a schema', async () => {
+    const engine = new FakeEngine();
+    const user = (call: Call) => [
+      call.headers.get('x-user'),
+      { ...call }.headers.get('x-user'),
+      { ...call }.input,
+    ];
+    const headers = new Headers({ 'x-user': 'ada' });
+    await using app = new Application(engine)
+      .intercept((call, next) =>
+        next.handle(
+          new Proxy(call, {
+            get: (target, name) =>
+              name === 'headers'
+                ? headers
+                : (Reflect.get(target, name) as unknown),
+          }),
+        ),
+      )
+      .get('/plain', user)
+      .post('/checked', { body }, user);
+    await app.start();
+    expect((await engine.send('GET', '/plain')).body).toEqual([
+      'ada',
+      'ada',
+      {},
+    ]);
+    const sent = { name: 'Ada' };
+    expect((await engine.send('POST', '/checked', sent)).body).toEqual([
+      'ada',
+      'ada',
+      { body: sent },
+    ]);
+  });
+
+  it.each([
+    [
+      'a frozen copy',
+      (call: Call) => new Proxy(Object.freeze({ ...call }), {}),
+    ],
+    [
+      'an empty object that stands for it',
+      (call: Call) =>
+        new Proxy({} as Call, {
+          get: (_target, name) => Reflect.get(call, name) as unknown,
+        }),
+    ],
+  ])('gives the checked input over a Proxy of %s', async (_name, wrap) => {
+    const engine = new FakeEngine();
+    await using app = new Application(engine)
+      .intercept((call, next) => next.handle(wrap(call)))
+      .post('/', { body }, (call) => ({
+        read: call.input,
+        copied: { ...call }.input,
+        own: Object.getOwnPropertyDescriptor(call, 'input')?.value as unknown,
+        user: call.headers.get('x-user'),
+      }));
+    await app.start();
+    const sent = { name: 'Ada' };
+    const headers = { 'x-user': 'ada' };
+    expect((await engine.send('POST', '/', sent, headers)).body).toEqual({
+      read: { body: sent },
+      copied: { body: sent },
+      own: { body: sent },
+      user: 'ada',
+    });
+  });
+
   it.each([
     ['a Proxy of it', (call: Call) => new Proxy(call, {})],
     [

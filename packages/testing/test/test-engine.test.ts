@@ -5,6 +5,7 @@ import {
   Application,
   HttpError,
   reply,
+  type Call,
   type Module,
 } from '@kiotajs/core';
 import { TestResponseKey, TestEngine, TestRequestKey } from '../src/index.js';
@@ -80,6 +81,21 @@ describe('TestEngine', () => {
       body: { at: at.toISOString() },
       raw: JSON.stringify({ at }),
     });
+    await app.stop();
+  });
+
+  it('refuses the json a server would refuse', async () => {
+    const { engine, app } = await started((setup) => {
+      const readBody = (call: Call) => call.readBody((body) => body);
+      setup.post('/', readBody).post('/small', { bodyLimit: 10 }, readBody);
+    });
+    const proto: unknown = JSON.parse('{"__proto__":{"a":1}}');
+    for (const json of ['text', 5, null, proto]) {
+      expect((await engine.post('/', { json })).status).toBe(400);
+    }
+    const json = { text: 'more than ten bytes' };
+    expect((await engine.post('/small', { json })).status).toBe(413);
+    expect((await engine.post('/', { json })).body).toEqual(json);
     await app.stop();
   });
 
