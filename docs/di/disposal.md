@@ -112,6 +112,8 @@ Each object is disposed once, by the registration that first created it:
 - **A factory that returns another service's instance** doesn't own it. Only the registration that built it disposes
   it.
 - **Async instances** are disposed once their promise settles: the resolved value, if it fulfilled.
+- **An object a factory returns again after it was disposed** is new to the container, and is disposed again: a pool
+  that hands the same connection to one scope after another gets it back from each.
 
 ```ts
 import { Container, Token } from '@kiotajs/core';

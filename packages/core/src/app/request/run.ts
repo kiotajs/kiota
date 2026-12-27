@@ -228,11 +228,10 @@ export class RequestRun {
     const reply = this.#headers.applyTo(this.#replyOf(value), exchange);
     const status = this.#statusOf(reply);
     const type = exchange.header('content-type');
-    const responses = this.#route.info?.responses;
     const encoded = encode(
-      responses === undefined
-        ? reply
-        : withDeclaredType(reply, status, responses, type !== undefined),
+      this.#hasSchemas
+        ? withDeclaredType(reply, status, this.#route, type !== undefined)
+        : reply,
       {
         status,
         head: exchange.method === 'HEAD',

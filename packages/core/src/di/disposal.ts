@@ -11,22 +11,33 @@ export interface Owned {
   readonly provider: FactoryProvider;
 }
 
+/** What every store of one container shares. */
+export interface StoreContext {
+  readonly ownership: Ownership;
+  readonly observers: Observers;
+}
+
 /** The `AggregateError` disposal throws, told apart from one a hook threw. */
 export class DisposalErrors extends AggregateError {}
 
 /**
- * Which objects the container and its scopes already own, so each is
- * disposed once, by the store that first created it, and values the caller
- * registered never are. Shared by a container and all its scopes. A scope's
- * own values aren't kept here, but looked up by the scope when it matters: a
- * weak set filled on every request makes each garbage collection slower.
+ * Which objects the container and its scopes own now, so each is disposed
+ * once, by the store that first created it, and values the caller registered
+ * never are. An object is free again once it is disposed: a pool hands out the
+ * same connection to one scope after another, and each must give it back.
+ * Shared by a container and all its scopes. A scope's own values aren't kept
+ * here, but looked up by the scope when it matters: a weak set filled on every
+ * request makes each garbage collection slower.
  */
 export class Ownership {
+  /** Registered values, which belong to the caller for good. */
+  readonly #reserved = new WeakSet<object>();
+  /** Instances a store has yet to dispose. */
   readonly #owned = new WeakSet<object>();
 
   /** A registered value: the caller owns it, so it is never disposed. */
   reserve(value: unknown): void {
-    if (isObject(value)) this.#owned.add(value);
+    if (isObject(value)) this.#reserved.add(value);
   }
 
   /**
@@ -37,9 +48,14 @@ export class Ownership {
   claim(instance: unknown, dispose: Disposer<never> | undefined): boolean {
     if (dispose === undefined && !isDisposable(instance)) return false;
     if (!isObject(instance)) return true;
-    if (this.#owned.has(instance)) return false;
+    if (this.#reserved.has(instance) || this.#owned.has(instance)) return false;
     this.#owned.add(instance);
     return true;
+  }
+
+  /** `instance` is about to be disposed: whoever creates it next owns it. */
+  release(instance: unknown): void {
+    if (isObject(instance)) this.#owned.delete(instance);
   }
 }
 
@@ -49,10 +65,12 @@ export class Ownership {
  */
 export async function disposeOwned(
   owned: readonly Owned[],
-  observers: Observers,
+  { ownership, observers }: StoreContext,
 ): Promise<unknown[]> {
   const errors: unknown[] = [];
   for (const { instance, provider } of owned) {
+    // Before its hook, which may hand it to another scope at once.
+    ownership.release(instance);
     try {
       await observers.watch('dispose', provider, () =>
         disposeInstance(instance, provider.dispose),

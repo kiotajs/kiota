@@ -30,7 +30,7 @@ export type RouteHandler<
   },
   R
 > &
-  CheckReturn<O, NoInfer<R>>;
+  NoInfer<CheckReturn<O, R>>;
 
 /** The options of a route given none: an object that says nothing. */
 type NoOptions = object;

@@ -353,6 +353,59 @@ describe('Typed handler returns', () => {
 
   /* eslint-enable @typescript-eslint/no-explicit-any, @typescript-eslint/no-unsafe-assignment */
 
+  it('lets a handler of a route without a 200 respond itself', () => {
+    const responses = { 201: Created };
+    app()
+      .get('/itself', { responses }, () => respondsItself)
+      .get('/later', { responses }, async () => {
+        await Promise.resolve();
+        return respondsItself;
+      })
+      .get('/either', { responses }, () => {
+        if (Math.random() > 0.5) return respondsItself;
+        return reply(201, { id: 'o1' });
+      });
+    expect(true).toBe(true);
+  });
+
+  it('checks each thing a handler that is not async may return', () => {
+    const flag = Math.random() > 0.5;
+    const Problem = z.object({ why: z.string() });
+    const ok = { 200: Created, 404: Problem };
+    const created = { 201: Created, 404: Problem };
+    app()
+      .get('/a', { responses: ok }, () => {
+        if (flag) return new HttpError(404);
+        return { id: 'o1' };
+      })
+      .get('/b', { responses: ok }, () =>
+        flag ? { id: 'o1' } : reply(404, { why: 'gone' }),
+      )
+      .get('/c', { responses: created }, () => {
+        if (flag) return new HttpError(404);
+        return reply(201, { id: 'o1' });
+      })
+      .get(
+        '/d',
+        { responses: ok },
+        // @ts-expect-error: the 404 has no `why`
+        () => (flag ? { id: 'o1' } : reply(404, { wy: 'gone' })),
+      )
+      .get(
+        '/e',
+        { responses: ok },
+        // @ts-expect-error: the plain value's id is a number
+        () => (flag ? { id: 1 } : reply(404, { why: 'gone' })),
+      )
+      .get(
+        '/f',
+        { responses: created },
+        // @ts-expect-error: a plain value is a 200, which isn't documented
+        () => (flag ? new HttpError(400) : { id: 'o1' }),
+      );
+    expect(true).toBe(true);
+  });
+
   it('lets each body of a reply with a union status fit one of them', () => {
     const found = Math.random() > 0.5;
     const responses = {

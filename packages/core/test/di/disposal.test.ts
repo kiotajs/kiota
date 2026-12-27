@@ -121,6 +121,47 @@ describe('Disposal', () => {
     expect(dispose).toHaveBeenCalledOnce();
   });
 
+  it('gives an object back to its pool each time a scope got it', async () => {
+    const connection = { name: 'c1' };
+    const idle = [connection];
+    const container = new Container().factory(
+      key<Promise<typeof connection | undefined>>('connection'),
+      () => Promise.resolve(idle.pop()),
+      {
+        lifetime: 'scoped',
+        dispose: (one) => {
+          if (one !== undefined) idle.push(one);
+        },
+      },
+    );
+    for (const request of [1, 2, 3]) {
+      const scope = container.createScope();
+      expect(await scope.get(key('connection')), String(request)).toBe(
+        connection,
+      );
+      expect(idle).toEqual([]);
+      await scope.dispose();
+      expect(idle).toEqual([connection]);
+    }
+  });
+
+  it('never disposes a value registered after a scope got it', async () => {
+    let closed = 0;
+    const shared = { [Symbol.dispose]: () => (closed += 1) };
+    const container = new Container().factory(key('made'), () => shared, {
+      lifetime: 'scoped',
+    });
+    const first = container.createScope();
+    first.get(key('made'));
+    container.value(key('value'), shared);
+    await first.dispose();
+    expect(closed).toBe(1);
+    const second = container.createScope();
+    second.get(key('made'));
+    await second.dispose();
+    expect(closed).toBe(1);
+  });
+
   it('is idempotent', async () => {
     const dispose = vi.fn();
     const container = new Container().factory(

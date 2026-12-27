@@ -294,7 +294,8 @@ export class Container extends BaseResolver {
    * container created, newest first, with its `dispose` hook, or else
    * `[Symbol.asyncDispose]` or `[Symbol.dispose]`. Each object is disposed
    * once, by the singleton or scoped registration that first returned it; a
-   * factory that returns another service's instance does not own it. Values
+   * factory that returns another service's instance does not own it. One that a
+   * factory returns again after that, as a pool does, is disposed again. Values
    * are never disposed, even when a factory returns one. Waits for pending
    * async singletons first. Keeps going when one fails, then rethrows the
    * error (an `AggregateError` for several, scopes' included). Safe to call

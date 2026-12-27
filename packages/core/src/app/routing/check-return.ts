@@ -1,5 +1,5 @@
 import type { HttpError } from '../../http/problem.js';
-import type { Reply, respondsItself } from '../../http/reply.js';
+import type { Reply } from '../../http/reply.js';
 import type { BodyProblem } from './body-problem.js';
 
 /*
@@ -178,9 +178,11 @@ type Unchecked =
   | { readonly pipe: Fn }
   | { readonly getReader: Fn };
 
-/** One thing a handler may return, checked; `never` when it fits. */
-type ReturnMismatch<Responses, X> = X extends
-  undefined | typeof respondsItself | HttpError
+/**
+ * One thing a handler may return, checked; `never` when it fits. Any `symbol`
+ * passes: it is what TypeScript infers for `() => respondsItself`.
+ */
+type ReturnMismatch<Responses, X> = X extends undefined | symbol | HttpError
   ? never
   : X extends Reply<infer S, infer B>
     ? number extends S

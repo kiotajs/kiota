@@ -464,6 +464,27 @@ describe('Response validation', () => {
     }
   });
 
+  it('sends a success checked against the default with its content type', async () => {
+    const engine = new FakeEngine();
+    const text = { schema: z.string(), contentType: 'application/json' };
+    const custom = { schema: Id, contentType: 'application/vnd.id+json' };
+    await using app = new Application(engine)
+      .get('/text', { responses: { 201: Id, default: text } }, () => 'x')
+      .get('/custom', { responses: { 201: Id, default: custom } }, () => ({
+        id: 'o1',
+      }))
+      .get('/error', { responses: { 201: Id, default: custom } }, () =>
+        reply(409, { why: 1 }),
+      );
+    await app.start();
+    const typeOf = async (path: string) =>
+      (await engine.send('GET', path)).headers['content-type'];
+    expect(await typeOf('/text')).toMatch(/^application\/json/);
+    expect((await engine.send('GET', '/text')).body).toBe('x');
+    expect(await typeOf('/custom')).toMatch(/^application\/vnd\.id\+json/);
+    expect(await typeOf('/error')).toMatch(/^application\/json/);
+  });
+
   it('leaves other undocumented statuses alone', async () => {
     const engine = new FakeEngine();
     await using app = new Application(engine)

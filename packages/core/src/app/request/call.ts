@@ -1,3 +1,4 @@
+import { types } from 'node:util';
 import { Token, type Scope } from '../../di/index.js';
 import type { Client } from '../../http/client.js';
 import type { Params } from '../../http/params.js';
@@ -209,6 +210,13 @@ export function makeCall(
  * interceptor put on it, and what a wrapper inherits.
  */
 export function withInput(call: Call, input: CallInput): Call {
+  // A proxy's traps don't show on its members: read them all through it.
+  if (types.isProxy(call)) {
+    return new Proxy(call, {
+      get: (target, name) =>
+        name === 'input' ? input : (Reflect.get(target, name) as unknown),
+    });
+  }
   if (isAsMade(call)) return new RequestCall(call[SOURCE], call, call, input);
   return Object.create(Object.getPrototypeOf(call) as object, {
     ...Object.getOwnPropertyDescriptors(call),
