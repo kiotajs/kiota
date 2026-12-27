@@ -2,8 +2,8 @@
 layout: home
 hero:
   name: kiota
-  text: Typed HTTP applications for Node.js
-  tagline: Your services, wired together and scoped to each request. Agent ready, with no decorators, no code generation, and no dependencies in the core.
+  text: A typed, agent-ready HTTP framework for Node.js
+  tagline: Your services, wired together and scoped to each request. No decorators, no code generation, and no dependencies in the core.
   image:
     src: /logo.svg
     alt: An egg in a nest, for which kiota is the Swahili word
@@ -19,7 +19,7 @@ hero:
       link: https://github.com/kiotajs/kiota
 features:
   - title: A scope for every request
-    details: A transaction or the current user belongs to one request. Services ask for it in their constructor.
+    details: Kiota is Swahili for nest, and each request gets its own. It holds what belongs to that request, such as a transaction or the current user.
     link: /di/resolution
     linkText: Lifetimes and scopes
   - title: Input typed from your schemas
@@ -46,6 +46,10 @@ features:
     details: The docs have a guide for agents, and the types and start checks catch mistakes. In our tests, Claude built 16 working apps out of 16.
     link: /agents
     linkText: Coding agents
+  - title: Recipes for common needs
+    details: One transaction across services, CORS, security headers, access logs, readiness checks and webhooks, ready to copy.
+    link: /recipes
+    linkText: Recipes
 ---
 
 ## A service, a route and its schema

@@ -1,6 +1,6 @@
 # kiota documentation
 
-kiota is a minimalist framework for HTTP applications in Node.js and TypeScript: a dependency injection container, an
+kiota is a typed, agent-ready HTTP framework for Node.js: a dependency injection container, an
 `Application` that gives each request its own scope, and engines that serve it on a real server. Start with [Creating a
 project](getting-started.md), then read the pages in the order below, or jump to the one you need.
 
@@ -25,11 +25,11 @@ One marked `no-run` is only type-checked, and the few marked `no-check` need fil
 - [Lifecycle](lifecycle.md): starting, stopping, graceful shutdown and lifecycle hooks.
 - [Logging](logging.md): the application's logger.
 - [Dependency injection](di/README.md): the container every application is built on.
-  - [Registering services](di/registration.md)
+  - [Registering services](di/registration.md): keys, the ways to register, and async factories.
   - [Resolving services](di/resolution.md): lifetimes and scopes.
-  - [Disposal](di/disposal.md)
-  - [Building and errors](di/building.md)
-  - [Testing with the container](di/testing.md)
+  - [Disposal](di/disposal.md): closing what the container created, newest first.
+  - [Building and errors](di/building.md): finding wiring mistakes at startup, and the errors thrown.
+  - [Testing with the container](di/testing.md): replacing services with fakes, and checking the wiring.
 
 ## Routing
 
@@ -60,5 +60,5 @@ One marked `no-run` is only type-checked, and the few marked `no-check` need fil
 
 ## Reference
 
-- [Application API](reference.md)
-- [Container API](di/reference.md)
+- [Application API](reference.md): the options and methods of `Application`, calls, replies and errors.
+- [Container API](di/reference.md): the methods of `Container` and `Scope`.

@@ -4,7 +4,7 @@
 
 # kiota
 
-_A typed HTTP framework for Node.js, with services scoped to each request.<br>Built for people and coding agents._
+_A typed, agent-ready HTTP framework for Node.js. Built for people and coding agents._
 
 [![CI](https://github.com/kiotajs/kiota/actions/workflows/ci.yml/badge.svg)](https://github.com/kiotajs/kiota/actions/workflows/ci.yml)
 [![npm](https://img.shields.io/npm/v/@kiotajs/core?color=a8521a)](https://www.npmjs.com/package/@kiotajs/core) [![License:
@@ -14,38 +14,9 @@ MIT](https://img.shields.io/badge/license-MIT-a8521a)](LICENSE)
 
 </div>
 
-kiota builds on its own typed, dependency-free DI container to provide a minimalist HTTP framework for Node.js and
-TypeScript, with the following features:
-
-- **[Routing](docs/routing.md)** with path parameters and groups under a prefix, checked as routes are added so that no
-  route is hidden by an earlier one.
-- **[Handlers as services](docs/handlers.md).** A handler is a function, or a class resolved from the container for
-  each request, with its dependencies in its constructor.
-- **[Interceptors](docs/interceptors.md)** around every route, a group of routes, or one route.
-- **[Typed input](docs/requests.md).** Path parameters are typed from the route's path. The body, parameters and query
-  string are checked with any [Standard Schema](https://standardschema.dev) library, such as Zod, Valibot or ArkType,
-  or a plain function: declared in the route's options, which hand the handler the checked values as `call.input`, or,
-  for the body, passed to `call.readBody(schema)`.
-- **[OpenAPI](docs/openapi.md)** 3.1 documents built from the same schemas and the routes' documentation, with
-  `@kiotajs/openapi`, so they can't drift from the code.
-- **[Errors as Problem Details](docs/errors.md).** Throw an `HttpError`, or map your own error classes to responses
-  once with `app.exception`.
-- **[Typed configuration](docs/configuration.md)** from the environment or settings files, checked with the same
-  schemas and registered in the container.
-- **[Failing at boot, not on the first request](docs/lifecycle.md).** `start` checks the configuration, the container
-  and the routes before it listens, and `stop` shuts down gracefully.
-- **[Testing without a server](docs/testing.md)** with the in-memory `TestEngine`, or over real HTTP with `testClient`.
-- **[A dependency injection container](docs/di/README.md)** with typed keys, singleton, scoped and transient lifetimes,
-  async factories and ordered disposal, which also works on its own.
-- **[Built for people and coding agents](docs/agents.md).** Both work from the same documentation, which the website also
-  has as Markdown. The types and the checks at start tell either of them what is wrong.
-
-There are no decorators, no reflection metadata and no code generation: services are plain classes, and modules are
-plain functions that register them. kiota leaves the choices to you. Bring the schema library you prefer, and serve the
-app with Express 5, Fastify 5, the server of Node.js alone or, through a small engine interface, any other. It behaves
-the same on each. The core has no dependencies.
-
-## Example
+kiota wires your services together with its own dependency injection container and gives each request a scope of its own,
+for what belongs to that request alone: a transaction, the current user. Services are plain classes and modules are plain
+functions, with no decorators, no reflection metadata and no code generation.
 
 ```ts no-run
 import { Application } from '@kiotajs/core';
@@ -60,8 +31,32 @@ await app.start({ port: 3000 });
 process.once('SIGTERM', () => void app.stop({ timeout: 10_000 }));
 ```
 
-What a handler returns is the response. A feature grows into a module: a service, a handler that uses it, validated
-input, an error mapped to a status, and a test that runs it all in memory.
+What a handler returns is the response.
+
+_Kiota_ is Swahili for nest: each request gets its own, with the services it needs inside.
+
+## Features
+
+- **[Routing](docs/routing.md)** with typed path parameters and groups, refusing a route that an earlier one hides.
+- **[Handlers as services](docs/handlers.md):** a function, or a class with its dependencies in its constructor.
+- **[Interceptors](docs/interceptors.md)** around every route, a group of routes, or one route.
+- **[Typed input](docs/requests.md)**, checked with Zod, Valibot, ArkType or any [Standard
+  Schema](https://standardschema.dev) library.
+- **[OpenAPI](docs/openapi.md)** 3.1 documents built from the same schemas, so they can't drift from the code.
+- **[Errors as Problem Details](docs/errors.md)**, with your own error classes mapped to responses in one place.
+- **[Typed configuration](docs/configuration.md)** from the environment or settings files.
+- **[Failing at boot](docs/lifecycle.md)**, not on the first request, and a graceful stop.
+- **[Testing without a server](docs/testing.md)**, in memory, with any service swapped for a fake.
+- **[A dependency injection container](docs/di/README.md)** with typed keys, which also works on its own.
+- **[A guide for coding agents](docs/agents.md)**, and every page of the documentation as Markdown.
+
+Serve the application with [Express 5](docs/express.md), [Fastify 5](docs/fastify.md), [Node.js alone](docs/node.md) or
+[an engine of your own](docs/engines.md): it behaves the same on each. The core has no dependencies.
+
+## A whole feature
+
+A feature is a module: a service, a handler that uses it, validated input, an error mapped to a status, and a test that
+runs it all in memory.
 
 ```ts
 import { z } from 'zod';

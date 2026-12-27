@@ -120,15 +120,21 @@ export function writeMarkdown(
   }
 
   const contents = read('docs/README.md');
-  const groups = contents.slice(contents.indexOf('\n## '));
+  // Each page on one line, as readers of llms.txt expect: docs/ wraps them.
+  const groups = contents
+    .slice(contents.indexOf('\n## '))
+    .replace(/\n +(?=[^\s-])/g, ' ');
   writeFileSync(
     posix.join(outDir, 'llms.txt'),
     `# kiota
 
 > ${summary}
 
-These pages describe the latest release. For an older one, read \`docs/\` at its tag on GitHub, such as
-https://github.com/kiotajs/kiota/tree/@kiotajs/core@0.15.0/docs.
+Before you write kiota code, read [Coding agents](${url}agents.md): the rules, the common mistakes, and which page to read
+for each task. A whole application to take patterns from is at https://github.com/kiotajs/kiota/tree/main/examples/library.
+
+These pages describe the latest release. For an older one, read them at its tag on GitHub:
+\`https://github.com/kiotajs/kiota/tree/@kiotajs/core@<version>/docs\`.
 ${absoluteLinks(groups, 'docs/README.md', url)}`,
   );
 }
