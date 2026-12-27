@@ -31,6 +31,8 @@ TypeScript, with the following features:
 - **[Testing without a server](docs/testing.md)** with the in-memory `TestEngine`, or over real HTTP with `testClient`.
 - **[A dependency injection container](docs/di/README.md)** with typed keys, singleton, scoped and transient lifetimes,
   async factories and ordered disposal, which also works on its own.
+- **[Built for people and coding agents](docs/agents.md).** Both work from the same documentation, which comes with the
+  package, for the version you have installed. The types and the checks at start tell either of them what is wrong.
 
 There are no decorators, no reflection metadata and no code generation: services are plain classes, and modules are
 plain functions that register them. kiota leaves the choices to you. Bring the schema library you prefer, and serve the
@@ -132,6 +134,22 @@ with [Node.js alone](docs/node.md), install neither.
 
 The packages are ESM only and need Node.js 22.13 or later. They share one version and are released together.
 
+### Set up your coding agent
+
+Put this in your application's `AGENTS.md`, or the file your agent reads instead, such as `CLAUDE.md`:
+
+```md
+This application is built with kiota (the `@kiotajs/*` packages). Before you write or change kiota code, read
+`node_modules/@kiotajs/core/dist/docs/agents.md`. When you are done, run the type checker and the tests.
+```
+
+That guide has the rules, the common mistakes, and which page to read for each task. The library example comes with the
+package too, as a whole application to take patterns from. An agent that can't read `node_modules` can start from
+[`llms.txt`](https://kiotajs.github.io/kiota/llms.txt).
+
+We gave Claude four applications to build, 16 runs in all, and every one passed tests it hadn't seen. It did so with and
+without the guide, which changed how the code was laid out: [the results](benchmarks/agents/README.md) have the details.
+
 ## Documentation
 
 The [website](https://kiotajs.github.io/kiota/) has these pages with search, for the latest release:
@@ -141,8 +159,7 @@ The [website](https://kiotajs.github.io/kiota/) has these pages with search, for
 - [The library example](examples/library/README.md) is a whole application, with a database, sign-in and tests.
 - [The documentation](docs/README.md) covers routing, requests and responses, errors, OpenAPI, configuration, the
   lifecycle, testing, the container and writing an engine. Every example in it is type-checked and run by the test suite.
-- [Coding agents](docs/agents.md) sets up an agent to write kiota code. The documentation comes with `@kiotajs/core`, in
-  `dist/docs/`, for the version you have installed.
+- [Coding agents](docs/agents.md) is the guide an agent reads before it writes kiota code.
 
 ## When to choose something else
 
