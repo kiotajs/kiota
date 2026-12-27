@@ -25,7 +25,7 @@ const origin = process.env.SITE_ORIGIN ?? 'https://kiotajs.github.io';
 const base = `${(process.env.SITE_BASE ?? '/kiota').replace(/\/$/, '')}/`;
 
 const description =
-  'A typed HTTP framework for Node.js, with a scope for every request.';
+  'A typed HTTP framework for Node.js, with services scoped to each request.';
 
 export default defineConfig({
   title: 'kiota',
