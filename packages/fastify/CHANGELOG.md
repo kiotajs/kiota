@@ -1,5 +1,16 @@
 # @kiotajs/fastify
 
+## 0.16.0
+
+### Minor Changes
+
+- [#81](https://github.com/kiotajs/kiota/pull/81) [`6942eb7`](https://github.com/kiotajs/kiota/commit/6942eb7b05d2df3bf573adb59c5f90a659b34593) Thanks [@augusito](https://github.com/augusito)! - The documentation has a website, https://kiotajs.github.io/kiota/, which the packages now link to. It has a [guide for coding agents](https://kiotajs.github.io/kiota/agents) too, and every page as Markdown. Your code needs no change for this.
+
+### Patch Changes
+
+- Updated dependencies [[`6942eb7`](https://github.com/kiotajs/kiota/commit/6942eb7b05d2df3bf573adb59c5f90a659b34593)]:
+  - @kiotajs/core@0.16.0
+
 ## 0.15.0
 
 ### Patch Changes

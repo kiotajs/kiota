@@ -1,6 +1,6 @@
 {
   "name": "@kiotajs/fastify",
-  "version": "0.15.0",
+  "version": "0.16.0",
   "description": "Serve a kiota application with Fastify 5",
   "license": "MIT",
   "keywords": [
