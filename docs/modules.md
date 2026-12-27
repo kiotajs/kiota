@@ -114,9 +114,12 @@ interface Subscriber {
 const Subscribers = new Token<Subscriber>('Subscribers');
 
 class EventBus {
-  constructor(private readonly subscribers: readonly Subscriber[]) {}
+  readonly #subscribers: readonly Subscriber[];
+  constructor(subscribers: readonly Subscriber[]) {
+    this.#subscribers = subscribers;
+  }
   async publish(event: string, data: unknown): Promise<void> {
-    for (const subscriber of this.subscribers) {
+    for (const subscriber of this.#subscribers) {
       if (subscriber.event === event) await subscriber.handle(data);
     }
   }

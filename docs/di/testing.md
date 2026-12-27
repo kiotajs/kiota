@@ -18,9 +18,12 @@ import { Container, Token } from '@kiotajs/core';
 const Clock = new Token<() => Date>('Clock');
 
 class Greeter {
-  constructor(private readonly now: () => Date) {}
+  readonly #now: () => Date;
+  constructor(now: () => Date) {
+    this.#now = now;
+  }
   greet(): string {
-    return this.now().getHours() < 12 ? 'Good morning' : 'Good afternoon';
+    return this.#now().getHours() < 12 ? 'Good morning' : 'Good afternoon';
   }
 }
 
@@ -83,9 +86,12 @@ class SmtpMailer implements Mailer {
 }
 
 class Signup {
-  constructor(private readonly mailer: Mailer) {}
+  readonly #mailer: Mailer;
+  constructor(mailer: Mailer) {
+    this.#mailer = mailer;
+  }
   async run(email: string): Promise<void> {
-    await this.mailer.send(email);
+    await this.#mailer.send(email);
   }
 }
 

@@ -32,9 +32,12 @@ interface Metrics {
 const MetricsToken = new Token<Metrics>('Metrics');
 
 class Checkout {
-  constructor(private readonly metrics: Metrics | undefined) {}
+  readonly #metrics: Metrics | undefined;
+  constructor(metrics: Metrics | undefined) {
+    this.#metrics = metrics;
+  }
   pay(): string {
-    this.metrics?.increment('checkout.paid');
+    this.#metrics?.increment('checkout.paid');
     return 'paid';
   }
 }
@@ -60,7 +63,10 @@ import { Container } from '@kiotajs/core';
 
 class A {}
 class B {
-  constructor(readonly a: A) {}
+  readonly a: A;
+  constructor(a: A) {
+    this.a = a;
+  }
 }
 
 const container = new Container().class(A);
@@ -91,14 +97,20 @@ lookup after the factory has returned starts a fresh resolution, so it isn't a c
 import { Container } from '@kiotajs/core';
 
 class Parent {
-  constructor(private readonly getChild: () => Child) {}
+  readonly #getChild: () => Child;
+  constructor(getChild: () => Child) {
+    this.#getChild = getChild;
+  }
   describe(): string {
-    return `parent of ${this.getChild().name}`;
+    return `parent of ${this.#getChild().name}`;
   }
 }
 class Child {
   readonly name = 'child';
-  constructor(readonly parent: Parent) {}
+  readonly parent: Parent;
+  constructor(parent: Parent) {
+    this.parent = parent;
+  }
 }
 
 const container = new Container()
@@ -170,7 +182,10 @@ class CurrentUser {
   name = 'anonymous';
 }
 class AuditLog {
-  constructor(readonly user: CurrentUser) {}
+  readonly user: CurrentUser;
+  constructor(user: CurrentUser) {
+    this.user = user;
+  }
 }
 
 const container = new Container()
@@ -220,19 +235,24 @@ interface Request {
 const RequestToken = new Token<Request>('Request');
 
 class RequestLogger {
-  constructor(private readonly request: Request) {}
+  readonly #request: Request;
+  constructor(request: Request) {
+    this.#request = request;
+  }
   info(message: string): string {
-    return `[${this.request.id}] ${message}`;
+    return `[${this.#request.id}] ${message}`;
   }
 }
 
 class OrderService {
-  constructor(
-    private readonly request: Request,
-    private readonly log: RequestLogger,
-  ) {}
+  readonly #request: Request;
+  readonly #log: RequestLogger;
+  constructor(request: Request, log: RequestLogger) {
+    this.#request = request;
+    this.#log = log;
+  }
   listOrders(): string {
-    return this.log.info(`orders for ${this.request.userId}`);
+    return this.#log.info(`orders for ${this.#request.userId}`);
   }
 }
 

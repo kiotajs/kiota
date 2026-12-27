@@ -79,9 +79,12 @@ class Database {
 
 class Repository {
   // Connects on first use, not when the repository is built.
-  constructor(private readonly db: () => Database) {}
+  readonly #db: () => Database;
+  constructor(db: () => Database) {
+    this.#db = db;
+  }
   find(): Database {
-    return this.db();
+    return this.#db();
   }
   [Symbol.dispose](): void {
     closed.push('repository');

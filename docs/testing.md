@@ -177,9 +177,12 @@ import { testCall } from '@kiotajs/testing';
 type WithId = { params: { id: string } };
 
 class UserHandler implements Handler<WithId> {
-  constructor(private readonly names: ReadonlyMap<string, string>) {}
+  readonly #names: ReadonlyMap<string, string>;
+  constructor(names: ReadonlyMap<string, string>) {
+    this.#names = names;
+  }
   handle({ params: { id } }: Call<WithId>): unknown {
-    const name = this.names.get(id);
+    const name = this.#names.get(id);
     if (name === undefined) throw new HttpError(404);
     return { id, name };
   }

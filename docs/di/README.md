@@ -25,7 +25,10 @@ interface Config {
 
 class Database {
   open = true;
-  constructor(readonly url: string) {}
+  readonly url: string;
+  constructor(url: string) {
+    this.url = url;
+  }
   query(sql: string): string[] {
     return [`${this.url}: ${sql}`];
   }
@@ -35,9 +38,12 @@ class Database {
 }
 
 class UserRepository {
-  constructor(private readonly db: Database) {}
+  readonly #db: Database;
+  constructor(db: Database) {
+    this.#db = db;
+  }
   findAll(): string[] {
-    return this.db.query('select * from users');
+    return this.#db.query('select * from users');
   }
 }
 

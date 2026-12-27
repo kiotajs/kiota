@@ -82,9 +82,12 @@ class Users {
 const User = z.object({ name: z.string().min(1) });
 
 class CreateUser {
-  constructor(private readonly users: Users) {}
+  readonly #users: Users;
+  constructor(users: Users) {
+    this.#users = users;
+  }
   handle({ input }: Call<{ input: { body: z.infer<typeof User> } }>) {
-    this.users.add(input.body.name);
+    this.#users.add(input.body.name);
     return reply(201, input.body);
   }
 }
