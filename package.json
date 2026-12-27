@@ -9,7 +9,7 @@
     "node": ">=22.13"
   },
   "scripts": {
-    "build": "tsc -b tsconfig.build.json",
+    "build": "tsc -b tsconfig.build.json && node scripts/package-docs.mjs",
     "build:website": "pnpm --filter kiota-website run build",
     "clean": "tsc -b tsconfig.build.json --clean",
     "typecheck": "tsc --noEmit",

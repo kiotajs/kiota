@@ -1,0 +1,3 @@
+The project is an npm project. It uses the kiota framework (the `@kiotajs/*` packages), Zod and Vitest, all already installed. `src/` has nothing but what the task mentions.
+
+In every task, `src/app.ts` exports a function `createApp` that returns the kiota `Application`, on kiota's `NodeEngine`, not started. `src/main.ts` starts it on the port in the `PORT` environment variable (3000 by default) and stops it cleanly on SIGINT and SIGTERM. Write tests of your own in `test/`. `npm run typecheck` and `npm test` must pass. Data is kept in memory. Errors are answered as Problem Details (`application/problem+json`).

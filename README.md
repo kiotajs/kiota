@@ -141,6 +141,8 @@ The [website](https://kiotajs.github.io/kiota/) has these pages with search, for
 - [The library example](examples/library/README.md) is a whole application, with a database, sign-in and tests.
 - [The documentation](docs/README.md) covers routing, requests and responses, errors, OpenAPI, configuration, the
   lifecycle, testing, the container and writing an engine. Every example in it is type-checked and run by the test suite.
+- [Coding agents](docs/agents.md) sets up an agent to write kiota code. The documentation comes with `@kiotajs/core`, in
+  `dist/docs/`, for the version you have installed.
 
 ## When to choose something else
 

@@ -1,4 +1,4 @@
-import { readFileSync } from 'node:fs';
+import { mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { posix } from 'node:path';
 import type { DefaultTheme, MarkdownRenderer } from 'vitepress';
 
@@ -87,4 +87,64 @@ export function sidebar(root: string): DefaultTheme.SidebarItem[] {
     else (parent.items ??= []).push(item);
   }
   return groups;
+}
+
+/** Pages that are no use as Markdown: the home page, and the one for a 404. */
+const withoutMarkdown = ['index.md', '404.md'];
+
+/** The file with a page's Markdown, such as `routing.md`, or undefined for none. */
+export function markdownOf(page: string): string | undefined {
+  const file = page === '' || page.endsWith('/') ? `${page}index.md` : page;
+  return withoutMarkdown.includes(file) ? undefined : file;
+}
+
+/**
+ * Writes what coding agents read into `outDir`: the Markdown of each page made
+ * from `files`, beside its HTML (`/routing.md`), and `llms.txt`, which lists
+ * them (https://llmstxt.org). `url` is the website's address, ending in `/`.
+ */
+export function writeMarkdown(
+  root: string,
+  outDir: string,
+  files: readonly string[],
+  url: string,
+  summary: string,
+): void {
+  const read = (file: string) => readFileSync(posix.join(root, file), 'utf8');
+  for (const file of files) {
+    const target = markdownOf(pageOf(file)?.slice(1) ?? '');
+    if (target === undefined) continue;
+    const out = posix.join(outDir, target);
+    mkdirSync(posix.dirname(out), { recursive: true });
+    writeFileSync(out, absoluteLinks(read(file), file, url));
+  }
+
+  const contents = read('docs/README.md');
+  const groups = contents.slice(contents.indexOf('\n## '));
+  writeFileSync(
+    posix.join(outDir, 'llms.txt'),
+    `# kiota
+
+> ${summary}
+
+These pages describe the latest release. An application has those of the version it uses in
+\`node_modules/@kiotajs/core/dist/docs/\`.
+${absoluteLinks(groups, 'docs/README.md', url)}`,
+  );
+}
+
+/** `text`, from `file`, with its links leading to the Markdown of other pages. */
+function absoluteLinks(text: string, file: string, url: string): string {
+  // Code comes first in the pattern, so that nothing in it counts as a link.
+  return text.replace(
+    /^( *)```[\s\S]*?^\1```$|`[^`]*`|\]\(([^)\s]+)\)/gm,
+    (match, _indent, link?: string) => {
+      if (link === undefined) return match;
+      const target = resolveLink(file, link);
+      if (!target.startsWith('/')) return `](${target})`;
+      const [path = '', anchor] = target.slice(1).split('#');
+      const page = markdownOf(path) ?? '';
+      return `](${url}${page}${anchor === undefined ? '' : `#${anchor}`})`;
+    },
+  );
 }

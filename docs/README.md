@@ -12,6 +12,7 @@ so the examples stay true to the code.
 - [Creating a project](getting-started.md): install the packages, write a first application, run it and test it.
 - [How kiota works](concepts.md): the ideas it is built from, the path of a request, and where the code goes.
 - [The library example](../examples/library/README.md): a whole application, with a database, sign-in and tests.
+- [Coding agents](agents.md): set up an agent to write kiota code, and the guide it reads.
 
 ## Developing applications
 

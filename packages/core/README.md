@@ -80,6 +80,8 @@ await app.start({ port: 3000 });
 - [Dependency injection](https://kiotajs.github.io/kiota/di/)
 - [Writing an engine](https://kiotajs.github.io/kiota/engines) and the [API
   reference](https://kiotajs.github.io/kiota/reference)
+- For [coding agents](https://kiotajs.github.io/kiota/agents): the same pages come with this package, for its version, in
+  `dist/docs/`. Start with `dist/docs/agents.md`
 
 ## Status
 

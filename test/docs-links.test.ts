@@ -1,5 +1,5 @@
 import { existsSync, globSync, readFileSync } from 'node:fs';
-import { dirname, join, resolve } from 'node:path';
+import { dirname, join, relative, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { expect, it } from 'vitest';
 
@@ -8,6 +8,9 @@ const root = resolve(dirname(fileURLToPath(import.meta.url)), '..');
 const home = 'https://github.com/kiotajs/kiota/blob/main/';
 /** The website, whose pages are those in docs/ (see website/). */
 const website = 'https://kiotajs.github.io/kiota/';
+
+/** Made as the website is built (see website/.vitepress/pages.ts), from no page. */
+const generated = [`${website}llms.txt`];
 
 /** The file in docs/ that a page of the website is made from. */
 function sourceOf(url: string): string {
@@ -48,8 +51,12 @@ it('Links in the documentation lead to a page and a heading that exist', () => {
   const broken = pages.flatMap((page) =>
     Array.from(
       textOf(join(root, page)).matchAll(/\]\(([^)\s]+)\)/g),
-      ([, link = '']) => (link.startsWith(website) ? sourceOf(link) : link),
+      ([, link = '']) =>
+        link.startsWith(website) && !generated.includes(link)
+          ? sourceOf(link)
+          : link,
     )
+      .filter((link) => !generated.includes(link))
       .filter((link) => link.startsWith(home) || !/^[a-z]+:/.test(link))
       .filter((link) => {
         const [path = '', anchor] = link.replace(home, `${root}/`).split('#');
@@ -61,4 +68,23 @@ it('Links in the documentation lead to a page and a heading that exist', () => {
       .map((link) => `${page}: ${link}`),
   );
   expect(broken).toEqual([]);
+});
+
+it('The pages link only to each other and the example by a path, since the core package ships no other file', () => {
+  const pages = globSync('docs/**/*.md', { cwd: root });
+  const outside = pages.flatMap((page) =>
+    Array.from(
+      textOf(join(root, page)).matchAll(/\]\(([^)\s#]+)[^)]*\)/g),
+      ([, link = '']) => link,
+    )
+      .filter((link) => !/^[a-z]+:/.test(link))
+      .filter(
+        (link) =>
+          !/^(docs|examples\/library)\//.test(
+            relative(root, resolve(root, dirname(page), link)),
+          ),
+      )
+      .map((link) => `${page}: ${link}`),
+  );
+  expect(outside).toEqual([]);
 });

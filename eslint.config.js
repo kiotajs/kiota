@@ -107,6 +107,8 @@ export default tseslint.config(
   {
     ignores: [
       '**/dist/',
+      // Run in the projects that agents make, not here (see its README).
+      'benchmarks/agents/',
       'coverage/',
       'test/.docs/',
       'test/.docs-node/',
