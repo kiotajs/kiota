@@ -83,6 +83,7 @@ export declare class TestEngine implements HttpEngine {
 }
 
 export interface TestEngineRequestOptions {
+  readonly json?: unknown;
   readonly body?: unknown;
   readonly rawBody?: Uint8Array | string;
   readonly headers?: ConstructorParameters<typeof Headers>[0];

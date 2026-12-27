@@ -34,7 +34,8 @@ export async function buildContainer(
   const report = (key: Key, error: unknown): void => {
     if (reported.isNew(error)) failures.push({ key, error });
   };
-  checkGraph(registry, new Set(options.scopeKeys), report);
+  registry.scopeKeys = new Set(options.scopeKeys);
+  checkGraph(registry, registry.scopeKeys, report);
   if (failures.length > 0) return failures;
   registry.markResolved();
   for (const [key, registration] of registry.entries()) {

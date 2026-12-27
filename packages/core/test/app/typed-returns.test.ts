@@ -10,6 +10,7 @@ import {
   type Handler,
   type RouteGroup,
 } from '../../src/index.js';
+import type { BodyProblem } from '../../src/app/routing/body-problem.js';
 import type { JsonOf } from '../../src/app/routing/check-return.js';
 import { FakeEngine } from './fake-engine.js';
 
@@ -63,9 +64,6 @@ describe('Typed handler returns', () => {
         // @ts-expect-error: 201's body must be { id: string }
         () => reply(201, { id: 1 }),
       )
-      .post('/undocumented', { responses: { 201: Created } }, () =>
-        reply(202, 'anything'),
-      )
       .post(
         '/described',
         { responses: { 201: Created, 404: { description: 'No such cart' } } },
@@ -76,6 +74,113 @@ describe('Typed handler returns', () => {
       )
       .post('/empty', { responses: { 201: Created } }, () => reply(204));
     expect(true).toBe(true);
+  });
+
+  it('refuses a body with a success the route doesn’t document', () => {
+    const responses = { 201: Created, 404: { description: 'No such cart' } };
+    app()
+      // @ts-expect-error: a plain value is sent with 200
+      .post('/plain', { responses }, () => ({ id: 'o1' }))
+      // @ts-expect-error: 202 isn't documented
+      .post('/accepted', { responses }, () => reply(202, 'anything'))
+      // @ts-expect-error: the route says it sends nothing
+      .delete('/:id', { responses: { 204: {} } }, () => row)
+      .post('/nothing', { responses }, () => {
+        // Sent as a 204.
+      })
+      .post('/error', { responses }, () => reply(409, { why: 1 }))
+      .post('/bytes', { responses }, () => new Uint8Array([1]))
+      .get('/errors-only', { responses: { 404: {} } }, () => row);
+    expect(true).toBe(true);
+  });
+
+  it('checks a success the route doesn’t list against its default', () => {
+    app()
+      .get('/ok', { responses: { 201: Order, default: Created } }, () => row)
+      .get('/described', { responses: { 201: Order, default: {} } }, () => 1)
+      .get('/alone', { responses: { default: Order } }, () => 1)
+      .get('/errors', { responses: { 404: {}, default: {} } }, () => 1)
+      // @ts-expect-error: it fits neither
+      .get('/bad', { responses: { 201: Created, default: Order } }, () => 1);
+    expect(true).toBe(true);
+  });
+
+  it('takes a status written as a string', () => {
+    app()
+      .get('/200', { responses: { '200': Order } }, () => row)
+      .get('/201', { responses: { '201': Order } }, () => reply(201, row))
+      // @ts-expect-error: a plain value is sent with 200
+      .get('/plain', { responses: { '201': Order } }, () => row)
+      // @ts-expect-error: the body is a number
+      .get('/body', { responses: { '200': Order } }, () => 1);
+    expect(true).toBe(true);
+  });
+
+  it('checks a body whose fields are all optional', () => {
+    const body: { id?: string } = {};
+    app()
+      .get('/ok', { responses: { 200: Created.partial() } }, () => body)
+      // @ts-expect-error: id may be missing
+      .get('/bad', { responses: { 200: Created } }, () => body);
+    expect(true).toBe(true);
+  });
+
+  it('names what doesn’t fit', () => {
+    expectTypeOf<
+      BodyProblem<
+        { cart: { items: { quantity: string; name: string }[] }; extra: 1 },
+        { cart: { items: { quantity: number; name: string }[]; total: number } }
+      >
+    >().toEqualTypeOf<
+      "cart.items[].quantity: can't be a string" | 'cart.total: is missing'
+    >();
+    expectTypeOf<
+      BodyProblem<
+        { a: string | null; b?: string; c: 'x' | 'y'; d: number[]; e: 1 },
+        { a: string; b: string; c: 'x'; d: string; e: { id: string } }
+      >
+    >().toEqualTypeOf<
+      | "a: can't be null"
+      | 'b: may be missing'
+      | "c: can't be 'y'"
+      | "d: can't be an array"
+      | "e: can't be 1"
+    >();
+    expectTypeOf<
+      BodyProblem<Record<string, { n: string }>, Record<string, { n: number }>>
+    >().toEqualTypeOf<"[key].n: can't be a string">();
+    expectTypeOf<
+      BodyProblem<string, { id: string }>
+    >().toEqualTypeOf<"the body: can't be a string">();
+  });
+
+  it('says which field is unknown', () => {
+    expectTypeOf<
+      BodyProblem<{ a: unknown; b?: unknown }, { a: string; b?: string }>
+    >().toEqualTypeOf<'a: is unknown' | 'b: is unknown'>();
+  });
+
+  it('is vaguer about unions, tuples and types that hold themselves', () => {
+    interface Tree {
+      name: string;
+      kids: Tree[];
+    }
+    interface Wrong {
+      name: number;
+      kids: Wrong[];
+    }
+    expectTypeOf<
+      BodyProblem<
+        { kind: 'a'; x: string },
+        { kind: 'a'; x: number } | { kind: 'b' }
+      >
+    >().toEqualTypeOf<'the body: fits none of the objects the schema takes'>();
+    expectTypeOf<
+      BodyProblem<[string, string], [string, number]>
+    >().toEqualTypeOf<'the body does not fit the schema'>();
+    expectTypeOf<"name: can't be a number">().toExtend<
+      BodyProblem<Wrong, Tree>
+    >();
   });
 
   it('checks each branch a handler can take', () => {

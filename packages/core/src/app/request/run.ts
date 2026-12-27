@@ -368,16 +368,14 @@ export class RequestRun {
    * body passes).
    */
   async #checkResponse(value: unknown): Promise<unknown> {
-    const { info } = this.#route;
-    if (info?.responses === undefined) return value;
+    if (!this.#hasSchemas) return value;
     if (value === undefined || value === respondsItself) return value;
     // Answered through the engine's response already: the value is never sent.
     if (this.#exchange.headersSent) return value;
     return this.#context.responses.check(
       value,
       this.#statusOf(value),
-      info.responses,
-      `${info.method} ${info.path}`,
+      this.#route,
       this.#call,
     );
   }

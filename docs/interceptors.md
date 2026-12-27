@@ -169,9 +169,11 @@ Scope values are used where no interceptor provides them:
   - GET /greeting needs Token(CurrentUser)
 ```
 
-It can't see what a handler asks for as it runs, with `call.scope.get(CurrentUser)`: on a route without the interceptor
-that fails with `NotRegisteredError`. The handler must be `scoped` (or
-resolve the value from `call.scope`), since a singleton is built once, outside any request. Forget it, and `start` fails
+Forget to declare the value at all, and `start` names the routes that need it and says to declare it. Declare it but
+never set it, and the first request that needs it fails with a `NotRegisteredError` that says so.
+
+`start` can't see what a handler asks for as it runs, with `call.scope.get(CurrentUser)`: on a route without the
+interceptor that fails with `NotRegisteredError`. The handler must be `scoped` (or resolve the value from `call.scope`), since a singleton is built once, outside any request. Forget it, and `start` fails
 with a `ContainerBuildError` that says to make the handler scoped.
 
 ## Go by the route

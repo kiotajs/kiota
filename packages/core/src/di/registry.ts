@@ -13,6 +13,8 @@ import { describeKey, type Key } from './token.js';
 export class Registry {
   /** The container's own registrations, in registration order. */
   readonly #registrations = new Map<Key, Registration>();
+  /** The keys that scopes were declared to provide when the container was built, for errors. */
+  scopeKeys: ReadonlySet<Key> = new Set();
   /** Whether a service was resolved: overriding is refused from then on. */
   #resolved = false;
 

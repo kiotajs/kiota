@@ -64,6 +64,25 @@ describe('TestEngine', () => {
     expect((await engine.post('/users', { body: {} })).status).toBe(400);
   });
 
+  it('sends json as testClient does, with its content type', async () => {
+    const { engine, app } = await started((setup) => {
+      setup.post('/', async (call) => ({
+        type: call.headers.get('content-type'),
+        body: await call.readBody((body) => body),
+        raw: new TextDecoder().decode(await call.readRawBody()),
+      }));
+    });
+    const at = new Date(0);
+    const headers = { 'content-type': 'text/plain' };
+    const sent = await engine.post('/', { json: { at }, body: 'x', headers });
+    expect(sent.body).toEqual({
+      type: 'application/json',
+      body: { at: at.toISOString() },
+      raw: JSON.stringify({ at }),
+    });
+    await app.stop();
+  });
+
   it('answers unmatched requests with the 404 or 405', async () => {
     await using ctx = await started();
     const { engine } = ctx;

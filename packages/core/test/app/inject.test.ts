@@ -104,7 +104,7 @@ describe('inject', () => {
 
     await expect(app.start()).rejects.toThrow(
       new ApplicationError(
-        'Routes use services that are not registered: Missing, Token(config), Token(User), Token(Prefix).',
+        `Routes use services that are not registered:\n  - Missing, for GET /\n  - Token(config), for GET /admin\n  - Token(User), for GET /admin\n  - Token(Prefix), for GET /admin\nRegister each in the container. If an interceptor gives one to the request's scope (scope.value), declare its key with declareScopeValue where you add the interceptor.`,
       ),
     );
     expect(engine.events).toEqual([]);

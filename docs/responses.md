@@ -164,8 +164,8 @@ A handler of any kind, a function, an object or a `service(...)` class, whose ro
 its return type checked against it, as JSON sends it: a plain value against the `200` schema, and `reply(status, body)`
 against its status's schema (`reply` keeps the status in its type). A `Date`, or anything with `toJSON`, counts as what
 `toJSON` returns, so a `Date` fits `z.iso.datetime()`; `undefined` properties count as left out, and `undefined` items
-in an array as `null`. A handler that doesn't fit fails to compile, with an error that names the status, what the schema
-expects and what the handler returns:
+in an array as `null`. A handler that doesn't fit fails to compile. The error is long, but its last line names the status
+and each field that is wrong, such as `"cart.total: is missing"`:
 
 ```ts
 import { z } from 'zod';
@@ -199,16 +199,22 @@ const app = new Application(new TestEngine())
 // Each of these fails to compile:
 // app.get('/bad', { responses: { 200: Order } }, () => ({ id: 1 }));
 // app.post('/bad', { responses: { 201: Order } }, () => reply(201, 'o2'));
+// app.post('/bad', { responses: { 201: Order } }, () => orders.get('o1'));
 console.log(app.routes().length); // 2
 ```
 
 With a status that may be one of several, as in `reply(found ? 200 : 404, found ? order : problem)`, the types don't
 say which body goes with which status, so each body need only fit one of them.
 
+A route that documents a success (a `2xx` status) must answer with one it documents. So the last handler above doesn't
+compile: a plain value is sent with `200`, and only `reply(201, ...)` sends a `201`. The types don't see a status that is
+set on [the engine's own response](handlers.md#the-engines-own-objects), nor one that a group documents, so there use
+`reply`, or list the status on the route.
+
 Left unchecked, since the types can't tell: a handler typed to return `unknown` (write `(): unknown => ...` to opt out)
-or only `object`, properties typed `any` or `unknown`, a status that is only a `number`
-(`reply(status, body)` with a variable), statuses the route doesn't document with a schema, its groups' `responses`,
-binary bodies, streams, `undefined`, `respondsItself` and `HttpError`s. The run-time check covers the first three.
+or only `object`, properties typed `any`, a status that is only a `number` (`reply(status, body)` with a variable),
+other statuses the route doesn't document with a schema, its groups' `responses`, binary bodies, streams, `undefined`,
+`respondsItself` and `HttpError`s. The run-time check covers the first three.
 
 The check lets a body carry fields its schema doesn't list, as TypeScript lets an object have more properties than its
 type names. The run-time check drops them before the body is sent (below); to make them fail instead, make the
@@ -279,10 +285,15 @@ What is checked:
   interceptors pass on isn't checked twice, but a copy of it (`{ ...body, extra }`) is, so a schema that transforms
   must accept what it returns if an interceptor copies its bodies. An interceptor that changes the object it was given,
   rather than a copy, isn't noticed.
-- **Only a status the route documents with a schema**, its own or its groups'. Other statuses, the `default` entry,
-  empty bodies, binary bodies (a `Buffer` or `Uint8Array`) and streams are left alone. A string is checked as it is. Nor
-  is anything checked that is never sent (a value returned after the handler answered through the engine's response
-  itself), nor the Problem Details kiota makes from an `HttpError`, nor the `404` or `405` for unmatched requests.
+- **A success the route doesn't document.** When the route or its groups list a `2xx` status, a body sent with another
+  `2xx` is checked against the `default` response, and is a mismatch without one, whatever it holds, since nothing says
+  which of its fields may go out. The error lists the documented ones in `documented`. It is the handler's own status
+  that counts, so a handler returns `reply(201, body)` itself rather than leave the `201` to an interceptor. A route
+  that documents no success isn't held to this.
+- **Otherwise, only a status the route documents with a schema**, its own or its groups'. Other statuses, empty bodies,
+  binary bodies (a `Buffer` or `Uint8Array`) and streams are left alone. A string is checked as it is. Nor is anything
+  checked that is never sent (a value returned after the handler answered through the engine's response itself), nor the
+  Problem Details kiota makes from an `HttpError`, nor the `404` or `405` for unmatched requests.
 
 Each checked response costs a walk to its JSON form and a run of the schema. Where that matters, on a route that sends
 very large lists, say, document the status without a schema (`{ description }`).

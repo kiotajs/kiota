@@ -72,7 +72,7 @@ describe('buildOpenApi', () => {
                 extensions: { 'x-audience': 'staff', ignored: true },
               },
             },
-            () => 'x',
+            (): unknown => 'x',
           );
         },
       ),

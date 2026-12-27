@@ -14,6 +14,8 @@ import {
 } from '../../src/index.js';
 import { FakeEngine } from './fake-engine.js';
 
+const Id = z.object({ id: z.string() });
+
 const Order = z.object({ id: z.string(), placedAt: z.iso.datetime() });
 
 describe('Response validation', () => {
@@ -378,14 +380,9 @@ describe('Response validation', () => {
         (): unknown => reply(201, 'o1'),
       )
       .post(
-        '/undocumented',
-        { responses: { 201: z.object({ id: z.string() }) } },
-        () => reply(202, 'anything'),
-      )
-      .post(
         '/status',
         { responses: { 201: z.object({ id: z.string() }) } },
-        inject([TestResponseKey], (response) => {
+        inject([TestResponseKey], (response): unknown => {
           response.status = 201;
           return 'o1';
         }),
@@ -395,8 +392,106 @@ describe('Response validation', () => {
     await expect(engine.send('POST', '/wrong')).rejects.toThrow(
       /^POST \/wrong sent 201/,
     );
-    expect((await engine.send('POST', '/undocumented')).status).toBe(202);
     await expect(engine.send('POST', '/status')).rejects.toThrow(/sent 201/);
+  });
+
+  it('refuses a body with a success the route doesn’t document', async () => {
+    const log = testLogger();
+    const secret = { id: 'o1', passwordHash: 'x' };
+    const routes = (app: Application) =>
+      app
+        .post('/plain', { responses: { 201: Id } }, (): unknown => secret)
+        .post(
+          '/deleted',
+          { responses: { 204: {}, 404: {} } },
+          (): unknown => secret,
+        )
+        .group('/group', { responses: { 201: Id } }, (group) =>
+          group.post('/', () => secret),
+        );
+
+    const strict = new FakeEngine();
+    await using app = routes(new Application(strict));
+    await app.start();
+    const error: unknown = await strict
+      .send('POST', '/plain')
+      .catch((e: unknown) => e);
+    expect(error).toBeInstanceOf(ResponseValidationError);
+    expect(error).toMatchObject({
+      message:
+        'POST /plain sent a body with 200, but the successes it documents are 201. Return reply(201, body), or add 200 to its responses.',
+      status: 200,
+      issues: [],
+      documented: [201],
+    });
+    await expect(strict.send('POST', '/deleted')).rejects.toThrow(
+      'are 204. Return reply(204), or',
+    );
+    await expect(strict.send('POST', '/group')).rejects.toThrow(/are 201/);
+
+    const lenient = new FakeEngine();
+    await using warned = routes(
+      new Application(lenient, { onResponseMismatch: 'warn', log }),
+    );
+    await warned.start();
+    expect((await lenient.send('POST', '/plain')).body).toEqual(secret);
+    expect(log.lines().join()).toContain('the successes it documents are 201');
+  });
+
+  it('checks a success the route doesn’t list against its default', async () => {
+    const engine = new FakeEngine();
+    const Problem = z.object({ title: z.string() });
+    await using app = new Application(engine)
+      .get('/fits', { responses: { 201: Id, default: Id } }, () => ({
+        id: 'o1',
+        secret: 1,
+      }))
+      .get(
+        '/wrong',
+        { responses: { 201: Id, default: Problem } },
+        (): unknown => ({ id: 'o1' }),
+      )
+      .get('/described', { responses: { 201: Id, default: {} } }, () => 'any')
+      .get('/alone', { responses: { default: Problem } }, () => 'any')
+      .get('/error', { responses: { 201: Id, default: Problem } }, () =>
+        reply(409, 'any'),
+      );
+    await app.start();
+    expect((await engine.send('GET', '/fits')).body).toEqual({ id: 'o1' });
+    await expect(engine.send('GET', '/wrong')).rejects.toThrow(/title/);
+    for (const path of ['/described', '/alone', '/error']) {
+      expect((await engine.send('GET', path)).body, path).toBe('any');
+    }
+  });
+
+  it('leaves other undocumented statuses alone', async () => {
+    const engine = new FakeEngine();
+    await using app = new Application(engine)
+      .get('/errors', { responses: { 404: {} } }, () => 'any')
+      .get('/none', { responses: { 201: Id } }, () => undefined)
+      .get('/empty', { responses: { 201: Id } }, () => reply(204))
+      .get('/bytes', { responses: { 201: Id } }, () => new Uint8Array([1]))
+      .get('/moved', { responses: { 201: Id } }, () => reply(303, 'gone'))
+      .get('/taken', { responses: { 201: Id } }, () => reply(409, { why: 1 }))
+      .group('/group', { responses: { 200: Id } }, (group) =>
+        group.get('/', { responses: { 201: Id } }, (): unknown => ({
+          id: 'o1',
+        })),
+      );
+    await app.start();
+    const statuses = [];
+    for (const path of [
+      '/errors',
+      '/none',
+      '/empty',
+      '/bytes',
+      '/moved',
+      '/taken',
+      '/group',
+    ]) {
+      statuses.push((await engine.send('GET', path)).status);
+    }
+    expect(statuses).toEqual([200, 204, 204, 200, 303, 409, 200]);
   });
 
   it('uses the schema of a described response and the group’s responses', async () => {

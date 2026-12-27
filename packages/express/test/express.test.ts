@@ -130,7 +130,7 @@ describe('ExpressEngine', () => {
     );
     app.container.factory(new Token('db'), connect);
     await expect(app.start()).rejects.toThrow(
-      'Routes use services that are not registered: Token(express.Request).',
+      'Routes use services that are not registered:\n  - Token(express.Request), for GET /\n',
     );
     expect(connect).not.toHaveBeenCalled();
   });
