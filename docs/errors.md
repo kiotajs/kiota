@@ -36,6 +36,8 @@ try {
 }
 ```
 
+An error can carry response headers too, such as the `WWW-Authenticate` that goes with a `401`:
+
 ```ts
 import { Application, HttpError } from '@kiotajs/core';
 import { TestEngine } from '@kiotajs/testing';

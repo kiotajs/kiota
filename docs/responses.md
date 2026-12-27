@@ -73,11 +73,11 @@ Cookies always add up, whether they come from `call.appendHeader`, the `reply` o
 ## Streams and files
 
 Return a readable stream (Node.js or web) or a `Blob` to send its bytes, with `reply` for the headers. The headers go
-out with its first chunk, so one that fails before it, such as a file that isn't there, is answered as an error; one that
-fails later cuts the connection, so the client sees that the response is incomplete. The request's scope stays open until the
-stream has been sent, and the stream is destroyed when the client goes away, or when an interceptor answers with
-something else and nothing began to read it. Return the stream itself: what
-`file.pipe(response)` returns can't be sent, so after piping, return `respondsItself`.
+out with its first chunk, so one that fails before it, such as a file that isn't there, is answered as an error; one
+that fails later cuts the connection, so the client sees that the response is incomplete. The request's scope stays open
+until the stream has been sent, and the stream is destroyed when the client goes away, or when an interceptor answers
+with something else and nothing began to read it. Return the stream itself: what `file.pipe(response)` returns can't be
+sent, so after piping, return `respondsItself`.
 
 ```ts
 import { Readable } from 'node:stream';
@@ -216,10 +216,10 @@ response schemas strict (`z.strictObject`).
 
 ### At run time
 
-The app checks each response against the schema documented for the status it is sent with. A body that passes is sent
-as the schema returns it, defaults and transforms applied. A `z.object` drops the fields it doesn't list: an internal
-field (a password hash, a cost price) can't leak into a response whose schema leaves it out. A `z.looseObject` keeps
-them. Interceptors around the handler see the body the schema returned, too. The app's `onResponseMismatch` option says what a
+The app checks each response against the schema documented for the status it is sent with. A body that passes is sent as
+the schema returns it, defaults and transforms applied. A `z.object` drops the fields it doesn't list: an internal field
+(a password hash, a cost price) can't leak into a response whose schema leaves it out. A `z.looseObject` keeps them.
+Interceptors around the handler see the body the schema returned, too. The app's `onResponseMismatch` option says what a
 mismatch does:
 
 - `'throw'`, the default, fails the request with `ResponseValidationError`, as if the handler had thrown it:
@@ -290,10 +290,10 @@ very large lists, say, document the status without a schema (`{ description }`).
 ### Decide for each mismatch
 
 Both have a cost in production. `'warn'` can send a field nobody was to see, and `'throw'` answers a `500` for an order
-that was saved, so the client may place it again. A function chooses for each: it gets the `ResponseValidationError`, the
-body as the client would have got it, and the call. Throw (or return) the error to fail the request, or return what to send instead:
-a body, which keeps the response's status and headers, a `reply(...)`, or nothing, for no body. What it returns isn't
-checked, so name the fields it sends rather than spread the body:
+that was saved, so the client may place it again. A function chooses for each: it gets the `ResponseValidationError`,
+the body as the client would have got it, and the call. Throw (or return) the error to fail the request, or return what
+to send instead: a body, which keeps the response's status and headers, a `reply(...)`, or nothing, for no body. What it
+returns isn't checked, so name the fields it sends rather than spread the body:
 
 ```ts
 import { z } from 'zod';
@@ -336,9 +336,9 @@ A route's `responses` say which type a body is sent with, so the document and th
 - without one, `application/problem+json` for a JSON body with an error status (`4xx` or `5xx`), and otherwise the one
   [its value has](#return-a-value).
 
-A type the response sets itself wins: in a `reply`'s headers, through `call.setHeader` or the engine's response, or a `Blob`'s
-own. A string whose status gives both a schema and a JSON `contentType` is sent as a JSON string, in quotes. Without a
-schema it is sent as it is, for a handler that returns JSON text.
+A type the response sets itself wins: in a `reply`'s headers, through `call.setHeader` or the engine's response, or a
+`Blob`'s own. A string whose status gives both a schema and a JSON `contentType` is sent as a JSON string, in quotes.
+Without a schema it is sent as it is, for a handler that returns JSON text.
 
 ## Response hooks
 
@@ -413,5 +413,6 @@ try {
 ```
 
 The handler still runs, so this saves the transfer and not the work. An `etag` header of your own is kept, from a
-`reply` or `call.setHeader`, such as one made of a version column. A stream or a `Blob` gets no tag, since the interceptor would have to read it.
-Set another status than `200` with `reply(...)` here: the interceptor doesn't see one set on the engine's response.
+`reply` or `call.setHeader`, such as one made of a version column. A stream or a `Blob` gets no tag, since the
+interceptor would have to read it. Set another status than `200` with `reply(...)` here: the interceptor doesn't see one
+set on the engine's response.

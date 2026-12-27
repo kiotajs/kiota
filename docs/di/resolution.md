@@ -175,9 +175,8 @@ class AuditLog {
 
 const container = new Container()
   .class(CurrentUser, { lifetime: 'scoped' })
-  .factory(AuditLog, (r) => new AuditLog(r.get(CurrentUser)), {
-    // a mistake: it would keep the first request's user forever
-  });
+  // A mistake: this singleton would keep the first request's user forever.
+  .class(AuditLog, [CurrentUser]);
 
 const scope = container.createScope();
 try {

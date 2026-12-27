@@ -158,7 +158,7 @@ The [website](https://kiotajs.github.io/kiota/) has these pages with search, for
 - [How kiota works](docs/concepts.md) explains the few ideas it is built from, and the path of a request.
 - [The library example](examples/library/README.md) is a whole application, with a database, sign-in and tests.
 - [The documentation](docs/README.md) covers routing, requests and responses, errors, OpenAPI, configuration, the
-  lifecycle, testing, the container and writing an engine. Every example in it is type-checked and run by the test suite.
+  lifecycle, testing, the container and writing an engine. The test suite type-checks its examples and runs them.
 - [Coding agents](docs/agents.md) is the guide an agent reads before it writes kiota code.
 
 ## When to choose something else

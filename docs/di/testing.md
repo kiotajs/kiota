@@ -114,7 +114,7 @@ await container.get(Signup).run('ada@example.com');
 console.log(sent); // ['ada@example.com']
 ```
 
-An override replaces whatever the key has, a whole `multi` list included, and the key takes the new registration's
-kind. It is refused once the container has resolved a service or was built (such as when the app has started), since services built
-by then may hold what it would replace: override right after the wiring. With nothing registered under the key, it
+An override replaces whatever the key has, a whole `multi` list included, and the key takes the new registration's kind.
+It is refused once the container has resolved a service or was built (such as when the app has started), since services
+built by then may hold what it would replace: override right after the wiring. With nothing registered under the key, it
 registers as usual.

@@ -1,6 +1,6 @@
 # Express engine
 
-> **Package:** `@kiotajs/express`, with `express` 5 as a peer dependency
+> **Package:** `@kiotajs/express`, with `express` 5.3 or later as a peer dependency
 
 ```sh
 npm install @kiotajs/core @kiotajs/express express

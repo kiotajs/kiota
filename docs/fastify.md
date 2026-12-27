@@ -1,14 +1,14 @@
 # Fastify engine
 
-> **Package:** `@kiotajs/fastify`, with `fastify` 5 as a peer dependency
+> **Package:** `@kiotajs/fastify`, with `fastify` 5.12 or later as a peer dependency
 
 ```sh
 npm install @kiotajs/core @kiotajs/fastify fastify
 ```
 
-`new FastifyEngine(options?)`, from `@kiotajs/fastify`, serves the application with Fastify 5.12 or later. It makes the
-Fastify instance itself, as `engine.fastify`: register plugins, hooks and content type parsers there, before the
-application starts or in an `onStart` hook. The application's routes are added on `start`, after them.
+`new FastifyEngine(options?)`, from `@kiotajs/fastify`, serves the application with Fastify 5. It makes the Fastify instance
+itself, as `engine.fastify`: register plugins, hooks and content type parsers there, before the application starts or in
+an `onStart` hook. The application's routes are added on `start`, after them.
 
 This page covers what only an application on Fastify has. The rest [is the same on every
 engine](application.md#choose-an-engine).

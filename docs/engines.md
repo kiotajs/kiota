@@ -136,6 +136,7 @@ the smallest on one, and `packages/express` and `packages/fastify` have those on
 | ------------------------------------------- | ------------------------------------------------------------------------------------ |
 | `HttpEngine`, `HttpApp`, `HttpMatch`        | What an engine implements, what it gives requests to, and what its `match` returns.  |
 | `HttpExchange`, `BodySource`                | One request as the engine hands it over, and its body.                               |
+| `HttpConnection`                            | `{ address, secure }`, an exchange's `connection`.                                   |
 | `EncodedResponse`, `BodyStream`             | `{ status, headers, body }`, as `send` gets it; a body that is a stream or a `Blob`. |
 | `ListenOptions`                             | `{ port?, host? }`, for `start`; `port` defaults to `0`, any free port.              |
 | `StopOptions`                               | `{ timeout? }`, for `stop`: milliseconds to wait for requests in flight.             |
