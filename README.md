@@ -1,12 +1,18 @@
-# kiota
+<div align="center">
 
-[![CI](https://github.com/kiotajs/kiota/actions/workflows/ci.yml/badge.svg)](https://github.com/kiotajs/kiota/actions/workflows/ci.yml)
-[![npm](https://img.shields.io/npm/v/@kiotajs/core)](https://www.npmjs.com/package/@kiotajs/core) [![License:
-MIT](https://img.shields.io/badge/license-MIT-blue)](LICENSE)
+<a href="https://kiotajs.github.io/kiota/"><img src="website/public/logo.svg" width="144" alt="An egg in a nest, the kiota logo"></a>
+
+# kiota
 
 _A typed HTTP framework for Node.js, with services scoped to each request. Built for people and coding agents._
 
+[![CI](https://github.com/kiotajs/kiota/actions/workflows/ci.yml/badge.svg)](https://github.com/kiotajs/kiota/actions/workflows/ci.yml)
+[![npm](https://img.shields.io/npm/v/@kiotajs/core?color=a8521a)](https://www.npmjs.com/package/@kiotajs/core) [![License:
+MIT](https://img.shields.io/badge/license-MIT-a8521a)](LICENSE)
+
 **[Read the documentation](https://kiotajs.github.io/kiota/)**
+
+</div>
 
 kiota builds on its own typed, dependency-free DI container to provide a minimalist HTTP framework for Node.js and
 TypeScript, with the following features:

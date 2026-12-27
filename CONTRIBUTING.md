@@ -109,7 +109,8 @@ example must run on Node.js 22 as it is, so it disposes in a `finally` rather th
   `index.md` is its home page. Its sidebar is read from `docs/README.md`, so a new page goes there. Links stay as GitHub
   needs them: `.vitepress/pages.ts` turns them into the website's, and links to code into links to GitHub. It also writes
   each page as Markdown (`/routing.md`) and `llms.txt`, for coding agents. `docs/agents.md` is the guide that they read
-  first: update it when a change to the API makes it wrong
+  first: update it when a change to the API makes it wrong. `public/` has the logo, which the READMEs show too,
+  and the pictures made from it: `social.png`, for a link to the website, and the icon for phones
 - `benchmarks/`: `pnpm run bench` times requests through `TestEngine` and lookups in the container, and
   `pnpm run bench:server` measures what a request over HTTP costs each engine, beside its framework alone. Run them
   before and after a change to the request path. They aren't part of CI, whose machines are too noisy.

@@ -47,8 +47,21 @@ export default defineConfig({
   sitemap: { hostname: `${origin}${base}` },
   head: [
     ['link', { rel: 'icon', type: 'image/svg+xml', href: `${base}logo.svg` }],
+    ['link', { rel: 'apple-touch-icon', href: `${base}apple-touch-icon.png` }],
     ['meta', { property: 'og:type', content: 'website' }],
     ['meta', { property: 'og:site_name', content: 'kiota' }],
+    // What a link to the website shows elsewhere, which needs the whole address.
+    ['meta', { property: 'og:image', content: `${origin}${base}social.png` }],
+    ['meta', { property: 'og:image:width', content: '1280' }],
+    ['meta', { property: 'og:image:height', content: '640' }],
+    [
+      'meta',
+      {
+        property: 'og:image:alt',
+        content: 'kiota: typed HTTP applications for Node.js',
+      },
+    ],
+    ['meta', { name: 'twitter:card', content: 'summary_large_image' }],
   ],
   transformHead: ({ page, title, description: summary }) => {
     const markdown = markdownOf(page);

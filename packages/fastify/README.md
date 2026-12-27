@@ -1,3 +1,5 @@
+<a href="https://kiotajs.github.io/kiota/"><img src="https://raw.githubusercontent.com/kiotajs/kiota/main/website/public/logo.svg" width="96" alt="An egg in a nest, the kiota logo"></a>
+
 # @kiotajs/fastify
 
 Serves a [kiota](https://github.com/kiotajs/kiota) application with Fastify 5.12 or later.
