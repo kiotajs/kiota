@@ -98,6 +98,39 @@ describe('The request view on the call', () => {
   });
 
   it.each([
+    [
+      'a frozen copy',
+      (call: Call) => new Proxy(Object.freeze({ ...call }), {}),
+    ],
+    [
+      'an empty object that stands for it',
+      (call: Call) =>
+        new Proxy({} as Call, {
+          get: (_target, name) => Reflect.get(call, name) as unknown,
+        }),
+    ],
+  ])('gives the checked input over a Proxy of %s', async (_name, wrap) => {
+    const engine = new FakeEngine();
+    await using app = new Application(engine)
+      .intercept((call, next) => next.handle(wrap(call)))
+      .post('/', { body }, (call) => ({
+        read: call.input,
+        copied: { ...call }.input,
+        own: Object.getOwnPropertyDescriptor(call, 'input')?.value as unknown,
+        user: call.headers.get('x-user'),
+      }));
+    await app.start();
+    const sent = { name: 'Ada' };
+    const headers = { 'x-user': 'ada' };
+    expect((await engine.send('POST', '/', sent, headers)).body).toEqual({
+      read: { body: sent },
+      copied: { body: sent },
+      own: { body: sent },
+      user: 'ada',
+    });
+  });
+
+  it.each([
     ['a Proxy of it', (call: Call) => new Proxy(call, {})],
     [
       'an object that inherits from it',
