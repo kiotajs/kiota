@@ -39,9 +39,9 @@ by accident. CI also runs the tests with coverage (`pnpm test --coverage`), whic
 
 Every pull request that changes a published package adds a changeset: see [`.changeset`](.changeset/README.md).
 Examples in `docs/` and the README are type-checked and run by `test/docs.test.ts`, except those marked `no-run` (only
-type-checked) or `no-check` (skipped, since they need files that aren't here), so update them with the code they show. `test/docs-node.mjs` (`pnpm run test:node`) runs them again on plain Node.js, since
-Vitest compiles what it runs: an example must run on Node.js 22 as it is, so it disposes in a `finally` rather than
-with `await using`.
+type-checked) or `no-check` (skipped, since they need files that aren't here), so update them with the code they show.
+`test/docs-node.mjs` (`pnpm run test:node`) runs them again on plain Node.js, since Vitest compiles what it runs: an
+example must run on Node.js 22 as it is, so it disposes in a `finally` rather than with `await using`.
 
 ## Layout
 
