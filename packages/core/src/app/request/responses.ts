@@ -11,11 +11,12 @@ import {
   type StandardSchema,
   type ValidationIssue,
 } from '../../http/schema.js';
-import type { ResponseSpec, RouteResponses } from './contract.js';
+import type { ResponseSpec, RouteInfo, RouteResponses } from './contract.js';
 
 /**
  * What the app does with a body that doesn't match the schema its route's
- * `responses` give: `'throw'` (the default) fails the request with
+ * `responses` give, or that goes out with a success status they don't list
+ * though they list another: `'throw'` (the default) fails the request with
  * `ResponseValidationError`; `'warn'` logs it and sends the body as it is;
  * a function decides for each one.
  * A body that matches is sent as the schema returns it either way.
@@ -37,7 +38,9 @@ export type ResponseMismatchHandler = (
 ) => unknown;
 
 /**
- * A response didn't match the schema its route gives for its status. The app's
+ * A response didn't match the schema its route gives for its status, or was
+ * sent with a success status that isn't one of those the route documents (see
+ * `documented`). The app's
  * `onResponseMismatch` says what then: by default it is thrown, and a function
  * gets it. Thrown, it fails the request like any error the handler throws: a
  * `500` that is logged and tells the client nothing about the schema, unless an
@@ -53,17 +56,45 @@ export class ResponseValidationError extends Error {
     readonly status: number,
     /** The problems the schema found, the first 100 at most, with where in the body each is. */
     readonly issues: readonly ValidationIssue[],
+    /**
+     * The success statuses the route documents, when `status` is another
+     * success: no schema says what the body may hold, so `issues` is empty.
+     */
+    readonly documented?: readonly number[],
   ) {
     super(
-      `${route} sent ${String(status)}, which doesn't match its schema:` +
-        issues
-          .map(
-            ({ message, path }) =>
-              `\n  - ${path.length > 0 ? `${path.join('.')}: ` : ''}${message}`,
-          )
-          .join(''),
+      documented === undefined
+        ? `${route} sent ${String(status)}, which doesn't match its schema:` +
+            issues
+              .map(
+                ({ message, path }) =>
+                  `\n  - ${path.length > 0 ? `${path.join('.')}: ` : ''}${message}`,
+              )
+              .join('')
+        : `${route} sent a body with ${String(status)}, but the successes it documents are ${documented.join(', ')}. Return ${replyWith(documented[0])}, or add ${String(status)} to its responses.`,
     );
   }
+}
+
+/** The call that answers with `status`, which may have no body in HTTP. */
+function replyWith(status = 200): string {
+  return `reply(${String(status)}${BODILESS.has(status) ? '' : ', body'})`;
+}
+
+/** A route, as its responses are checked. */
+export interface CheckedRoute {
+  readonly info: RouteInfo | undefined;
+  /** `successesOf` its responses, worked out once. */
+  readonly successes: readonly number[];
+}
+
+/** The success statuses `responses` document. */
+export function successesOf(responses: RouteResponses = {}): number[] {
+  return Object.keys(responses).map(Number).filter(isSuccess);
+}
+
+function isSuccess(status: number): boolean {
+  return status >= 200 && status < 300;
 }
 
 /**
@@ -72,7 +103,9 @@ export class ResponseValidationError extends Error {
  * it, as the JSON value `JSON.stringify` would send, so a `Date` is
  * checked as its ISO string. Strings are checked as they are; binary
  * bodies, streams and empty bodies are not checked, nor is a status the
- * route doesn't document with a schema.
+ * route doesn't document with a schema. One exception: a success that isn't
+ * among those the route documents is a mismatch, since nothing says what its
+ * body may hold.
  */
 export class ResponseChecker {
   constructor(private readonly mode: ResponseMismatch) {}
@@ -87,20 +120,30 @@ export class ResponseChecker {
   async check(
     value: unknown,
     status: number,
-    responses: RouteResponses,
-    route: string,
+    { info, successes }: CheckedRoute,
     call: Call,
   ): Promise<unknown> {
-    const schema = schemaOf(responses[status]);
-    if (schema === undefined) return value;
+    const doc = info?.responses?.[status];
+    const schema = schemaOf(doc);
+    const undocumented =
+      doc === undefined &&
+      successes.length > 0 &&
+      isSuccess(status) &&
+      !BODILESS.has(status);
+    if (info === undefined || (schema === undefined && !undocumented)) {
+      return value;
+    }
+    const route = `${info.method} ${info.path}`;
     let sent: unknown;
-    let issues: readonly ValidationIssue[];
+    let issues: readonly ValidationIssue[] = [];
     try {
       sent = toJsonBody(isReply(value) ? value.body : value);
       if (sent === skip) return value;
-      const result = await check(sent, schema, MAX_ISSUES);
-      if (!('issues' in result)) return withBody(value, result.value);
-      issues = result.issues;
+      if (schema !== undefined) {
+        const result = await check(sent, schema, MAX_ISSUES);
+        if (!('issues' in result)) return withBody(value, result.value);
+        issues = result.issues;
+      }
     } catch (error) {
       // The check itself failed (a body JSON can't hold, a schema that
       // throws): never a failed request in warn, an error otherwise.
@@ -111,7 +154,12 @@ export class ResponseChecker {
       );
       return value;
     }
-    const error = new ResponseValidationError(route, status, issues);
+    const error = new ResponseValidationError(
+      route,
+      status,
+      issues,
+      undocumented ? successes : undefined,
+    );
     if (this.mode === 'throw') throw error;
     if (this.mode === 'warn') {
       call.log.warn(error.message);

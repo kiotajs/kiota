@@ -6,6 +6,7 @@ import { withInput, type Call } from './call.js';
 import type { RouteInfo, RouteInputSchemas } from './contract.js';
 import type { ExceptionHandlers } from './exceptions.js';
 import type { Handler, HandlerLike, InterceptorLike } from './handlers.js';
+import { successesOf, type CheckedRoute } from './responses.js';
 import type { RequestRun } from './run.js';
 import { ServiceRef } from './service.js';
 
@@ -29,9 +30,8 @@ export interface RouteSetup {
 type Chain = (call: Call, run: RequestRun) => unknown;
 
 /** A route (or the 404) as requests run it, its chain built once. */
-export interface PreparedRoute {
+export interface PreparedRoute extends CheckedRoute {
   readonly chain: Chain;
-  readonly info: RouteInfo | undefined;
   readonly bodyLimit: number;
   readonly exceptions: readonly ExceptionHandlers[];
 }
@@ -64,7 +64,13 @@ export function prepareRoute({
     (inner, interceptor) => around(asInterceptor(interceptor), inner),
     last,
   );
-  return { chain, info, bodyLimit, exceptions };
+  return {
+    chain,
+    info,
+    successes: successesOf(info?.responses),
+    bodyLimit,
+    exceptions,
+  };
 }
 
 async function settled(

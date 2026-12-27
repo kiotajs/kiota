@@ -79,7 +79,7 @@ example must run on Node.js 22 as it is, so it disposes in a `finally` rather th
       (what a route promises: `RouteInfo`), `service.ts`, `inject.ts`
     - `src/app/routing/`, adding routes: `route-group.ts` (`RouteGroup`, the types of adding a route), `module.ts`
       (`ApplicationSetup`, `Module`), `route.ts` (route and group options), `check-return.ts` (response schemas checked
-      at compile time), `check-options.ts` (checking and merging options), `route-builder.ts` (`RouteBuilder`, which the
+      at compile time) and `body-problem.ts` (how its error names what is wrong), `check-options.ts` (checking and merging options), `route-builder.ts` (`RouteBuilder`, which the
       app extends and a group is), `table.ts` (the routes added)
     - `src/app/application.ts`: `Application`, a facade over the container, the routes and `lifecycle.ts`, which starts and
       stops it; `application-options.ts`: its options

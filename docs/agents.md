@@ -132,7 +132,8 @@ try {
 2. **Declare input as schemas** in the route's options, and read `call.input.params`, `call.input.query` and
    `call.input.body`. A `400` is answered for you. `call.params` and `call.query` are strings.
 3. **Declare `responses` with schemas.** The handler must fit them to compile, and fields they don't list are dropped
-   before the body is sent.
+   before the body is sent. A plain value is sent with `200`, so for a route that documents `201`, return
+   `reply(201, body)`.
 4. **Take services by name**: `inject([Books, Clock], (books, clock, call) => ...)` for a function, or a class
    registered with its keys, `app.container.class(Handler, [Books, Clock])`, and passed as `service(Handler)`. The call
    comes last.
@@ -148,24 +149,24 @@ try {
 
 ## Common mistakes
 
-| Instead of                                                   | Write                                                                                                                  |
-| ------------------------------------------------------------ | ---------------------------------------------------------------------------------------------------------------------- |
-| `app.post(path, handler, options)`                           | `app.post(path, options, handler)`: the options go before the handler.                                                 |
-| `app.use(...)`, or `(req, res, next) => ...`                 | `app.intercept((call, next) => next.handle(call))`. `next` is an object, and its result is the response, so return it. |
-| `call.body`, `call.request`, `call.response`                 | `call.input.body`, or `call.readBody(schema)` in an interceptor. `call.setHeader` adds a header to any response.       |
-| `container.register(...)`, or a class with no keys           | `container.class(Service, [Dependency])`: one key for each constructor parameter, in order.                            |
-| An interface or a string as a key                            | `new Token<Clock>('Clock')`, exported once and imported wherever it is used.                                           |
-| A singleton that takes the user or a transaction             | `{ lifetime: 'scoped' }` on it. `start` fails otherwise.                                                               |
-| `scope.value(CurrentUser, ...)` alone                        | `declareScopeValue(CurrentUser)` too, where you add the interceptor, or `start` refuses the routes that take it.       |
-| `async (app) => { ... }` as a module                         | A function that isn't `async`. Wait for things in `app.onStart`.                                                       |
-| `/users/:id` before `/users/me`                              | The more specific route first: a route that never runs is refused.                                                     |
-| `z.number()` in a `params` or `query` schema                 | `z.coerce.number()`. For a list in the query, `z.preprocess(toList, z.array(...))`.                                    |
-| `z.date()` in a route's schema                               | `z.iso.datetime()`. A handler may return a `Date` for it: it is sent as that string.                                   |
-| `constructor(private readonly books: Books)`                 | Only where the code is compiled. When Node.js runs the TypeScript as it is, declare a field and assign it.             |
-| `engine.post(path, { json })`, `client.post(path, { body })` | The other way round: `TestEngine` takes the value as `body`, and `testClient` as `json`.                               |
-| Expecting a `500` from `TestEngine`                          | It rejects with an error that nothing answered, so that a test shows it. `testClient` gets the `500`.                  |
-| Registering a test's fake as it is                           | `app.container.value(Clock, fake, { override: true })`, before the application starts.                                 |
-| Reading or checking `X-Forwarded-For` yourself               | `call.client`, with the proxies in the `trustProxy` option.                                                            |
+| Instead of                                         | Write                                                                                                                  |
+| -------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------- |
+| `app.post(path, handler, options)`                 | `app.post(path, options, handler)`: the options go before the handler.                                                 |
+| `app.use(...)`, or `(req, res, next) => ...`       | `app.intercept((call, next) => next.handle(call))`. `next` is an object, and its result is the response, so return it. |
+| `call.body`, `call.request`, `call.response`       | `call.input.body`, or `call.readBody(schema)` in an interceptor. `call.setHeader` adds a header to any response.       |
+| `container.register(...)`, or a class with no keys | `container.class(Service, [Dependency])`: one key for each constructor parameter, in order.                            |
+| An interface or a string as a key                  | `new Token<Clock>('Clock')`, exported once and imported wherever it is used.                                           |
+| A singleton that takes the user or a transaction   | `{ lifetime: 'scoped' }` on it. `start` fails otherwise.                                                               |
+| `scope.value(CurrentUser, ...)` alone              | `declareScopeValue(CurrentUser)` too, where you add the interceptor, or `start` refuses the routes that take it.       |
+| `async (app) => { ... }` as a module               | A function that isn't `async`. Wait for things in `app.onStart`.                                                       |
+| `/users/:id` before `/users/me`                    | The more specific route first: a route that never runs is refused.                                                     |
+| `z.number()` in a `params` or `query` schema       | `z.coerce.number()`. For a list in the query, `z.preprocess(toList, z.array(...))`.                                    |
+| `z.date()` in a route's schema                     | `z.iso.datetime()`. A handler may return a `Date` for it: it is sent as that string.                                   |
+| `constructor(private readonly books: Books)`       | Only where the code is compiled. When Node.js runs the TypeScript as it is, declare a field and assign it.             |
+| `client.post(path, { body: value })`               | `{ json: value }`, which `testClient` and `TestEngine` both take.                                                      |
+| Expecting a `500` from `TestEngine`                | It rejects with an error that nothing answered, so that a test shows it. `testClient` gets the `500`.                  |
+| Registering a test's fake as it is                 | `app.container.value(Clock, fake, { override: true })`, before the application starts.                                 |
+| Reading or checking `X-Forwarded-For` yourself     | `call.client`, with the proxies in the `trustProxy` option.                                                            |
 
 ## Which page to read
 

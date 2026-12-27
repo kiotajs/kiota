@@ -55,7 +55,8 @@ export interface ApplicationOptions {
   readonly log?: Logger;
   /**
    * What to do with a body that doesn't match the schema its route's
-   * `responses` give for the status. Defaults to `'throw'`: the request fails
+   * `responses` give for the status, or that goes out with a success they
+   * don't document though they document another. Defaults to `'throw'`: the request fails
    * with `ResponseValidationError`, as if the handler had thrown it, so nothing
    * the schema doesn't allow goes out. `'warn'` logs it to `log` and sends the
    * body as it is, unlisted fields included. A function

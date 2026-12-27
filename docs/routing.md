@@ -197,7 +197,7 @@ that answers it.
 
 ```ts
 import { z } from 'zod';
-import { Application } from '@kiotajs/core';
+import { Application, reply } from '@kiotajs/core';
 import { ExpressEngine } from '@kiotajs/express';
 
 const Order = z.object({ id: z.string() });
@@ -221,7 +221,7 @@ const app = new Application(new ExpressEngine())
           },
           docs: { summary: 'Create an order', tags: ['orders'] },
         },
-        () => ({ id: 'o1' }),
+        () => reply(201, { id: 'o1' }),
       );
     },
   );

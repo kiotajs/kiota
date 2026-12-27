@@ -9,6 +9,7 @@ import {
   type Handler,
   type RouteResponses,
   type RouteGroup,
+  reply,
 } from '../../src/index.js';
 import { FakeEngine } from './fake-engine.js';
 
@@ -274,7 +275,7 @@ describe('app.routes()', () => {
                     extensions: { 'x-owner': 'orders' },
                   },
                 },
-                () => 'created',
+                () => reply(201, { id: 'o1' }),
               );
             },
           );

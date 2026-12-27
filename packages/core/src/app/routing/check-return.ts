@@ -1,5 +1,6 @@
 import type { HttpError } from '../../http/problem.js';
 import type { Reply, respondsItself } from '../../http/reply.js';
+import type { BodyProblem } from './body-problem.js';
 
 /*
  * Types that check what a route's handler returns against the schemas its
@@ -89,11 +90,18 @@ type SchemaInput<S> = S extends {
 /** The `responses` that route options `O` document. */
 type ResponsesOf<O> = O extends { readonly responses: infer R } ? R : object;
 
+/** `true` for a type that says nothing of its fields: `object` or `{}`. */
+type IsOpaque<Body> = object extends Body
+  ? [keyof Body] extends [never]
+    ? true
+    : false
+  : false;
+
 /** A body sent with `status` that doesn't fit its schema, or `never`. */
 type BodyMismatch<Responses, Status, Body> = Body extends Unchecked
   ? never
-  : // Typed only as `object`: as unknown as `unknown` is.
-    object extends Body
+  : // As unknown as `unknown` is.
+    IsOpaque<Body> extends true
     ? never
     : Status extends keyof Responses
       ? [DocSchema<Responses[Status]>] extends [never]
@@ -107,10 +115,33 @@ type BodyMismatch<Responses, Status, Body> = Body extends Unchecked
             ? never
             : {
                 readonly status: Status;
-                readonly expected: SchemaInput<DocSchema<Responses[Status]>>;
-                readonly returned: JsonOf<Body>;
+                readonly problem: BodyProblem<
+                  JsonOf<Body>,
+                  SchemaInput<DocSchema<Responses[Status]>>
+                >;
               }
-      : never;
+      : // Nothing to send, so nothing to document.
+        undefined extends Body
+        ? never
+        : UndocumentedSuccess<Status, SuccessOf<Responses>>;
+
+/** The success statuses that `Responses` document. */
+type SuccessOf<Responses> = {
+  [K in keyof Responses]: `${K & number}` extends `2${string}` ? K : never;
+}[keyof Responses];
+
+/**
+ * A success the route doesn't document, though it documents others
+ * (`Documented`): most often a plain value, a `200`, for a `201`.
+ */
+type UndocumentedSuccess<Status, Documented> = [Documented] extends [never]
+  ? never
+  : `${Status & number}` extends `2${string}`
+    ? {
+        readonly status: Status;
+        readonly problem: `the route documents ${Documented & number}, not ${Status & number}: return reply(${Documented & number}${Documented extends 204 | 205 ? '' : ', body'})`;
+      }
+    : never;
 
 /** `true` when `Json` fits `Input`. */
 type Fits<Json, Input> = [Json] extends [Input] ? true : false;
@@ -157,9 +188,10 @@ type FitsSome<Responses, S, Body> = S extends unknown
  * options (`O`) document, or a type naming the mismatch, which the
  * handler then fails to match. A plain value is checked against the `200`
  * schema and `reply(status, body)` against its status's schema, both as
- * JSON (a `Date` as its ISO string). A status the route doesn't document
- * with a schema, a status that is only a `number`, and a handler typed to
- * return `unknown` are not checked.
+ * JSON (a `Date` as its ISO string). A body sent with a success status the
+ * route doesn't document, though it documents another, is a mismatch too.
+ * Any other status it doesn't document with a schema, a status that is only
+ * a `number`, and a handler typed to return `unknown` are not checked.
  */
 export type CheckReturn<O, R> = unknown extends R
   ? unknown

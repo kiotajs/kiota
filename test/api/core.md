@@ -358,6 +358,7 @@ export declare class NotRegisteredError extends ContainerError {
     path?: readonly Key[],
     sites?: RegistrationSites,
     singleton?: Key,
+    scopeValue?: boolean,
   );
 }
 
@@ -482,11 +483,13 @@ export declare class ResponseValidationError extends Error {
   readonly route: string;
   readonly status: number;
   readonly issues: readonly ValidationIssue[];
+  readonly documented?: readonly number[] | undefined;
   readonly name = 'ResponseValidationError';
   constructor(
     route: string,
     status: number,
     issues: readonly ValidationIssue[],
+    documented?: readonly number[] | undefined,
   );
 }
 
@@ -700,6 +703,8 @@ export interface AddRoute<Prefix extends string, Group> {
   ): Group;
 }
 
+type At<Path extends string> = Path extends '' ? 'the body' : Path;
+
 export declare abstract class BaseResolver
   implements Resolver, AsyncDisposable
 {
@@ -715,7 +720,7 @@ export declare abstract class BaseResolver
 
 type BodyMismatch<Responses, Status, Body> = Body extends Unchecked
   ? never
-  : object extends Body
+  : IsOpaque<Body> extends true
     ? never
     : Status extends keyof Responses
       ? [DocSchema<Responses[Status]>] extends [never]
@@ -729,10 +734,20 @@ type BodyMismatch<Responses, Status, Body> = Body extends Unchecked
             ? never
             : {
                 readonly status: Status;
-                readonly expected: SchemaInput<DocSchema<Responses[Status]>>;
-                readonly returned: JsonOf<Body>;
+                readonly problem: BodyProblem<
+                  JsonOf<Body>,
+                  SchemaInput<DocSchema<Responses[Status]>>
+                >;
               }
-      : never;
+      : undefined extends Body
+        ? never
+        : UndocumentedSuccess<Status, SuccessOf<Responses>>;
+
+export type BodyProblem<Json, Input> = [Misfit<Json, Input, '', []>] extends [
+  never,
+]
+  ? 'the body does not fit the schema'
+  : Misfit<Json, Input, '', []>;
 
 export type CheckReturn<O, R> = unknown extends R
   ? unknown
@@ -763,6 +778,29 @@ type DocSchema<D> = D extends {
       : never
     : never;
 
+type Field<Path extends string, K extends string> = Path extends ''
+  ? K
+  : `${Path}.${K}`;
+
+type FieldMisfit<
+  J,
+  I,
+  Path extends string,
+  Depth extends 0[],
+> = string extends keyof I
+  ? Misfit<J[keyof J], I[keyof I], `${Path}[key]`, Depth>
+  : {
+      [K in keyof I & string]-?: K extends keyof J
+        ? undefined extends J[K]
+          ? undefined extends I[K]
+            ? Misfit<Exclude<J[K], undefined>, I[K], Field<Path, K>, Depth>
+            : `${Field<Path, K>}: may be missing`
+          : Misfit<J[K], I[K], Field<Path, K>, Depth>
+        : undefined extends I[K]
+          ? never
+          : `${Field<Path, K>}: is missing`;
+    }[keyof I & string];
+
 type Fits<Json, Input> = [Json] extends [Input] ? true : false;
 
 type FitsSome<Responses, S, Body> = S extends unknown
@@ -782,6 +820,20 @@ export type InputOf<O extends RouteInputSchemas> = {
       : never
   ]: SchemaOutput<O[K]>;
 };
+
+type IsOpaque<Body> = object extends Body
+  ? [keyof Body] extends [never]
+    ? true
+    : false
+  : false;
+
+type IsUnion<T, All = T> = [T] extends [never]
+  ? false
+  : T extends unknown
+    ? [All] extends [T]
+      ? false
+      : true
+    : never;
 
 export type JoinPath<Prefix extends string, Path extends string> = Joined<
   TrimSlashes<Prefix>,
@@ -842,11 +894,47 @@ export type JsonOf<T> = unknown extends T
           ? JsonObject<T>
           : never;
 
+type Kind<T> = T extends string
+  ? string extends T
+    ? 'a string'
+    : `'${T}'`
+  : T extends number
+    ? number extends T
+      ? 'a number'
+      : `${T}`
+    : T extends boolean | null
+      ? `${T}`
+      : 'this';
+
+type Lists<I> = Extract<I, readonly unknown[]>;
+
+type MaxDepth = 8;
+
 type MaybeLeftOut<V> = unknown extends V
   ? false
   : undefined extends V
     ? true
     : false;
+
+type Misfit<J, I, Path extends string, Depth extends 0[]> = [J] extends [I]
+  ? never
+  : Depth['length'] extends MaxDepth
+    ? `${At<Path>}: does not fit`
+    : J extends I
+      ? never
+      : J extends readonly (infer Item)[]
+        ? [Lists<I>] extends [never]
+          ? `${At<Path>}: can't be an array`
+          : Lists<I> extends readonly (infer Allowed)[]
+            ? Misfit<Item, Allowed, `${Path}[]`, [...Depth, 0]>
+            : never
+        : J extends object
+          ? [Objects<I>] extends [never]
+            ? `${At<Path>}: can't be an object`
+            : IsUnion<Objects<I>> extends true
+              ? `${At<Path>}: fits none of the objects the schema takes`
+              : FieldMisfit<J, Objects<I>, Path, [...Depth, 0]>
+          : `${At<Path>}: can't be ${Kind<J>}`;
 
 type NameOf<Segment extends string> = Segment extends
   `:${infer Name}` | `*${infer Name}`
@@ -858,6 +946,8 @@ type Names<Path extends string> = Path extends `${infer Segment}/${infer Rest}`
   : NameOf<Path>;
 
 type NoOptions = object;
+
+type Objects<I> = Exclude<Extract<I, object>, readonly unknown[]>;
 
 type ReplyMismatch<Responses, S, B> = B extends unknown
   ? [FitsSome<Responses, S, B>] extends [never]
@@ -943,6 +1033,10 @@ type Simplify<T> = {
   [K in keyof T]: T[K];
 } & {};
 
+type SuccessOf<Responses> = {
+  [K in keyof Responses]: `${K & number}` extends `2${string}` ? K : never;
+}[keyof Responses];
+
 type TrimSlashes<Text extends string> = Text extends `${infer Head}/`
   ? TrimSlashes<Head>
   : Text;
@@ -957,4 +1051,13 @@ type Unchecked =
   | {
       readonly getReader: Fn;
     };
+
+type UndocumentedSuccess<Status, Documented> = [Documented] extends [never]
+  ? never
+  : `${Status & number}` extends `2${string}`
+    ? {
+        readonly status: Status;
+        readonly problem: `the route documents ${Documented & number}, not ${Status & number}: return reply(${Documented & number}${Documented extends 204 | 205 ? '' : ', body'})`;
+      }
+    : never;
 ```
