@@ -56,9 +56,14 @@ export interface TestResponse {
 /** What to send with `TestEngine.call`. */
 export interface TestEngineRequestOptions {
   /**
-   * The body, as a parsed value (what `call.readBody` checks). It arrives
-   * as the JSON value a client would send: a `Date` as a string, a field
-   * that is `undefined` not at all. It needs no `content-type`. To send the
+   * Sent as the body, as JSON, with `content-type: application/json`, as
+   * `testClient`'s `json` is. It wins over `body` and `rawBody`.
+   */
+  readonly json?: unknown;
+  /**
+   * The body, as a parsed value (what `call.readBody` checks), without a
+   * `content-type`: `json` is what a client sends. It arrives as a JSON
+   * value: a `Date` as a string, a field that is `undefined` not at all. To send the
    * body as a client does, such as a malformed or too large one, give
    * `rawBody` with its `content-type` instead.
    */
@@ -241,17 +246,24 @@ export class TestEngine implements HttpEngine {
     url: string,
     options: TestEngineRequestOptions,
   ): Promise<TestResponse> {
+    const headers = new Headers(options.headers);
+    let { body, rawBody } = options;
+    if (options.json !== undefined) {
+      rawBody = JSON.stringify(options.json);
+      body = JSON.parse(rawBody) as unknown;
+      headers.set('content-type', 'application/json');
+    }
     const request: TestRequest = {
       method,
       url,
-      headers: new Headers(options.headers),
+      headers,
       connection: {
         address: '127.0.0.1',
         secure: false,
         ...options.connection,
       },
-      body: sentValue(options.body),
-      rawBody: sentBytes(options.rawBody ?? options.body),
+      body: sentValue(body),
+      rawBody: sentBytes(rawBody ?? body),
       ...(options.signal === undefined ? {} : { signal: options.signal }),
     };
     const response: TestResponse = {

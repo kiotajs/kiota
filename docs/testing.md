@@ -108,7 +108,7 @@ const app = new Application(engine).install(notes);
 try {
   await app.start();
 
-  console.log(await engine.post('/notes', { body: { text: 'hi' } }));
+  console.log(await engine.post('/notes', { json: { text: 'hi' } }));
   // { sent: true, status: 201, headers: { location: '/notes/1', 'content-type': 'application/json; charset=utf-8' }, body: { id: 1 } }
   console.log((await engine.get('/notes/1')).body); // { text: 'hi' }
   console.log((await engine.get('/notes/2')).status); // 404
