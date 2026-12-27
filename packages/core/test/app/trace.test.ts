@@ -64,6 +64,7 @@ describe('Tracing', () => {
     const app = new Application(new FakeEngine(), { log })
       .onStart(() => undefined)
       .onStopped(() => undefined)
+      .onStopped(() => undefined)
       .get('/', () => 'home');
     await app.start({ port: 3000 });
     await app.stop({ timeout: 50 });
@@ -73,7 +74,7 @@ describe('Tracing', () => {
       'Route GET /',
       'Running 1 start hook',
       'Stopping the engine, waiting at most 50ms for requests in flight',
-      'Running 1 stopped hook',
+      'Running 2 stopped hooks',
       'Disposing the container',
     ]);
   });
@@ -90,6 +91,19 @@ describe('Tracing', () => {
 
     await engine.send('POST', '/');
     expect(written).toEqual([]);
+  });
+
+  it('writes to a logger that does not say which levels it writes', async () => {
+    const log = testLogger({ level: 'trace' });
+    const { trace, debug, info, warn, error } = log;
+    const engine = new FakeEngine();
+    await using app = new Application(engine, {
+      log: { trace, debug, info, warn, error },
+    }).get('/', () => 'ok');
+    await app.start();
+
+    await engine.send('GET', '/');
+    expect(traced(log)).toContain('GET /: matched route GET /');
   });
 
   it('names an error by the name it set, else by its class', async () => {
