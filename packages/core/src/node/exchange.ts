@@ -6,6 +6,7 @@ import type { EncodedResponse } from '../http/encode.js';
 import { requestBody } from './body.js';
 import {
   requestConnection,
+  requestHeader,
   requestHeaders,
   responseFinished,
   responseSignal,
@@ -39,6 +40,10 @@ export class NodeExchange<
 
   get headers(): Headers {
     return requestHeaders(this.request);
+  }
+
+  requestHeader(name: string): string | undefined {
+    return requestHeader(this.request, name);
   }
 
   get body(): BodySource | undefined {

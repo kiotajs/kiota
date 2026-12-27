@@ -20,6 +20,7 @@ import {
 import {
   NodeResponseKey,
   NodeEngine,
+  NodeExchange,
   NodeRequestKey,
   requestBody,
   ServerConnections,
@@ -33,6 +34,19 @@ function make(options?: NodeEngineOptions) {
 }
 
 describe('NodeEngine', () => {
+  it('checks the type of a body without making a Headers', async () => {
+    const { app } = make();
+    app.post('/echo', { body: (value) => value }, ({ input }) => input.body);
+    const headers = vi.spyOn(NodeExchange.prototype, 'headers', 'get');
+    await using client = await testClient(app);
+    const response = await client.post('/echo', { json: { a: 1 } });
+    expect(await response.json()).toEqual({ a: 1 });
+    const init = { body: 'a', headers: { 'content-type': 'text/plain' } };
+    expect((await client.post('/echo', init)).status).toBe(415);
+    expect(headers).not.toHaveBeenCalled();
+    headers.mockRestore();
+  });
+
   it('ends the requests waiting on a connection that closes, and no others', async () => {
     const { app } = make();
     const ended: string[] = [];

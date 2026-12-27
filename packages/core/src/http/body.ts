@@ -26,21 +26,30 @@ export interface BodySource {
 /** What reading a request's body takes. */
 export interface BodyRequest {
   readonly headers: Headers;
+  /**
+   * One header of the request, by its name in lower case, without making
+   * `headers`: `undefined` when it isn't there. Optional: reading a body asks
+   * `headers` when it is missing, which costs a few microseconds more.
+   */
+  requestHeader?(name: string): string | undefined;
   /** The body, or `undefined` for a request without one. */
   readonly body: BodySource | undefined;
 }
+
+/** What `RequestBody` reads: a request that always gives single headers. */
+type ReadableRequest = Pick<Required<BodyRequest>, 'requestHeader' | 'body'>;
 
 /** The largest body the application reads, unless told otherwise: 1 MiB. */
 export const BODY_LIMIT = 1_048_576;
 
 /** Reads one request's body, once, however often it is asked for. */
 export class RequestBody {
-  readonly #request: BodyRequest;
+  readonly #request: ReadableRequest;
   readonly #limit: number;
   #value: Promise<unknown> | undefined;
   #bytes: Promise<Buffer | undefined> | undefined;
 
-  constructor(request: BodyRequest, limit: number) {
+  constructor(request: ReadableRequest, limit: number) {
     this.#request = request;
     this.#limit = limit;
   }
@@ -74,10 +83,10 @@ export class RequestBody {
   }
 
   async #readValue(): Promise<unknown> {
-    const { body, headers } = this.#request;
+    const { body } = this.#request;
     if (body === undefined) return undefined;
     if (body.parsed !== undefined) return body.parsed;
-    assertReadable(headers, body.decoded);
+    assertReadable(this.#request, body.decoded);
     const bytes = await this.#read(body);
     if (bytes === undefined) throw gone('readBody');
     return bytes.length === 0 ? undefined : parseJson(bytes);
@@ -94,9 +103,9 @@ function gone(method: string): ApplicationError {
   );
 }
 
-/** Throw a `415` unless `headers` say that the body is JSON in UTF-8, and not encoded otherwise. */
-function assertReadable(headers: Headers, decoded: boolean): void {
-  const type = headers.get('content-type') ?? '';
+/** Throw a `415` unless the headers of `request` say that the body is JSON in UTF-8, and not encoded otherwise. */
+function assertReadable(request: ReadableRequest, decoded: boolean): void {
+  const type = request.requestHeader('content-type') ?? '';
   if (!isJsonType(type)) {
     throw new HttpError(
       415,
@@ -110,7 +119,7 @@ function assertReadable(headers: Headers, decoded: boolean): void {
       `The request body must be in UTF-8, not ${charset}.`,
     );
   }
-  const encoding = headers.get('content-encoding') ?? 'identity';
+  const encoding = request.requestHeader('content-encoding') ?? 'identity';
   if (!decoded && encoding.toLowerCase() !== 'identity') {
     throw new HttpError(
       415,

@@ -12,6 +12,7 @@ import {
   discardStream,
   requestBody,
   requestConnection,
+  requestHeader,
   requestHeaders,
   responseFinished,
   responseSignal,
@@ -84,6 +85,10 @@ export class FastifyExchange implements HttpExchange {
 
   get headers(): Headers {
     return requestHeaders(this.request.raw);
+  }
+
+  requestHeader(name: string): string | undefined {
+    return requestHeader(this.request.raw, name);
   }
 
   /** `request.body` when a content type parser of the server's own made it. */

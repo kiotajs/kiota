@@ -13,6 +13,15 @@ export function requestHeaders(request: IncomingMessage): Headers {
   return headers;
 }
 
+/** One of `request`'s headers, by its name in lower case, as `requestHeaders` has it: an exchange's `requestHeader`. */
+export function requestHeader(
+  request: IncomingMessage,
+  name: string,
+): string | undefined {
+  const value = request.headers[name];
+  return Array.isArray(value) ? value.join(', ') : value;
+}
+
 /** The connection `request` came on: an exchange's `connection`. */
 export function requestConnection(request: IncomingMessage): HttpConnection {
   const { socket } = request;

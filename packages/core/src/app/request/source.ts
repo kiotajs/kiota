@@ -57,6 +57,14 @@ export class RequestSource implements CallSource, BodyRequest {
     return (this.#headers ??= this.#exchange.headers);
   }
 
+  /** One header, for the body's checks: without `headers`, where the engine can. */
+  requestHeader(name: string): string | undefined {
+    const exchange = this.#exchange;
+    return exchange.requestHeader === undefined
+      ? (this.headers.get(name) ?? undefined)
+      : exchange.requestHeader(name);
+  }
+
   get client(): Client {
     return (this.#client ??= this.#proxies.clientOf(
       this.#exchange.connection,

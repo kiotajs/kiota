@@ -30,7 +30,11 @@ function body(
           bytes: undefined,
           ...(bytes instanceof Uint8Array ? { bytes: [bytes] } : bytes),
         };
-  return new RequestBody({ headers: new Headers(headers), body: given }, limit);
+  const all = new Headers(headers);
+  return new RequestBody(
+    { requestHeader: (name) => all.get(name) ?? undefined, body: given },
+    limit,
+  );
 }
 
 /** The status and message that reading rejects with. */

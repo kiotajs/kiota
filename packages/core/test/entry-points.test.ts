@@ -70,6 +70,7 @@ describe('The node entry point', () => {
       'discardStream',
       'requestBody',
       'requestConnection',
+      'requestHeader',
       'requestHeaders',
       'responseFinished',
       'responseSignal',

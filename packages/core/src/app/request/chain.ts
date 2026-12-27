@@ -49,6 +49,8 @@ export function prepareRoute({
   exceptions,
 }: RouteSetup): PreparedRoute {
   const handle = asHandler(handler);
+  // Only interceptors could have changed the call, or passed on another.
+  const untouched = interceptors.length === 0;
   const checks = info !== undefined && hasInput(info) ? info : undefined;
   const last: Chain =
     checks === undefined
@@ -59,7 +61,7 @@ export function prepareRoute({
             : run.handled(value);
         }
       : async (call, run) =>
-          run.handled(await handle(await checkInput(call, checks)));
+          run.handled(await handle(await checkInput(call, checks, untouched)));
   const chain = interceptors.reduceRight<Chain>(
     (inner, interceptor) => around(asInterceptor(interceptor), inner),
     last,
@@ -106,9 +108,13 @@ function hasInput({ params, query, body }: RouteInputSchemas): boolean {
 /**
  * Check the input the route declares, path parameters first, then the
  * query, then the body, and return the call the handler gets: `call`, with
- * what the schemas returned as `input`.
+ * what the schemas returned as `input`. For `untouched`, see `withInput`.
  */
-async function checkInput(call: Call, input: RouteInputSchemas): Promise<Call> {
+async function checkInput(
+  call: Call,
+  input: RouteInputSchemas,
+  untouched: boolean,
+): Promise<Call> {
   const checked: Record<string, unknown> = {};
   if (input.params !== undefined) {
     checked.params = await validate(
@@ -123,7 +129,7 @@ async function checkInput(call: Call, input: RouteInputSchemas): Promise<Call> {
   if (input.body !== undefined) {
     checked.body = await call.readBody(input.body);
   }
-  return withInput(call, Object.freeze(checked));
+  return withInput(call, Object.freeze(checked), untouched);
 }
 
 /** `handler` as a function of the call, whatever its shape. */

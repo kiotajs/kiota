@@ -9,6 +9,7 @@ export { NodeServer, type CreateServer } from './server.js';
 export { asStream, discardStream } from './stream.js';
 export {
   requestConnection,
+  requestHeader,
   requestHeaders,
   responseFinished,
   responseSignal,

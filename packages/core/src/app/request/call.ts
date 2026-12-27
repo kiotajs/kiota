@@ -206,10 +206,19 @@ export function makeCall(
 
 /**
  * `call` with `input`, and with every other member as it is: getters, what an
- * interceptor put on it, and what a wrapper inherits.
+ * interceptor put on it, and what a wrapper inherits. `untouched` says that no
+ * code of the application's had `call` yet, so that it needn't be looked over.
  */
-export function withInput(call: Call, input: CallInput): Call {
-  if (isAsMade(call)) return new RequestCall(call[SOURCE], call, call, input);
+export function withInput(
+  call: Call,
+  input: CallInput,
+  untouched: boolean,
+): Call {
+  if (untouched || isAsMade(call)) {
+    const { [SOURCE]: source } = call as Call &
+      Pick<RequestCall, typeof SOURCE>;
+    return new RequestCall(source, call, call, input);
+  }
   return Object.create(Object.getPrototypeOf(call) as object, {
     ...Object.getOwnPropertyDescriptors(call),
     input: { value: input, enumerable: true },

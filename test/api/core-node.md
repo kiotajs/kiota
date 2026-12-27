@@ -30,6 +30,7 @@ export declare class NodeExchange<
   constructor(request: Req, response: Res);
   get connection(): HttpConnection;
   get headers(): Headers;
+  requestHeader(name: string): string | undefined;
   get body(): BodySource | undefined;
   get signal(): AbortSignal;
   get status(): number;
@@ -73,6 +74,11 @@ export declare function requestBody(
 export declare function requestConnection(
   request: IncomingMessage,
 ): HttpConnection;
+
+export declare function requestHeader(
+  request: IncomingMessage,
+  name: string,
+): string | undefined;
 
 export declare function requestHeaders(request: IncomingMessage): Headers;
 

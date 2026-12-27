@@ -76,6 +76,7 @@ Named by the above, and not exported:
 ```ts
 export interface BodyRequest {
   readonly headers: Headers;
+  requestHeader?(name: string): string | undefined;
   readonly body: BodySource | undefined;
 }
 ```
