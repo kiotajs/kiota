@@ -357,17 +357,15 @@ describe('app.routes()', () => {
 
   it('refuses documentation of the wrong shape', () => {
     const app = new Application(new FakeEngine());
-    const define = (): void => undefined;
-
-    expect(() =>
-      app.group(
-        '/a',
-        { docs: { tags: 'admin' as unknown as string[] } },
-        define,
-      ),
-    ).toThrow(
-      new ApplicationError("A group's tags must be an array of strings."),
-    );
+    for (const [docs, message] of [
+      ['admin', "A group's docs must be an object."],
+      [{ tags: 'admin' }, "A group's tags must be an array of strings."],
+      [{ extensions: 'x-a' }, "A group's extensions must be an object."],
+    ] as const) {
+      expect(() =>
+        app.group('/a', { docs: docs as object }, () => undefined),
+      ).toThrow(new ApplicationError(message));
+    }
     expect(() =>
       app.get('/b', { responses: 7 as unknown as RouteResponses }, () => 'b'),
     ).toThrow(new ApplicationError("A route's responses must be an object."));

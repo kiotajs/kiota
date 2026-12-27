@@ -7,6 +7,7 @@ import { join } from 'node:path';
 import { PassThrough, Readable, Transform } from 'node:stream';
 import { text } from 'node:stream/consumers';
 import { createGunzip, gzipSync } from 'node:zlib';
+import { setTimeout as sleep } from 'node:timers/promises';
 import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
 import {
   inject,
@@ -270,7 +271,7 @@ describe('Request bodies the client gets wrong', () => {
         await new Promise((resolve) => {
           signal.addEventListener('abort', resolve);
         });
-        await new Promise((resolve) => setTimeout(resolve, 10));
+        await sleep(10);
         return readBody((body) => body);
       })
       .post('/while', ({ readBody }) => {
@@ -301,7 +302,7 @@ describe('Request bodies the client gets wrong', () => {
           await vi.waitFor(() => {
             expect(arrived).toBe(before + 1);
           });
-          await new Promise((resolve) => setTimeout(resolve, 10));
+          await sleep(10);
           request.destroy();
         }
       }
@@ -337,7 +338,7 @@ describe('Bodies a preParsing hook decodes', () => {
 
   it('answers a malformed one when it is read, and not before', async () => {
     const { app } = decoding();
-    const pause = () => new Promise((resolve) => setTimeout(resolve, 30));
+    const pause = () => sleep(30);
     app
       .post('/unread', async () => {
         await pause();
@@ -473,7 +474,7 @@ describe('Streams on Fastify', () => {
         Readable.from(
           (async function* () {
             yield 'half';
-            await new Promise((resolve) => setTimeout(resolve, 20));
+            await sleep(20);
             throw failure;
           })(),
         ),
@@ -503,7 +504,7 @@ describe('Streams on Fastify', () => {
   it('cuts the response when a stream fails behind a slow onSend hook, and logs it once', async () => {
     const { app, log } = make();
     app.engine.fastify.addHook('onSend', async (_request, _reply, payload) => {
-      await new Promise((resolve) => setTimeout(resolve, 20));
+      await sleep(20);
       return payload;
     });
     app.get('/', () => {
@@ -517,7 +518,7 @@ describe('Streams on Fastify', () => {
     await using client = await testClient(app);
     const read = client.get('/').then((response) => response.text());
     await expect(read).rejects.toThrow();
-    await new Promise((resolve) => setTimeout(resolve, 30));
+    await sleep(30);
     expect(log.lines('error')).toEqual([
       'error: A request failed after its response began',
     ]);

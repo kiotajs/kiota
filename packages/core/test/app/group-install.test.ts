@@ -146,6 +146,13 @@ describe('Modules installed in a group', () => {
     expect(events).toEqual(['ready', 'stopping', 'stopped']);
   });
 
+  it('refuse what is not a function, such as a module never called', () => {
+    const app = new Application(new FakeEngine());
+    expect(() => app.install({} as Module)).toThrow(
+      new ApplicationError('install needs a module: a function.'),
+    );
+  });
+
   it('refuse a module once the app has started', async () => {
     let later: ((module: Module) => void) | undefined;
     const app = new Application(new FakeEngine()).group('/g', (g) => {

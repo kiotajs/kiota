@@ -1,7 +1,7 @@
 import { once } from 'node:events';
 import { connect } from 'node:net';
 import express, { type RequestHandler } from 'express';
-import { describe, expect, expectTypeOf, it } from 'vitest';
+import { describe, expect, expectTypeOf, it, vi } from 'vitest';
 import {
   inject,
   Application,
@@ -83,8 +83,9 @@ describe('middleware', () => {
         .get('/', { interceptors: [middleware(limiter)] }, () => 'ok'),
     );
     expect((await client.get('/')).status).toBe(429);
-    await new Promise((resolve) => setTimeout(resolve, 20));
-    expect(statuses).toEqual([429]);
+    await vi.waitFor(() => {
+      expect(statuses).toEqual([429]);
+    });
   });
 
   it('waits for middleware that answers later', async () => {
@@ -246,14 +247,11 @@ describe('middleware', () => {
 
   it('ends the request when the client left before the middleware ran', async () => {
     let ran = false;
-    let end = (): void => undefined;
-    const ended = new Promise<void>((resolve) => {
-      end = resolve;
-    });
+    const ended = Promise.withResolvers<undefined>();
     await using client = await testClient(
       app()
         .onResponse(() => {
-          end();
+          ended.resolve(undefined);
         })
         .get(
           '/',
@@ -275,7 +273,7 @@ describe('middleware', () => {
     );
     const socket = connect(Number(new URL(client.url).port), '127.0.0.1');
     socket.write('GET / HTTP/1.1\r\nhost: a\r\n\r\n');
-    await ended;
+    await ended.promise;
     expect(ran).toBe(false);
   });
 });

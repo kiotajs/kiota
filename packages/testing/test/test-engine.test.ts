@@ -152,13 +152,10 @@ describe('TestEngine', () => {
   });
 
   it('lets calls in flight finish before the app stops', async () => {
-    let release: () => void = () => undefined;
-    const gate = new Promise<void>((resolve) => {
-      release = resolve;
-    });
+    const gate = Promise.withResolvers<undefined>();
     const { engine, app } = await started((app) => {
       app.get('/slow', async () => {
-        await gate;
+        await gate.promise;
         return 'done';
       });
     });
@@ -169,7 +166,7 @@ describe('TestEngine', () => {
     });
     await new Promise((resolve) => setTimeout(resolve, 5));
     expect(stopped).toBe(false);
-    release();
+    gate.resolve(undefined);
     expect((await slow).body).toBe('done');
     await stopping;
     expect(stopped).toBe(true);

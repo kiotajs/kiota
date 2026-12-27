@@ -110,6 +110,16 @@ describe('NodeEngine', () => {
     expect(engine.server).toBeUndefined();
   });
 
+  it('starts once', async () => {
+    const { app, engine } = make();
+    await app.start({ host: '127.0.0.1' });
+    const again = new Application(engine, { config: {}, log: testLogger() });
+    await expect(again.start({ host: '127.0.0.1' })).rejects.toThrow(
+      'The engine already started.',
+    );
+    await app.stop();
+  });
+
   it('rejects when it cannot listen', async () => {
     const { app } = make();
     const { port } = await app.start({ host: '127.0.0.1' });
@@ -152,6 +162,24 @@ describe('NodeEngine', () => {
     expect((await client.get('/refused')).status).toBe(403);
     expect(log.lines('error')).toHaveLength(2);
     expect(log.lines('error')[0]).toBe('error: A request failed');
+  });
+
+  it('cuts the request when it cannot send the error either, and logs both', async () => {
+    const { app, log } = make();
+    const failure = Object.assign(new Error('busy'), {
+      status: 503,
+      headers: { 'retry-after': '1\n2' },
+    });
+    app.get('/', () => {
+      throw failure;
+    });
+    await using client = await testClient(app);
+    await expect(client.get('/')).rejects.toThrow();
+    // The first two: Deno's `fetch` tries again when cut before an answer.
+    expect(log.lines('error').slice(0, 2)).toEqual([
+      'error: A request failed',
+      'error: Answering a failed request failed',
+    ]);
   });
 
   it('cuts a response whose stream fails halfway, and logs it', async () => {

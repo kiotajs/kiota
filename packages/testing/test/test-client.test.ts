@@ -1,18 +1,12 @@
 import { describe, expect, expectTypeOf, it } from 'vitest';
-import { inject, Application, reply, type Module } from '@kiotajs/core';
-import { ExpressRequestKey, ExpressEngine } from '../src/index.js';
-import { testClient } from '@kiotajs/testing';
+import { Application, reply, type Module } from '@kiotajs/core';
+import { NodeEngine } from '@kiotajs/core/node';
+import { testClient } from '../src/index.js';
 
 const users: Module = (app) => {
   const names = new Map<string, string>();
   app
-    .get(
-      '/users/:id',
-      inject([ExpressRequestKey], (request) => ({
-        id: request.params.id,
-        name: names.get(String(request.params.id)),
-      })),
-    )
+    .get('/users/:id', ({ params: { id } }) => ({ id, name: names.get(id) }))
     .post('/users', async ({ readBody }) => {
       const { id, name } = await readBody(
         (body) => body as { id: string; name: string },
@@ -25,7 +19,7 @@ const users: Module = (app) => {
 describe('testClient', () => {
   it('starts the app on a local port and sends requests to it', async () => {
     await using client = await testClient(
-      new Application(new ExpressEngine()).install(users),
+      new Application(new NodeEngine()).install(users),
     );
     expect(client.url).toMatch(/^http:\/\/127\.0\.0\.1:\d+$/);
 
@@ -41,7 +35,7 @@ describe('testClient', () => {
 
   it('stops the app on close', async () => {
     let stopped = false;
-    const app = new Application(new ExpressEngine())
+    const app = new Application(new NodeEngine())
       .onStopped(() => {
         stopped = true;
       })
@@ -58,7 +52,7 @@ describe('testClient', () => {
 describe('testClient options and responses', () => {
   it('derives a client with more default headers, sharing the app', async () => {
     let stops = 0;
-    const app = new Application(new ExpressEngine())
+    const app = new Application(new NodeEngine())
       .onStopped(() => {
         stops += 1;
       })
@@ -100,7 +94,7 @@ describe('testClient options and responses', () => {
   });
 
   it('sends default headers with every request, a request’s own winning', async () => {
-    const app = new Application(new ExpressEngine()).get(
+    const app = new Application(new NodeEngine()).get(
       '/whoami',
       ({ headers }) => ({
         authorization: headers.get('authorization'),
@@ -128,7 +122,7 @@ describe('testClient options and responses', () => {
 
   it('types json() with the expected body', async () => {
     await using client = await testClient(
-      new Application(new ExpressEngine()).install(users),
+      new Application(new NodeEngine()).install(users),
     );
     await client.post('/users', { json: { id: '1', name: 'Ada' } });
 

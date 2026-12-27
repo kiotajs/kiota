@@ -2,6 +2,7 @@ import { EventEmitter, once } from 'node:events';
 import { Agent, get as httpGet } from 'node:http';
 import { connect, type Socket } from 'node:net';
 import { text } from 'node:stream/consumers';
+import { setTimeout } from 'node:timers/promises';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { inject, Application } from '@kiotajs/core';
 import { testLogger } from '@kiotajs/testing';
@@ -173,7 +174,7 @@ describe("Fastify's server", () => {
 
       const at = performance.now();
       const stopped = app.stop({ timeout: Infinity });
-      await new Promise((resolve) => setTimeout(resolve, 20));
+      await setTimeout(20);
       expect(closed).toEqual([]);
       events.emit('finish');
       expect(await slow).toEqual({ body: 'done', connection: 'close' });
@@ -210,9 +211,9 @@ describe("Fastify's server", () => {
     await vi.waitFor(() => {
       expect(other.bytesWritten).toBeGreaterThan(0);
     });
-    await new Promise((resolve) => setTimeout(resolve, 20));
+    await setTimeout(20);
     const stopped = app.stop({ timeout: 2_000 });
-    await new Promise((resolve) => setTimeout(resolve, 20));
+    await setTimeout(20);
     other.write('Host: x\r\n\r\n');
     expect(await answer).toMatch(/^HTTP\/1.1 200 [^]*next$/);
     expect(await read).toMatch(/slow$/);
@@ -252,7 +253,7 @@ describe("Fastify's server", () => {
       ).toBe(2);
     });
     const closed = once(socket, 'close');
-    await new Promise((resolve) => setTimeout(resolve, 20));
+    await setTimeout(20);
     await app.stop({ timeout: 50 });
     await closed;
     await aborted;
@@ -264,7 +265,7 @@ describe("Fastify's server", () => {
     const statuses: (number | undefined)[] = [];
     app
       .get('/', async () => {
-        await new Promise((resolve) => setTimeout(resolve, 80));
+        await setTimeout(80);
         return 'too late';
       })
       .onResponse((_call, { status }) => {

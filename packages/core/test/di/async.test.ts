@@ -69,25 +69,16 @@ describe('Re-entrancy and async factories', () => {
   it('disposes what async factories resolve to, even if still pending', async () => {
     const ready = new Resource();
     const pending = new Resource();
-    let release: () => void = () => undefined;
+    const opened = Promise.withResolvers<Resource>();
     const container = new Container()
       .factory(key('ready'), () => Promise.resolve(ready), {
         lifetime: 'singleton',
       })
-      .factory(
-        key('pending'),
-        () =>
-          new Promise<Resource>((resolve) => {
-            release = () => {
-              resolve(pending);
-            };
-          }),
-        { lifetime: 'singleton' },
-      );
+      .factory(key('pending'), () => opened.promise);
     await container.get(key('ready'));
     void container.get(key('pending'));
     const disposal = container.dispose();
-    release();
+    opened.resolve(pending);
     await disposal;
     expect(ready.disposed).toBe(true);
     expect(pending.disposed).toBe(true);

@@ -1,7 +1,6 @@
 import { describe, expect, it } from 'vitest';
-import { Application } from '../../src/index.js';
 import { TestEngine, testCall, testLogger } from '@kiotajs/testing';
-import type { ResponseInfo } from '../../src/index.js';
+import { Application, type ResponseInfo } from '../../src/index.js';
 
 /** Resolves once `signal` aborts (at once if it has). */
 const aborted = (signal: AbortSignal) =>
@@ -12,23 +11,14 @@ const aborted = (signal: AbortSignal) =>
     });
   });
 
-/** A promise and the function that resolves it. */
-function gate(): { promise: Promise<void>; open: () => void } {
-  let open: () => void = () => undefined;
-  const promise = new Promise<void>((resolve) => {
-    open = resolve;
-  });
-  return { promise, open };
-}
-
 describe('call.signal', () => {
   it('follows the client, and is the same signal each time it is read', async () => {
     const engine = new TestEngine();
-    const entered = gate();
+    const entered = Promise.withResolvers<undefined>();
     let same = false;
     await using app = new Application(engine).get('/slow', async (call) => {
       same = call.signal === call.signal;
-      entered.open();
+      entered.resolve(undefined);
       await aborted(call.signal);
       return { reason: (call.signal.reason as Error).name };
     });

@@ -8,7 +8,6 @@ import {
   HttpError,
   ResponseValidationError,
   reply,
-  type Logger,
   type ResponseInfo,
   type ResponseMismatchHandler,
   type StandardSchema,
@@ -16,19 +15,6 @@ import {
 import { FakeEngine } from './fake-engine.js';
 
 const Order = z.object({ id: z.string(), placedAt: z.iso.datetime() });
-
-function recordingLog(): Logger & { readonly warnings: string[] } {
-  const warnings: string[] = [];
-  const ignore = (): void => undefined;
-  return {
-    warnings,
-    trace: ignore,
-    debug: ignore,
-    info: ignore,
-    error: ignore,
-    warn: (...line: unknown[]) => warnings.push(String(line.at(-1))),
-  };
-}
 
 describe('Response validation', () => {
   it('refuses a mismatch by default', async () => {
@@ -509,15 +495,17 @@ describe('Response validation', () => {
 
   it('logs a mismatch and sends the body, with warn', async () => {
     const engine = new FakeEngine();
-    const log = recordingLog();
+    const log = testLogger();
     await using app = new Application(engine, {
       onResponseMismatch: 'warn',
       log,
     }).get('/', { responses: { 200: Order } }, (): unknown => ({ id: 1 }));
     await app.start();
     expect((await engine.send('GET', '/')).body).toEqual({ id: 1 });
-    expect(log.warnings).toEqual([
-      expect.stringMatching(/^GET \/ sent 200, which doesn't match its schema/),
+    expect(log.lines('warn')).toEqual([
+      expect.stringMatching(
+        /^warn: GET \/ sent 200, which doesn't match its schema/,
+      ),
     ]);
   });
 
@@ -642,7 +630,7 @@ describe('Response validation', () => {
       },
     };
     const engine = new FakeEngine();
-    const log = recordingLog();
+    const log = testLogger();
     await using app = new Application(engine, {
       onResponseMismatch: 'warn',
       log,
@@ -653,9 +641,9 @@ describe('Response validation', () => {
     // JSON can't hold it, so it can't be sent either.
     await expect(engine.send('GET', '/big')).rejects.toThrow('BigInt');
     expect((await engine.send('GET', '/schema')).body).toEqual({ id: 'o1' });
-    expect(log.warnings).toEqual([
-      'GET /big sent 200; its body could not be checked',
-      'GET /schema sent 200; its body could not be checked',
+    expect(log.lines('warn')).toEqual([
+      'warn: GET /big sent 200; its body could not be checked',
+      'warn: GET /schema sent 200; its body could not be checked',
     ]);
   });
 
