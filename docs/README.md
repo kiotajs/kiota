@@ -1,6 +1,6 @@
 # kiota documentation
 
-kiota is a minimalist framework for HTTP applications in Node.js and TypeScript: a dependency injection container, an
+kiota is a typed, agent-ready HTTP framework for Node.js: a dependency injection container, an
 `Application` that gives each request its own scope, and engines that serve it on a real server. Start with [Creating a
 project](getting-started.md), then read the pages in the order below, or jump to the one you need.
 

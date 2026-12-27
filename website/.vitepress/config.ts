@@ -25,7 +25,7 @@ const origin = process.env.SITE_ORIGIN ?? 'https://kiotajs.github.io';
 const base = `${(process.env.SITE_BASE ?? '/kiota').replace(/\/$/, '')}/`;
 
 const description =
-  'A typed HTTP framework for Node.js, with services scoped to each request. Built for people and coding agents.';
+  'A typed, agent-ready HTTP framework for Node.js, with services scoped to each request.';
 
 export default defineConfig({
   title: 'kiota',
@@ -58,7 +58,7 @@ export default defineConfig({
       'meta',
       {
         property: 'og:image:alt',
-        content: 'kiota: typed HTTP applications for Node.js',
+        content: 'kiota: a typed, agent-ready HTTP framework for Node.js',
       },
     ],
     ['meta', { name: 'twitter:card', content: 'summary_large_image' }],
