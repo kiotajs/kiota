@@ -4,7 +4,7 @@
 
 # kiota
 
-_A typed HTTP framework for Node.js, with services scoped to each request. Built for people and coding agents._
+_A typed HTTP framework for Node.js, with services scoped to each request.<br>Built for people and coding agents._
 
 [![CI](https://github.com/kiotajs/kiota/actions/workflows/ci.yml/badge.svg)](https://github.com/kiotajs/kiota/actions/workflows/ci.yml)
 [![npm](https://img.shields.io/npm/v/@kiotajs/core?color=a8521a)](https://www.npmjs.com/package/@kiotajs/core) [![License:
