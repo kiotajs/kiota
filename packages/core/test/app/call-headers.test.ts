@@ -193,11 +193,7 @@ describe('call.log', () => {
   it('uses the logger’s child when it has one', () => {
     const made: unknown[] = [];
     const base: Logger = {
-      trace: () => undefined,
-      debug: () => undefined,
-      info: () => undefined,
-      warn: () => undefined,
-      error: () => undefined,
+      ...testLogger(),
       child: (fields) => {
         made.push(fields);
         return base;

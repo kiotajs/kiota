@@ -388,6 +388,26 @@ describe('buildOpenApi', () => {
     expect(Object.keys(document.paths)).toEqual(['/c', '/d']);
   });
 
+  it('warns of params and query schemas that are not objects', () => {
+    const { document, warnings } = build((app) =>
+      app.get(
+        '/items/:id',
+        { params: z.array(z.string()), query: z.string() },
+        () => 'x',
+      ),
+    );
+
+    const rest =
+      'schema is not an object with properties, so its parameters are not described.';
+    expect(warnings.toSorted()).toEqual([
+      `GET /items/:id: the params ${rest}`,
+      `GET /items/:id: the query ${rest}`,
+    ]);
+    expect(document.paths['/items/{id}']?.get).toMatchObject({
+      parameters: [{ name: 'id', in: 'path', required: true }],
+    });
+  });
+
   it('makes a schema that refers to itself a component', async () => {
     interface Category {
       name: string;
@@ -615,15 +635,20 @@ describe('buildOpenApi', () => {
 
   it('marks the body required unless the schema accepts none', () => {
     const Note = z.object({ text: z.string() });
+    // It can't tell at once, so the body counts as required.
+    const Late = z.unknown().refine(() => Promise.resolve(true));
     const { document } = build((app) =>
       app
         .post('/required', { body: Note }, () => 'x')
+        .post('/late', { body: Late }, () => 'x')
         .post('/optional', { body: Note.optional() }, () => 'x'),
     );
 
-    expect(document.paths['/required']).toMatchObject({
-      post: { requestBody: { required: true } },
-    });
+    for (const path of ['/required', '/late']) {
+      expect(document.paths[path], path).toMatchObject({
+        post: { requestBody: { required: true } },
+      });
+    }
     expect(document.paths['/optional']?.post).toMatchObject({
       requestBody: { content: {} },
     });

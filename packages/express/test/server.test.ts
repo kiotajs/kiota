@@ -1,12 +1,26 @@
-import { createServer } from 'node:http';
-import { createServer as createHttpsServer } from 'node:https';
-import { text } from 'node:stream/consumers';
-import { connect as connectTls, type TLSSocket } from 'node:tls';
-import { connect, type Socket } from 'node:net';
 import { EventEmitter, once } from 'node:events';
+import {
+  Agent,
+  createServer,
+  get as httpGet,
+  type IncomingMessage,
+} from 'node:http';
+import { createServer as createHttpsServer } from 'node:https';
+import { connect, type Socket } from 'node:net';
+import { Readable } from 'node:stream';
+import { text } from 'node:stream/consumers';
+import { setTimeout } from 'node:timers/promises';
+import { connect as connectTls, type TLSSocket } from 'node:tls';
+import type { Response } from 'express';
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { Application } from '@kiotajs/core';
-import { ExpressEngine, type ExpressEngineOptions } from '../src/index.js';
+import { inject, type Application } from '@kiotajs/core';
+import type { HttpApp } from '@kiotajs/core/engine';
+import {
+  ExpressEngine,
+  ExpressResponseKey,
+  type ExpressEngineOptions,
+} from '../src/index.js';
+import { make as makeApp } from './make.js';
 
 const apps: Application<ExpressEngine>[] = [];
 const sockets: Socket[] = [];
@@ -15,10 +29,19 @@ afterEach(async () => {
   for (const app of apps.splice(0)) await app.stop({ timeout: 100 });
 });
 
+/** An app that is stopped after the test. */
 function make(options?: ExpressEngineOptions): Application<ExpressEngine> {
-  const app = new Application(new ExpressEngine(options), { config: {} });
+  const { app } = makeApp(options);
   apps.push(app);
   return app;
+}
+
+/** A connection to `port` that is closed after the test. */
+function open(port: number): Socket {
+  const socket = connect(port, '127.0.0.1');
+  socket.on('error', () => undefined);
+  sockets.push(socket);
+  return socket;
 }
 
 describe('The HTTP server', () => {
@@ -113,13 +136,9 @@ describe('The HTTP server', () => {
         await once(signal, 'abort');
         return 'late';
       })
-      .onResponse(({ path }) => {
-        ended.push(path);
-        events.emit('ended');
-      });
+      .onResponse(({ path }) => ended.push(path));
     const { port } = await app.start({ host: '127.0.0.1' });
-    const socket = connect(port, '127.0.0.1');
-    sockets.push(socket);
+    const socket = open(port);
     const third = once(events, 'third');
     for (const path of ['/first', '/second', '/third']) {
       socket.write(`GET ${path} HTTP/1.1\r\nHost: x\r\n\r\n`);
@@ -148,8 +167,7 @@ describe('The HTTP server', () => {
       });
     });
     const { port } = await app.start({ host: '127.0.0.1' });
-    const socket = connect(port, '127.0.0.1');
-    sockets.push(socket);
+    const socket = open(port);
     socket.write(
       'GET / HTTP/1.1\r\nHost: x\r\nConnection: Upgrade\r\nUpgrade: echo\r\n\r\n',
     );
@@ -158,9 +176,159 @@ describe('The HTTP server', () => {
     socket.write('hello');
     const [echoed] = (await once(socket, 'data')) as [Buffer];
     expect(echoed.toString()).toBe('hello');
-    socket.on('error', () => undefined);
     const closed = once(socket, 'close');
     await app.stop({ timeout: 50 });
     await closed;
+  });
+
+  it('rejects start when the port is taken, and stops the app', async () => {
+    const { port } = await make().start({ host: '127.0.0.1' });
+    let stopped = false;
+    const second = make().onStopped(() => {
+      stopped = true;
+    });
+    // The code, not the message: Bun words the message differently.
+    await expect(
+      second.start({ port, host: '127.0.0.1' }),
+    ).rejects.toMatchObject({ code: 'EADDRINUSE' });
+    expect(stopped).toBe(true);
+  });
+
+  it('can be stopped twice and started again', async () => {
+    const engine = new ExpressEngine();
+    const answer = (text: string): HttpApp => ({
+      match: () => ({ params: {} }),
+      handle: ({ response }) => {
+        (response as Response).send(text);
+        return Promise.resolve();
+      },
+      handleUnmatched: () => Promise.resolve(),
+      fail: () => Promise.resolve(),
+    });
+    await engine.start(answer('first'), { host: '127.0.0.1' });
+    await engine.stop();
+    await engine.stop();
+    const { port } = await engine.start(answer('second'), {
+      host: '127.0.0.1',
+    });
+    const response = await fetch(`http://127.0.0.1:${String(port)}/`);
+    expect(await response.text()).toBe('second');
+    await engine.stop();
+  });
+});
+
+describe('Stopping on Express', () => {
+  it("closes kept-alive connections once their responses end, so clients can't hold it open", async () => {
+    const events = new EventEmitter();
+    const app = make()
+      .get('/fast', () => 'ok')
+      .get('/slow', async () => {
+        events.emit('begun');
+        await once(events, 'finish');
+        return 'done';
+      })
+      .get(
+        '/stream',
+        inject([ExpressResponseKey], (response) => {
+          response.write('a');
+          void once(events, 'finish').then(() => response.end('b'));
+          events.emit('begun');
+        }),
+      );
+    const { url } = await app.start({ host: '127.0.0.1' });
+    const agent = new Agent({ keepAlive: true });
+    const get = async (path: string) => {
+      const [response] = (await once(
+        httpGet(url + path, { agent }),
+        'response',
+      )) as [IncomingMessage];
+      const { connection } = response.headers;
+      return { connection, body: await text(response) };
+    };
+    try {
+      expect(await get('/fast')).toEqual({
+        connection: 'keep-alive',
+        body: 'ok',
+      });
+      const answers: ReturnType<typeof get>[] = [];
+      for (const path of ['/slow', '/stream']) {
+        const begun = once(events, 'begun');
+        answers.push(get(path));
+        await begun;
+      }
+
+      const at = performance.now();
+      const stopped = app.stop();
+      events.emit('finish');
+      const [slow, stream] = await Promise.all(answers);
+      expect(slow).toEqual({ connection: 'close', body: 'done' });
+      expect(stream?.body).toBe('ab');
+      await stopped;
+      // Well under Node's 5 second keep-alive timeout.
+      expect(performance.now() - at).toBeLessThan(1_000);
+    } finally {
+      agent.destroy();
+    }
+  });
+
+  it('stops after a stream and another request on its connection', async () => {
+    const app = make()
+      .get('/stream', () => Readable.from(['a', 'b']))
+      .get('/', () => 'home');
+    const { url } = await app.start({ host: '127.0.0.1' });
+    expect(await (await fetch(`${url}/stream`)).text()).toBe('ab');
+    expect(await (await fetch(url)).text()).toBe('home');
+    await app.stop();
+  });
+
+  it('stops with a connection open that sent no request', async () => {
+    const app = make();
+    const { port, url } = await app.start({ host: '127.0.0.1' });
+    await once(open(port), 'connect');
+    // Until the server has taken the connection.
+    await fetch(url);
+    // Bun leaves the connection open, but doesn't wait for it either.
+    await app.stop();
+  });
+
+  it('aborts call.signal of the requests that its timeout closes', async () => {
+    const entered = Promise.withResolvers<AbortSignal>();
+    const app = make().get('/hang', ({ signal }) => {
+      entered.resolve(signal);
+      return new Promise(() => undefined);
+    });
+    const { url } = await app.start({ host: '127.0.0.1' });
+    const request = fetch(`${url}/hang`).catch(() => undefined);
+    const signal = await entered.promise;
+    expect(signal.aborted).toBe(false);
+    await app.stop({ timeout: 20 });
+    await vi.waitFor(() => {
+      expect(signal.aborted).toBe(true);
+    });
+    await request;
+  });
+});
+
+describe('call.signal on Express', () => {
+  it('is aborted already when first read after the client left', async () => {
+    const entered = Promise.withResolvers<undefined>();
+    const left = Promise.withResolvers<undefined>();
+    const read = Promise.withResolvers<boolean>();
+    const app = make().get('/late', async (call) => {
+      entered.resolve(undefined);
+      await left.promise;
+      read.resolve(call.signal.aborted);
+      return 'late';
+    });
+    const { url } = await app.start({ host: '127.0.0.1' });
+    const client = new AbortController();
+    const request = fetch(`${url}/late`, { signal: client.signal });
+    await entered.promise;
+    client.abort();
+    await expect(request).rejects.toThrow();
+    // Until the server has seen the connection close.
+    await setTimeout(50);
+    left.resolve(undefined);
+    expect(await read.promise).toBe(true);
   });
 });

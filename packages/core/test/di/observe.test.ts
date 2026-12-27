@@ -49,25 +49,16 @@ describe('Observe', () => {
   it('ends an async creation when its promise settles, and reports failures', async () => {
     const events: ContainerEvent[] = [];
     const cause = new Error('offline');
-    let release: () => void = () => undefined;
+    const opened = Promise.withResolvers<number>();
     const container = new Container()
-      .factory(
-        key('db'),
-        () =>
-          new Promise<number>((resolve) => {
-            release = () => {
-              resolve(1);
-            };
-          }),
-        { lifetime: 'singleton' },
-      )
+      .factory(key('db'), () => opened.promise)
       .factory(key('broken'), () => {
         throw cause;
       });
     container.observe((event) => events.push(event));
     const db = container.get(key('db'));
     expect(events.map((e) => e.status)).toEqual(['begin']);
-    release();
+    opened.resolve(1);
     await expect(db).resolves.toBe(1);
     expect(events.map((e) => e.status)).toEqual(['begin', 'end']);
     expect(() => container.get(key('broken'))).toThrow(ServiceNotCreatedError);

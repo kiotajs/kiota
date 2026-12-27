@@ -92,7 +92,8 @@ example must run on Node.js 22 as it is, so it disposes in a `finally` rather th
     internal modules out of the published types and `entry-points.test.ts` keeps the core free of dependencies
 - `packages/express/` (`@kiotajs/express`): `ExpressEngine` and the keys of its request and response (`engine.ts`), and
   `middleware()`, which makes Express middleware an interceptor (`middleware.ts`); its tests run over real HTTP, with
-  `engineChecks` and `testClient`
+  `testClient`. `engineChecks` cover what every engine does, so its own tests cover only what is Express's: errors
+  (`errors.test.ts`), the app beside the routes (`express-app.test.ts`), stopping (`server.test.ts`) and so on
 - `packages/fastify/` (`@kiotajs/fastify`): `FastifyEngine` (`engine.ts`), with `exchange.ts` (one request and reply) and
   `body.ts` (a body that a plugin decodes); tested the same way
 - `packages/testing/` (`@kiotajs/testing`): `testClient`, `testCall`, `testLogger` and the in-memory `TestEngine`; and in

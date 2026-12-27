@@ -9,22 +9,8 @@ import {
   reply,
   type Logger,
 } from '../../src/index.js';
+import { testLogger } from '@kiotajs/testing';
 import { FakeEngine } from './fake-engine.js';
-
-function recordingLog(lines: string[]): Logger {
-  const record =
-    (level: string) =>
-    (...line: unknown[]): void => {
-      lines.push(`${level}: ${String(line.at(-1))}`);
-    };
-  return {
-    trace: () => undefined,
-    debug: record('debug'),
-    info: record('info'),
-    warn: record('warn'),
-    error: record('error'),
-  };
-}
 
 describe('Application log', () => {
   afterEach(() => {
@@ -32,8 +18,7 @@ describe('Application log', () => {
   });
 
   it('is in the container under LoggerKey', async () => {
-    const lines: string[] = [];
-    const log = recordingLog(lines);
+    const log = testLogger();
     const engine = new FakeEngine();
     await using app = new Application(engine, { log });
 
@@ -44,13 +29,11 @@ describe('Application log', () => {
   });
 
   it('logs the address the app listens on', async () => {
-    const lines: string[] = [];
-    await using app = new Application(new FakeEngine(), {
-      log: recordingLog(lines),
-    });
+    const log = testLogger();
+    await using app = new Application(new FakeEngine(), { log });
 
     await app.start({ port: 3000 });
-    expect(lines).toEqual(['info: Listening on http://[::]:3000']);
+    expect(log.lines()).toEqual(['info: Listening on http://[::]:3000']);
   });
 
   it('defaults to writing to console, under NODE_ENV=test too', () => {
@@ -175,10 +158,10 @@ describe('consoleLogger', () => {
 
 describe('Server errors answered by an exception handler', () => {
   it('are still logged, unlike HttpErrors and client errors', async () => {
-    const lines: string[] = [];
+    const log = testLogger();
     const engine = new FakeEngine();
     class Missing extends Error {}
-    await using app = new Application(engine, { log: recordingLog(lines) })
+    await using app = new Application(engine, { log })
       .exception(Missing, 404)
       .exception(Error, 500)
       .get('/boom', () => {
@@ -191,20 +174,16 @@ describe('Server errors answered by an exception handler', () => {
         throw new HttpError(503);
       });
     await app.start();
-    lines.length = 0;
+    log.clear();
 
     expect((await engine.send('GET', '/boom')).status).toBe(500);
     expect((await engine.send('GET', '/missing')).status).toBe(404);
     expect((await engine.send('GET', '/busy')).status).toBe(503);
-    expect(lines).toEqual(['error: A request failed']);
+    expect(log.lines()).toEqual(['error: A request failed']);
   });
 
   it('pass the error itself to the log', async () => {
-    const logged: unknown[] = [];
-    const log = {
-      ...recordingLog([]),
-      error: (...args: unknown[]) => logged.push(args),
-    };
+    const log = testLogger();
     const engine = new FakeEngine();
     const error = new Error('boom');
     await using app = new Application(engine, { log })
@@ -213,9 +192,12 @@ describe('Server errors answered by an exception handler', () => {
         throw error;
       });
     await app.start();
+    log.clear();
 
     expect((await engine.send('GET', '/boom')).status).toBe(502);
-    expect(logged).toEqual([[{ err: error }, 'A request failed']]);
+    expect(log.entries).toEqual([
+      { level: 'error', message: 'A request failed', fields: { err: error } },
+    ]);
   });
 });
 

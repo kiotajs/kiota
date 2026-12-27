@@ -1,22 +1,11 @@
 import { describe, expect, it } from 'vitest';
 import { z } from 'zod';
-import { Application, HttpError, type Logger } from '@kiotajs/core';
-import { TestEngine } from '@kiotajs/testing';
+import { Application, HttpError } from '@kiotajs/core';
+import { TestEngine, testLogger } from '@kiotajs/testing';
 import { openapi, type OpenApiDocument } from '../src/index.js';
 import { buildDocument } from '../src/document.js';
 
 const info = { title: 'Shop', version: '1.0.0' };
-
-function quietLog(warnings: string[]): Logger {
-  const nothing = (): void => undefined;
-  return {
-    trace: nothing,
-    debug: nothing,
-    info: nothing,
-    error: nothing,
-    warn: (...line: unknown[]) => warnings.push(String(line.at(-1))),
-  };
-}
 
 describe('openapi()', () => {
   it('serves the document, built from every route as the app starts', async () => {
@@ -164,16 +153,14 @@ describe('openapi()', () => {
   });
 
   it('logs warnings with the app log', async () => {
-    const warnings: string[] = [];
-    await using app = new Application(new TestEngine(), {
-      log: quietLog(warnings),
-    })
+    const log = testLogger();
+    await using app = new Application(new TestEngine(), { log })
       .install(openapi({ info }))
       .post('/dates', { body: z.object({ at: z.date() }) }, () => 'x');
     await app.start();
 
-    expect(warnings).toEqual([
-      'OpenAPI: POST /dates body: the schema could not be converted to JSON Schema (Date cannot be represented in JSON Schema), so it is documented as any value.',
+    expect(log.lines('warn')).toEqual([
+      'warn: OpenAPI: POST /dates body: the schema could not be converted to JSON Schema (Date cannot be represented in JSON Schema), so it is documented as any value.',
     ]);
   });
 });

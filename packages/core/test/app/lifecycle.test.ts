@@ -6,22 +6,10 @@ import {
   DisposedError,
   LoggerKey,
   StopSignalKey,
-  type Logger,
 } from '../../src/index.js';
 import { testLogger } from '@kiotajs/testing';
 import { FakeEngine } from './fake-engine.js';
 import { key } from '../keys.js';
-
-function quietLog(): Logger {
-  const ignore = (): void => undefined;
-  return {
-    trace: ignore,
-    debug: ignore,
-    info: ignore,
-    warn: ignore,
-    error: ignore,
-  };
-}
 
 describe('Lifecycle hooks', () => {
   it('runs start hooks after the configuration is read and the container built', async () => {
@@ -163,9 +151,25 @@ describe('Lifecycle hooks', () => {
     expect(order).toEqual(['first', 'db disposed']);
   });
 
+  it('rejects with every error when several stopped hooks fail', async () => {
+    const [first, second] = [new Error('first'), new Error('second')];
+    const app = new Application(new FakeEngine())
+      .onStopped(() => {
+        throw first;
+      })
+      .onStopped(() => {
+        throw second;
+      });
+    await app.start();
+
+    const error: unknown = await app.stop().catch((e: unknown) => e);
+    expect(error).toBeInstanceOf(AggregateError);
+    expect((error as AggregateError).errors).toEqual([second, first]);
+  });
+
   it('runs ready hooks once listening, and stopping hooks before the engine stops', async () => {
     const engine = new FakeEngine();
-    const app = new Application(engine, { log: quietLog() })
+    const app = new Application(engine, { log: testLogger() })
       .onStart(() => engine.events.push('start'))
       .onReady((address) =>
         engine.events.push(
@@ -257,6 +261,25 @@ describe('Lifecycle hooks', () => {
     expect(stopping).toBe(1);
   });
 
+  it('rejects with the errors of the stopping hooks and the engine, and can be retried', async () => {
+    const engine = new FakeEngine();
+    const failure = new Error('deregister failed');
+    const app = new Application(engine).onStopping(() => {
+      throw failure;
+    });
+    await app.start();
+    engine.failStop = new Error('close failed');
+
+    const error: unknown = await app.stop().catch((e: unknown) => e);
+    expect(error).toMatchObject({
+      cause: engine.failStop,
+      errors: [engine.failStop, failure],
+    });
+    engine.failStop = undefined;
+    await app.stop();
+    expect(engine.listening).toBe(false);
+  });
+
   it('refuses hooks once started', async () => {
     const engine = new FakeEngine();
     await using app = new Application(engine);
@@ -331,11 +354,7 @@ describe('Stop timeout', () => {
 
 describe('A failed start', () => {
   it('logs an error while cleaning up, and rejects with its own', async () => {
-    const logged: unknown[][] = [];
-    const log = {
-      ...quietLog(),
-      error: (...args: unknown[]) => logged.push(args),
-    };
+    const log = testLogger();
     const failure = new Error('flush failed');
     const app = new Application(new FakeEngine(), { log })
       .onStart(() => {
@@ -345,8 +364,12 @@ describe('A failed start', () => {
         throw failure;
       });
     await expect(app.start()).rejects.toThrow('no database');
-    expect(logged).toEqual([
-      [{ err: failure }, 'Stopping after a failed start failed'],
+    expect(log.entries).toEqual([
+      {
+        level: 'error',
+        message: 'Stopping after a failed start failed',
+        fields: { err: failure },
+      },
     ]);
   });
 });
@@ -394,20 +417,15 @@ describe('stop called by a hook', () => {
 
   it('still waits for start when called from outside the hook', async () => {
     const engine = new FakeEngine();
-    let finish = (): void => undefined;
-    const app = new Application(engine).onReady(
-      () =>
-        new Promise<void>((resolve) => {
-          finish = resolve;
-        }),
-    );
+    const hook = Promise.withResolvers<undefined>();
+    const app = new Application(engine).onReady(() => hook.promise);
     const starting = app.start();
     await vi.waitFor(() => {
       expect(engine.listening).toBe(true);
     });
     const stopping = app.stop();
     expect(engine.listening).toBe(true);
-    finish();
+    hook.resolve(undefined);
     await starting;
     await stopping;
     expect(engine.listening).toBe(false);
@@ -457,10 +475,12 @@ describe('app.stopSignal', () => {
   it('answers 503 for a request whose work it cut short', async () => {
     const engine = new FakeEngine();
     const log = testLogger();
+    const entered = Promise.withResolvers<undefined>();
     const app = new Application(engine, { log });
     app.group('/api', (group) => {
       group.get('/wait', ({ scope }) => {
         const signal = scope.get(StopSignalKey);
+        entered.resolve(undefined);
         return new Promise((_resolve, reject) => {
           signal.addEventListener('abort', () => {
             reject(signal.reason as Error);
@@ -473,9 +493,9 @@ describe('app.stopSignal', () => {
     });
     await app.start();
     const waiting = engine.send('GET', '/api/wait');
-    await new Promise((resolve) => setTimeout(resolve, 5));
+    await entered.promise;
     await app.stop();
     expect((await waiting).status).toBe(503);
-    expect(log.entries.filter(({ level }) => level === 'error')).toEqual([]);
+    expect(log.lines('error')).toEqual([]);
   });
 });

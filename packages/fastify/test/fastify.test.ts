@@ -1,4 +1,5 @@
 import { Readable } from 'node:stream';
+import { setTimeout as sleep } from 'node:timers/promises';
 import { describe, expect, expectTypeOf, it } from 'vitest';
 import {
   inject,
@@ -32,8 +33,7 @@ function make(options?: FastifyEngineOptions) {
 }
 
 /** A pause, as an async hook has. */
-const pause = (): Promise<void> =>
-  new Promise((resolve) => setTimeout(resolve, 5));
+const pause = (): Promise<void> => sleep(5);
 
 describe('FastifyEngine', () => {
   it('serves routes, with the request and reply in the scope', async () => {

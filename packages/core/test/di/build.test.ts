@@ -203,23 +203,14 @@ describe('Build', () => {
   });
 
   it('stops with DisposedError when the container is disposed meanwhile', async () => {
-    let release: () => void = () => undefined;
+    const slow = Promise.withResolvers<number>();
     const later = vi.fn(() => 1);
     const container = new Container()
-      .factory(
-        key('slow'),
-        () =>
-          new Promise<number>((resolve) => {
-            release = () => {
-              resolve(1);
-            };
-          }),
-        { lifetime: 'singleton' },
-      )
+      .factory(key('slow'), () => slow.promise)
       .factory(key('later'), later);
     const validation = container.build();
     const disposal = container.dispose();
-    release();
+    slow.resolve(1);
     await expect(validation).rejects.toBeInstanceOf(DisposedError);
     await disposal;
     expect(later).not.toHaveBeenCalled();
