@@ -163,5 +163,5 @@ try {
 An entry can be a `factory` too, so it gets its own dependencies. See [Registering services](di/registration.md) for
 the other options.
 
-A module function's parameter is `ApplicationSetup` (or `ApplicationSetup<ExpressEngine>`), for helpers that take the
-app a module was given.
+A module function's parameter is an `ApplicationSetup`: type a helper's argument with it to hand on the app a module was
+given.

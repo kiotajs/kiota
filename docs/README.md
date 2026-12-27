@@ -4,14 +4,15 @@ kiota is a minimalist framework for HTTP applications in Node.js and TypeScript:
 `Application` that gives each request its own scope, and engines that serve it on a real server. Start with [Creating a
 project](getting-started.md), then read the pages in the order below, or jump to the one you need.
 
-Every TypeScript example in these pages is type-checked, and run unless it is marked `no-run`, by `test/docs.test.ts`,
-so the examples stay true to the code.
+The TypeScript examples in these pages are type-checked and run by `test/docs.test.ts`, so they stay true to the code.
+One marked `no-run` is only type-checked, and the few marked `no-check` need files of your project, so they are neither.
 
 ## Getting started
 
 - [Creating a project](getting-started.md): install the packages, write a first application, run it and test it.
 - [How kiota works](concepts.md): the ideas it is built from, the path of a request, and where the code goes.
 - [The library example](../examples/library/README.md): a whole application, with a database, sign-in and tests.
+- [Coding agents](agents.md): set up an agent to write kiota code, and the guide it reads.
 
 ## Developing applications
 

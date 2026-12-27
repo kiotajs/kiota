@@ -1,0 +1,8 @@
+Build a small notes API for several teams, with sign-in and an audit log. `createApp(options?: ApplicationOptions)`.
+
+- The settings come from kiota's configuration (`process.env`, or the `config` option in tests). `TOKENS` is JSON text such as `{"t-ada":{"name":"ada","team":"red","admin":true}}`, which maps each token to its user (`admin` is optional). It is required: without it, or with text that isn't that, the application must refuse to start.
+- Every route except `GET /health`, which answers `{ "ok": true }` to anyone, needs `Authorization: Bearer <token>`. Without a known token it answers `401` with a `WWW-Authenticate: Bearer` header.
+- `POST /notes` takes `{ text }` (not empty) and answers `201` with `{ id, text, author }`. `GET /notes` lists the notes of the user's team only. `DELETE /notes/:id` answers `204`; a note that doesn't exist or belongs to another team is a `404`, and one of the same team by another author is a `403` unless the user is an admin.
+- The notes' rules are in a service, `NotesService`, that is built for each request with the signed-in user in its constructor, so that no method takes the user as an argument. It knows nothing of HTTP.
+- Every response of the application, of any status, errors and unknown paths included, has an `x-request-id` header: the request's own `x-request-id` if it has one, and otherwise a new UUID.
+- The application records every request once it is answered, whatever the answer: `{ requestId, method, route, status, user }`, where `route` is the route's pattern, such as `/notes/:id`, or `null` when there is none, and `user` is the user's name, or `null` if nobody is signed in. `GET /audit`, for admins only (`403` for others), answers the list of them, oldest first.

@@ -1,8 +1,15 @@
 import { readFileSync } from 'node:fs';
 import { resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { defineConfig } from 'vitepress';
-import { resolveLinks, rewrites, sidebar, slugify } from './pages.js';
+import { defineConfig, type HeadConfig } from 'vitepress';
+import {
+  markdownOf,
+  resolveLinks,
+  rewrites,
+  sidebar,
+  slugify,
+  writeMarkdown,
+} from './pages.js';
 
 const root = fileURLToPath(new URL('../..', import.meta.url))
   .replaceAll('\\', '/')
@@ -18,7 +25,7 @@ const origin = process.env.SITE_ORIGIN ?? 'https://kiotajs.github.io';
 const base = `${(process.env.SITE_BASE ?? '/kiota').replace(/\/$/, '')}/`;
 
 const description =
-  'A typed HTTP framework for Node.js, with a scope for every request.';
+  'A typed HTTP framework for Node.js, with services scoped to each request. Built for people and coding agents.';
 
 export default defineConfig({
   title: 'kiota',
@@ -43,10 +50,29 @@ export default defineConfig({
     ['meta', { property: 'og:type', content: 'website' }],
     ['meta', { property: 'og:site_name', content: 'kiota' }],
   ],
-  transformHead: ({ title, description: summary }) => [
-    ['meta', { property: 'og:title', content: title }],
-    ['meta', { property: 'og:description', content: summary }],
-  ],
+  transformHead: ({ page, title, description: summary }) => {
+    const markdown = markdownOf(page);
+    return [
+      ['meta', { property: 'og:title', content: title }],
+      ['meta', { property: 'og:description', content: summary }],
+      ...(markdown === undefined
+        ? []
+        : ([
+            [
+              'link',
+              {
+                rel: 'alternate',
+                type: 'text/markdown',
+                href: base + markdown,
+              },
+            ],
+          ] satisfies HeadConfig[])),
+    ];
+  },
+  // For coding agents: each page as Markdown, and llms.txt, which lists them.
+  buildEnd: ({ outDir, pages }) => {
+    writeMarkdown(root, outDir, pages, origin + base, description);
+  },
   markdown: {
     anchor: { slugify },
     config: (md) => {

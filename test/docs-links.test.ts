@@ -9,6 +9,9 @@ const home = 'https://github.com/kiotajs/kiota/blob/main/';
 /** The website, whose pages are those in docs/ (see website/). */
 const website = 'https://kiotajs.github.io/kiota/';
 
+/** Made as the website is built (see website/.vitepress/pages.ts), from no page. */
+const generated = [`${website}llms.txt`];
+
 /** The file in docs/ that a page of the website is made from. */
 function sourceOf(url: string): string {
   const [path = '', anchor] = url.slice(website.length).split('#');
@@ -48,8 +51,12 @@ it('Links in the documentation lead to a page and a heading that exist', () => {
   const broken = pages.flatMap((page) =>
     Array.from(
       textOf(join(root, page)).matchAll(/\]\(([^)\s]+)\)/g),
-      ([, link = '']) => (link.startsWith(website) ? sourceOf(link) : link),
+      ([, link = '']) =>
+        link.startsWith(website) && !generated.includes(link)
+          ? sourceOf(link)
+          : link,
     )
+      .filter((link) => !generated.includes(link))
       .filter((link) => link.startsWith(home) || !/^[a-z]+:/.test(link))
       .filter((link) => {
         const [path = '', anchor] = link.replace(home, `${root}/`).split('#');

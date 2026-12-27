@@ -94,15 +94,11 @@ Work that takes the signal, such as `fetch(url, { signal: app.stopSignal })`, re
 A module can run code as the app starts and stops:
 
 - `app.onStart(hook)` runs once the [configuration](configuration.md) is read, the container built and the routes
-  prepared, and before the engine listens, so no request arrives until it is done: warm a cache, run
-  migrations, start a background job, or set the engine up from configuration, such as Express middleware whose
-  options come from config ([CORS origins](recipes.md#origins-from-configuration), say; `ExpressEngine` adds the
-  routes as it starts listening, so that middleware still runs first; Express error handlers, which must come after the
-  routes, go in `onReady`) or a Fastify plugin. Hooks run in the order they were added and may
-  be async. If one throws, the app doesn't start.
-- `app.onStopped(hook)` runs when the app stops, after the engine has stopped (no request is running) and before the
-  container is disposed (services still work): stop the job, flush a buffer. Hooks run in reverse order, so the last one
-  started stops first. One that throws doesn't stop the others or the disposal; `stop` rethrows its error.
+  prepared, and before the engine listens, so no request arrives until it is done: warm a cache, run migrations or start a
+  background job. It is also the place to set the engine up from configuration, such as a Fastify plugin or Express
+  middleware ([CORS origins](recipes.md#origins-from-configuration), say): the routes are added after it. Express error
+  handlers must come after the routes, so they go in `onReady`. Hooks run in the order they were added and may be async.
+  If one throws, the app doesn't start.
 - `app.onReady(hook)` runs once the engine listens, with its address (`{ host, port, url }`): register with service
   discovery, mark the app ready. Requests may already be arriving. Hooks run in the order they were added; if one
   throws, the app stops and `start` rejects. To stop the app from a start or ready hook, throw: `stop` rejects there,
@@ -111,6 +107,9 @@ A module can run code as the app starts and stops:
   served: mark the app not ready and give load balancers time to notice before the engine stops taking connections.
   Hooks run in reverse order; one that throws doesn't stop the shutdown, and `stop` rethrows its error. A retried
   `stop` doesn't run them again.
+- `app.onStopped(hook)` runs when the app stops, after the engine has stopped (no request is running) and before the
+  container is disposed (services still work): stop the job, flush a buffer. Hooks run in reverse order, so the last one
+  started stops first. One that throws doesn't stop the others or the disposal; `stop` rethrows its error.
 
 Don't wait for `app.stop()` in a stopping or stopped hook: it waits for the hook, so it rejects there. Nor in a request's
 handler, where it waits for that very request to finish: call it without `await`.
