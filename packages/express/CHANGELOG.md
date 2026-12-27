@@ -1,5 +1,13 @@
 # @kiotajs/express
 
+## 0.16.1
+
+### Patch Changes
+
+- [#85](https://github.com/kiotajs/kiota/pull/85) [`94dc337`](https://github.com/kiotajs/kiota/commit/94dc337c36630dc9d5fe8f2453ff6a14e00f2839) Thanks [@augusito](https://github.com/augusito)! - The packages' READMEs show kiota's logo, an egg in a nest. Your code needs no change for this.
+- Updated dependencies [[`94dc337`](https://github.com/kiotajs/kiota/commit/94dc337c36630dc9d5fe8f2453ff6a14e00f2839)]:
+  - @kiotajs/core@0.16.1
+
 ## 0.16.0
 
 ### Minor Changes
