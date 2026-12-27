@@ -4,7 +4,7 @@
 [![npm](https://img.shields.io/npm/v/@kiotajs/core)](https://www.npmjs.com/package/@kiotajs/core) [![License:
 MIT](https://img.shields.io/badge/license-MIT-blue)](LICENSE)
 
-_Typed HTTP applications for Node.js, with a scope for every request._
+_A typed HTTP framework for Node.js, with services scoped to each request. Built for people and coding agents._
 
 **[Read the documentation](https://kiotajs.github.io/kiota/)**
 
