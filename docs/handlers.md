@@ -254,7 +254,10 @@ const app = new Application(new TestEngine()).get(
 try {
   await app.start();
 } catch (error) {
-  console.log((error as Error).message); // Routes use services that are not registered: ProductService.
+  console.log((error as Error).message);
+  // Routes use services that are not registered:
+  //   - ProductService, for GET /products
+  // Register each in the container. ...
 }
 ```
 

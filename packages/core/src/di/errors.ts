@@ -41,13 +41,18 @@ export class NotRegisteredError extends ContainerError {
     sites?: RegistrationSites,
     /** The singleton that asked for `key`, when the resolution ran in one. */
     singleton?: Key,
+    /** Whether `key` is one that scopes were to provide (`BuildOptions.scopeKeys`), and this one didn't. */
+    scopeValue = false,
   ) {
     super(
       `No service is registered for ${describeKey(key)}` +
         (path.length > 0 ? ` (while resolving ${formatPath(path)}).` : '.') +
         (singleton === undefined
           ? ''
-          : ` If ${describeKey(key)} is a value each scope provides (scope.value), ${describeKey(singleton)} can't see it, since it is a singleton: register ${describeKey(singleton)} as scoped.`),
+          : ` If ${describeKey(key)} is a value each scope provides (scope.value), ${describeKey(singleton)} can't see it, since it is a singleton: register ${describeKey(singleton)} as scoped.`) +
+        (scopeValue
+          ? ` It was declared as a value that scopes provide, but nothing gave it to this scope: call scope.value for it first, such as in an interceptor that runs before what needs it.`
+          : ''),
       { sites },
     );
   }

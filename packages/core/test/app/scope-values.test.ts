@@ -100,4 +100,23 @@ describe('Scope values declared in a group', () => {
     app.container.class(Profile, [User], { lifetime: 'scoped' });
     await expect(app.start()).rejects.toThrow(ContainerBuildError);
   });
+
+  it('are named in the error of a request nothing gave one to', async () => {
+    const engine = new FakeEngine();
+    await using app = new Application(engine)
+      .declareScopeValue(User)
+      .get('/', whoami);
+    await app.start();
+    await expect(engine.send('GET', '/')).rejects.toThrow(
+      'No service is registered for Token(User). It was declared as a value that scopes provide, but nothing gave it to this scope: call scope.value for it first',
+    );
+  });
+
+  it('are suggested for a key nothing provides, with the routes that need it', async () => {
+    const app = new Application(new FakeEngine()).intercept(signIn);
+    for (const path of ['/a', '/b', '/c', '/d', '/e']) app.get(path, whoami);
+    await expect(app.start()).rejects.toThrow(
+      /- Token\(User\), for GET \/a, GET \/b, GET \/c and 2 more\n.*declareScopeValue/,
+    );
+  });
 });

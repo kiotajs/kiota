@@ -125,7 +125,7 @@ describe('Handlers and interceptors as services', () => {
 
     await expect(app.start()).rejects.toThrow(
       new ApplicationError(
-        'Routes use services that are not registered: Missing, Token(missing-handler), AlsoMissing.',
+        `Routes use services that are not registered:\n  - Missing, for GET /\n  - Token(missing-handler), for GET /token\n  - AlsoMissing, for GET /token\nRegister each in the container. If an interceptor gives one to the request's scope (scope.value), declare its key with declareScopeValue where you add the interceptor.`,
       ),
     );
     expect(engine.events).toEqual([]);
@@ -485,7 +485,7 @@ describe('Handler and interceptor targets', () => {
 
     await expect(app.start()).rejects.toThrow(
       new ApplicationError(
-        'Routes use services that are not registered: Missing.',
+        `Routes use services that are not registered:\n  - Missing, for an interceptor of the app\nRegister each in the container. If an interceptor gives one to the request's scope (scope.value), declare its key with declareScopeValue where you add the interceptor.`,
       ),
     );
     expect(engine.events).toEqual([]);
@@ -502,7 +502,7 @@ describe('Handler and interceptor targets', () => {
 
     await expect(app.start()).rejects.toThrow(
       new ApplicationError(
-        'Routes use services that are not registered: FieldHandler.',
+        `Routes use services that are not registered:\n  - FieldHandler, for GET /\nRegister each in the container. If an interceptor gives one to the request's scope (scope.value), declare its key with declareScopeValue where you add the interceptor.`,
       ),
     );
   });

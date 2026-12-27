@@ -70,6 +70,7 @@ export class Resolution {
         keysOf(path),
         sitesOf(path),
         scope === undefined ? innermostSingleton(path) : undefined,
+        scope !== undefined && this.registry.scopeKeys.has(key),
       );
     }
     if (registration.kind === 'multi') {

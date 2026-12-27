@@ -125,7 +125,8 @@ export function assertKeysProvided(
   always: readonly Key[],
   declared: ReadonlySet<Key>,
 ): void {
-  const missing = new Set<string>();
+  /** Each key nothing provides, with what needs it. */
+  const missing = new Map<Key, Set<string>>();
   const elsewhere = new Set<string>();
   const check = (
     value: unknown,
@@ -136,7 +137,10 @@ export function assertKeysProvided(
       value instanceof ServiceRef ? [value.key] : injectedKeys(value);
     for (const key of keys) {
       const lacking = container.unregistered(key, provided);
-      if (lacking.has(key) && !declared.has(key)) missing.add(describeKey(key));
+      if (lacking.has(key) && !declared.has(key)) {
+        const users = missing.get(key) ?? new Set();
+        missing.set(key, users.add(user));
+      }
       for (const one of lacking) {
         if (!declared.has(one)) continue;
         const through = one === key ? '' : ` (for ${describeKey(key)})`;
@@ -166,7 +170,7 @@ export function assertKeysProvided(
       for (const interceptor of list) check(interceptor, here, user);
     });
   };
-  checkAll('An interceptor of the app', app.scopeKeys, app.interceptors);
+  checkAll(APP_INTERCEPTOR, app.scopeKeys, app.interceptors);
   for (const { method, path, handler, interceptors, scopeKeys } of routes) {
     // The app's own interceptors are checked above.
     const own = interceptors.map((list, level) => (level === 0 ? [] : list));
@@ -174,7 +178,7 @@ export function assertKeysProvided(
   }
   if (missing.size > 0) {
     throw new ApplicationError(
-      `Routes use services that are not registered: ${[...missing].join(', ')}.`,
+      `Routes use services that are not registered:\n${[...missing].map(([key, users]) => `  - ${describeKey(key)}, for ${some(users)}\n`).join('')}Register each in the container. If an interceptor gives one to the request's scope (scope.value), declare its key with declareScopeValue where you add the interceptor.`,
     );
   }
   if (elsewhere.size > 0) {
@@ -182,4 +186,15 @@ export function assertKeysProvided(
       `Scope values are used where no interceptor provides them:\n${[...elsewhere].map((line) => `  - ${line}\n`).join('')}Each is declared with declareScopeValue in a group, which counts for that group's routes only. Move the route into the group, or add the interceptor and the declaration where both apply.`,
     );
   }
+}
+
+const APP_INTERCEPTOR = 'An interceptor of the app';
+
+/** The first few of `users`, and how many more there are. */
+function some(users: ReadonlySet<string>): string {
+  const names = [...users].map((user) =>
+    user === APP_INTERCEPTOR ? 'an interceptor of the app' : user,
+  );
+  const more = names.length - 3;
+  return `${names.slice(0, 3).join(', ')}${more > 0 ? ` and ${String(more)} more` : ''}`;
 }
