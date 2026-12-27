@@ -127,8 +127,8 @@ export function writeMarkdown(
 
 > ${summary}
 
-These pages describe the latest release. An application has those of the version it uses in
-\`node_modules/@kiotajs/core/dist/docs/\`.
+These pages describe the latest release. For an older one, read \`docs/\` at its tag on GitHub, such as
+https://github.com/kiotajs/kiota/tree/@kiotajs/core@0.15.0/docs.
 ${absoluteLinks(groups, 'docs/README.md', url)}`,
   );
 }

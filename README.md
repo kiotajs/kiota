@@ -31,8 +31,8 @@ TypeScript, with the following features:
 - **[Testing without a server](docs/testing.md)** with the in-memory `TestEngine`, or over real HTTP with `testClient`.
 - **[A dependency injection container](docs/di/README.md)** with typed keys, singleton, scoped and transient lifetimes,
   async factories and ordered disposal, which also works on its own.
-- **[Built for people and coding agents](docs/agents.md).** Both work from the same documentation, which comes with the
-  package, for the version you have installed. The types and the checks at start tell either of them what is wrong.
+- **[Built for people and coding agents](docs/agents.md).** Both work from the same documentation, which the website also
+  has as Markdown. The types and the checks at start tell either of them what is wrong.
 
 There are no decorators, no reflection metadata and no code generation: services are plain classes, and modules are
 plain functions that register them. kiota leaves the choices to you. Bring the schema library you prefer, and serve the
@@ -140,12 +140,11 @@ Put this in your application's `AGENTS.md`, or the file your agent reads instead
 
 ```md
 This application is built with kiota (the `@kiotajs/*` packages). Before you write or change kiota code, read
-`node_modules/@kiotajs/core/dist/docs/agents.md`. When you are done, run the type checker and the tests.
+https://kiotajs.github.io/kiota/agents.md. When you are done, run the type checker and the tests.
 ```
 
-That guide has the rules, the common mistakes, and which page to read for each task. The library example comes with the
-package too, as a whole application to take patterns from. An agent that can't read `node_modules` can start from
-[`llms.txt`](https://kiotajs.github.io/kiota/llms.txt).
+That guide has the rules, the common mistakes, and which page to read for each task.
+[`llms.txt`](https://kiotajs.github.io/kiota/llms.txt) lists every page as Markdown.
 
 We gave Claude four applications to build, 16 runs in all, and every one passed tests it hadn't seen. It did so with and
 without the guide, which changed how the code was laid out: [the results](benchmarks/agents/README.md) have the details.

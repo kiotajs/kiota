@@ -43,7 +43,7 @@ features:
     link: /testing
     linkText: Testing
   - title: Works with coding agents
-    details: The docs come with the package, and the types and start checks catch mistakes. In our tests, Claude built 16 working apps out of 16.
+    details: The docs have a guide for agents, and the types and start checks catch mistakes. In our tests, Claude built 16 working apps out of 16.
     link: /agents
     linkText: Coding agents
 ---

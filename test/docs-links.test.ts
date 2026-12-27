@@ -1,5 +1,5 @@
 import { existsSync, globSync, readFileSync } from 'node:fs';
-import { dirname, join, relative, resolve } from 'node:path';
+import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { expect, it } from 'vitest';
 
@@ -68,23 +68,4 @@ it('Links in the documentation lead to a page and a heading that exist', () => {
       .map((link) => `${page}: ${link}`),
   );
   expect(broken).toEqual([]);
-});
-
-it('The pages link only to each other and the example by a path, since the core package ships no other file', () => {
-  const pages = globSync('docs/**/*.md', { cwd: root });
-  const outside = pages.flatMap((page) =>
-    Array.from(
-      textOf(join(root, page)).matchAll(/\]\(([^)\s#]+)[^)]*\)/g),
-      ([, link = '']) => link,
-    )
-      .filter((link) => !/^[a-z]+:/.test(link))
-      .filter(
-        (link) =>
-          !/^(docs|examples\/library)\//.test(
-            relative(root, resolve(root, dirname(page), link)),
-          ),
-      )
-      .map((link) => `${page}: ${link}`),
-  );
-  expect(outside).toEqual([]);
 });

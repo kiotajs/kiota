@@ -14,7 +14,7 @@ pnpm run check
 
 | Script                    | What it does                                                                      |
 | ------------------------- | --------------------------------------------------------------------------------- |
-| `pnpm run build`          | Build every package's `dist/`, and copy the docs into the core's                  |
+| `pnpm run build`          | Build every package's `dist/`                                                     |
 | `pnpm run typecheck`      | Type-check sources, tests and config                                              |
 | `pnpm run lint`           | Lint with ESLint and typescript-eslint                                            |
 | `pnpm run format`         | Format with Prettier                                                              |
@@ -108,10 +108,8 @@ with `await using`.
 - `website/`: the documentation website, made by [VitePress](https://vitepress.dev) from the same files in `docs/`.
   `index.md` is its home page. Its sidebar is read from `docs/README.md`, so a new page goes there. Links stay as GitHub
   needs them: `.vitepress/pages.ts` turns them into the website's, and links to code into links to GitHub. It also writes
-  each page as Markdown (`/routing.md`) and `llms.txt`, for coding agents
-- `scripts/package-docs.mjs`: copies `docs/` and the library example into `packages/core/dist/`, so that they are published
-  with the core. So a page in `docs/` links by a path only to other pages and the example. `docs/agents.md` is the guide
-  that coding agents read first: update it when a change to the API makes it wrong
+  each page as Markdown (`/routing.md`) and `llms.txt`, for coding agents. `docs/agents.md` is the guide that they read
+  first: update it when a change to the API makes it wrong
 - `benchmarks/`: `pnpm run bench` times requests through `TestEngine` and lookups in the container, and
   `pnpm run bench:server` measures what a request over HTTP costs each engine, beside its framework alone. Run them
   before and after a change to the request path. They aren't part of CI, whose machines are too noisy.

@@ -34,7 +34,7 @@ npm install --save-dev @kiotajs/testing typescript @types/node @types/express vi
 ```
 
 The `@kiotajs` packages share one version and are released together, so keep them on the same version. [The
-README](https://github.com/kiotajs/kiota/blob/main/README.md#install) lists them all.
+README](../README.md#install) lists them all.
 
 ## Configure TypeScript
 

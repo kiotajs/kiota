@@ -3,9 +3,8 @@
 > **Packages:** every `@kiotajs` package
 
 This page is for coding agents, such as Claude Code, Codex or Cursor, and for whoever sets one up. Agents have seen
-little kiota code, and some of what they have seen uses an API that has changed since. So have them read the
-documentation of the version the application uses, which `@kiotajs/core` brings with it, in
-`node_modules/@kiotajs/core/dist/docs/`.
+little kiota code, and some of what they have seen uses an API that has changed since. So have them read this
+documentation first.
 
 ## Set up a project
 
@@ -18,16 +17,17 @@ Put these lines in the `AGENTS.md` at the root of your application, or in the fi
 This application is built with kiota (the `@kiotajs/*` packages). Its API is probably not what you remember, so don't
 write it from memory:
 
-- Before you write or change kiota code, read `node_modules/@kiotajs/core/dist/docs/agents.md`. It has the rules, the
-  common mistakes, and which page to read for each task.
-- `node_modules/@kiotajs/core/dist/examples/library/` is a whole application to take patterns from.
+- Before you write or change kiota code, read https://kiotajs.github.io/kiota/agents.md. It has the rules, the common
+  mistakes, and which page to read for each task.
+- https://github.com/kiotajs/kiota/tree/main/examples/library is a whole application to take patterns from.
 - When you are done, run the type checker and the tests. kiota finds many mistakes in the types, and others as the
   application starts, so have a test that starts it.
 ```
 
-An agent that can't read `node_modules` finds the same pages on the website, for the latest release:
-[`llms.txt`](https://kiotajs.github.io/kiota/llms.txt) lists them, and each page is there as Markdown too, at its address
-with `.md`.
+The website has every page as Markdown too, at its address with `.md`, and
+[`llms.txt`](https://kiotajs.github.io/kiota/llms.txt) lists them. It describes the latest release. If your application
+stays on an older one, use the pages of its tag on GitHub in those lines, such as
+`https://github.com/kiotajs/kiota/tree/@kiotajs/core@0.15.0/docs`.
 
 The rest of this page is the guide those lines point to. We [measured what it
 changes](https://github.com/kiotajs/kiota/blob/main/benchmarks/agents/README.md): agents built working applications with
@@ -169,7 +169,7 @@ try {
 
 ## Which page to read
 
-The pages are in this folder. Read the ones for your task whole: their examples are all run by kiota's tests, so they
+Read the pages for your task whole: their examples are all run by kiota's tests, so they
 work as they are.
 
 | To do this                                              | Read                                                                               |

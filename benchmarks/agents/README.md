@@ -6,8 +6,8 @@ has the tasks and the tests that we measured it with, and what came out.
 ## Results
 
 2026-12-27, kiota 0.15.0. Each agent got one task and an empty project with kiota installed. Half of them also had what
-[Coding agents](../../docs/agents.md) sets up: the documentation in the package, and the lines in `AGENTS.md`. Then tests
-the agent never saw ran against its application.
+[Coding agents](../../docs/agents.md) sets up: the documentation, and the lines in `AGENTS.md`. Then tests the agent never
+saw ran against its application.
 
 |                                      | Without the guide | With the guide |
 | ------------------------------------ | ----------------- | -------------- |
@@ -27,6 +27,8 @@ What this doesn't show:
   company's model was tried.
 - Every run passed, so the tasks are too easy to tell the two sides apart on correctness. Harder ones, or changes to a
   large application, may differ.
+- The agents read the documentation from a folder in `node_modules`. The lines now lead to the website, which we haven't
+  measured.
 - We chose the last two rows after reading the code, not before.
 - The agents were told to read `AGENTS.md`, since they didn't start in the project's folder, where a coding tool would
   load it by itself.
@@ -39,8 +41,7 @@ What this doesn't show:
    install `@kiotajs/core`, `@kiotajs/openapi`, `@kiotajs/testing`, `zod`, `vitest`, `typescript` and `@types/node`. Add
    the scripts `typecheck` (`tsc --noEmit`) and `test` (`vitest run`).
 2. Write an `AGENTS.md` that says how to run both. For the side with the guide, add the lines from
-   [Coding agents](../../docs/agents.md#set-up-a-project). For the side without it, delete `docs` and `examples` from
-   `node_modules/@kiotajs/core/dist/`.
+   [Coding agents](../../docs/agents.md#set-up-a-project).
 3. Give an agent [`tasks/common.md`](tasks/common.md) and one task. For the checkout, copy
    [`tasks/checkout-db.ts`](tasks/checkout-db.ts) to `src/db.ts` first.
 4. When it is done, copy the task's file from `tests/` into the project's `test/`, and run it with Vitest.
