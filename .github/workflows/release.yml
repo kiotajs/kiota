@@ -30,14 +30,14 @@ jobs:
       mode: ${{ steps.mode.outputs.mode }}
       publish-plan: ${{ steps.mode.outputs.publish-plan-artifact-id }}
     steps:
-      - uses: actions/checkout@v6
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
         with:
           persist-credentials: false
-      - uses: actions/setup-node@v6
+      - uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38 # v6
         with:
           node-version: '26'
           package-manager-cache: false
-      - uses: pnpm/action-setup@v6
+      - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6
         with:
           cache: true
       - run: pnpm install --frozen-lockfile
@@ -55,14 +55,14 @@ jobs:
       contents: write # the version commit
       pull-requests: write # the "Version packages" pull request
     steps:
-      - uses: actions/checkout@v6
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
         with:
           persist-credentials: false
-      - uses: actions/setup-node@v6
+      - uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38 # v6
         with:
           node-version: '26'
           package-manager-cache: false
-      - uses: pnpm/action-setup@v6
+      - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6
       - run: pnpm install --frozen-lockfile --ignore-scripts
       - uses: changesets/action/version@v2
         with:
@@ -78,14 +78,14 @@ jobs:
     outputs:
       tarballs: ${{ steps.pack.outputs.pack-dir-artifact-id }}
     steps:
-      - uses: actions/checkout@v6
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
         with:
           persist-credentials: false
-      - uses: actions/setup-node@v6
+      - uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38 # v6
         with:
           node-version: '26'
           package-manager-cache: false
-      - uses: pnpm/action-setup@v6
+      - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6
       - run: pnpm install --frozen-lockfile
       - run: pnpm run build
       - uses: changesets/action/pack@v2
@@ -100,14 +100,14 @@ jobs:
       contents: write # tags and GitHub releases
       id-token: write # npm trusted publishing and provenance
     steps:
-      - uses: actions/checkout@v6
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
         with:
           persist-credentials: false
-      - uses: actions/setup-node@v6
+      - uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38 # v6
         with:
           node-version: '26'
           package-manager-cache: false
-      - uses: pnpm/action-setup@v6
+      - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6
       # For Changesets alone, which publishes the tarballs as they are.
       - run: pnpm install --frozen-lockfile --ignore-scripts
       - uses: changesets/action/publish@v2
