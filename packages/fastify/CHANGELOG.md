@@ -1,5 +1,12 @@
 # @kiotajs/fastify
 
+## 0.17.0
+
+### Patch Changes
+
+- Updated dependencies [[`a4c8b76`](https://github.com/kiotajs/kiota/commit/a4c8b76d3de77744b5af07e7c6e5a974f8d32c9c), [`2bda4e1`](https://github.com/kiotajs/kiota/commit/2bda4e1bef1ed554c694872524111c095c62a94c), [`2bda4e1`](https://github.com/kiotajs/kiota/commit/2bda4e1bef1ed554c694872524111c095c62a94c), [`3673492`](https://github.com/kiotajs/kiota/commit/3673492a0fe75aa737861e181e07c78c7fc784dd), [`2bda4e1`](https://github.com/kiotajs/kiota/commit/2bda4e1bef1ed554c694872524111c095c62a94c)]:
+  - @kiotajs/core@0.17.0
+
 ## 0.16.1
 
 ### Patch Changes
