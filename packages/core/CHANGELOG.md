@@ -1,5 +1,23 @@
 # @kiotajs/core
 
+## 0.17.0
+
+### Minor Changes
+
+- [#92](https://github.com/kiotajs/kiota/pull/92) [`a4c8b76`](https://github.com/kiotajs/kiota/commit/a4c8b76d3de77744b5af07e7c6e5a974f8d32c9c) Thanks [@augusito](https://github.com/augusito)! - **Breaking:** a route that documents a success status must answer with one it documents. A handler that returned a plain value (a `200`) where the route documents only `201` used to send every field unchecked. It no longer compiles, and at run time it is a response mismatch, which `onResponseMismatch` handles. Return `reply(201, body)`, or add the status to `responses`. A route with a `default` response is checked against that instead, and sent with its `contentType`. `ResponseValidationError` has the documented statuses as `documented`.
+
+  The type error of a handler whose body doesn't fit now names each wrong field, such as `"cart.total: is missing"`, and a body whose fields are all optional is checked too.
+
+### Patch Changes
+
+- [#95](https://github.com/kiotajs/kiota/pull/95) [`2bda4e1`](https://github.com/kiotajs/kiota/commit/2bda4e1bef1ed554c694872524111c095c62a94c) Thanks [@augusito](https://github.com/augusito)! - A scoped factory with a `dispose` hook that gets its object from a pool, such as `pool.connect()`, gives it back each time. Only the first scope that got an object disposed it, so later requests never returned it and the pool ran out.
+
+- [#95](https://github.com/kiotajs/kiota/pull/95) [`2bda4e1`](https://github.com/kiotajs/kiota/commit/2bda4e1bef1ed554c694872524111c095c62a94c) Thanks [@augusito](https://github.com/augusito)! - An interceptor that passes on a `Proxy` of the call is heard on routes with a `body`, `query` or `params` schema too: the handler got the request's own `headers`, `query`, `client` and `signal`, and not what the proxy gives.
+
+- [#92](https://github.com/kiotajs/kiota/pull/92) [`3673492`](https://github.com/kiotajs/kiota/commit/3673492a0fe75aa737861e181e07c78c7fc784dd) Thanks [@augusito](https://github.com/augusito)! - Clearer errors for scope values: `start` names the routes that need a service nothing registers, and suggests `declareScopeValue`; and a request that needs a declared value nothing set says so.
+
+- [#95](https://github.com/kiotajs/kiota/pull/95) [`2bda4e1`](https://github.com/kiotajs/kiota/commit/2bda4e1bef1ed554c694872524111c095c62a94c) Thanks [@augusito](https://github.com/augusito)! - A handler that isn't async and returns one of several things, such as an `HttpError` or a body, now compiles on a route with `responses`. Some correct ones were refused and some wrong ones missed: each thing it may return is checked on its own now, as for an async handler.
+
 ## 0.16.1
 
 ### Patch Changes
