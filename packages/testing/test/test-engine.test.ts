@@ -99,6 +99,18 @@ describe('TestEngine', () => {
     await app.stop();
   });
 
+  it('refuses json that JSON can’t hold, rather than send no body', async () => {
+    const { engine, app } = await started((setup) => {
+      setup.post('/', () => 'ok');
+    });
+    for (const json of [() => ({ a: 1 }), { toJSON: () => undefined }]) {
+      await expect(engine.post('/', { json })).rejects.toThrow(
+        /JSON can't hold/,
+      );
+    }
+    await app.stop();
+  });
+
   it('answers unmatched requests with the 404 or 405', async () => {
     await using ctx = await started();
     const { engine } = ctx;

@@ -485,6 +485,39 @@ describe('Response validation', () => {
     expect(await typeOf('/error')).toMatch(/^application\/json/);
   });
 
+  it('gives bytes and streams the type of a default only when it has no schema', async () => {
+    const engine = new FakeEngine();
+    const contentType = 'application/pdf';
+    const checked = { 201: Id, default: { schema: Id, contentType } };
+    const described = { 201: Id, default: { contentType } };
+    const own = { 200: { schema: Id, contentType } };
+    const bytes = () => new Uint8Array([1]);
+    const stream = () => new Blob(['x']).stream();
+    await using app = new Application(engine)
+      .get('/checked/bytes', { responses: checked }, bytes)
+      .get('/checked/stream', { responses: checked }, stream)
+      .get('/described/bytes', { responses: described }, bytes)
+      .get('/described/stream', { responses: described }, stream)
+      .get('/own/bytes', { responses: own }, bytes)
+      .get('/own/stream', { responses: own }, stream);
+    await app.start();
+    const types: Record<string, unknown> = {};
+    for (const path of ['/checked', '/described', '/own']) {
+      for (const kind of ['bytes', 'stream']) {
+        const { headers } = await engine.send('GET', `${path}/${kind}`);
+        types[`${path}/${kind}`] = headers['content-type'];
+      }
+    }
+    expect(types).toEqual({
+      '/checked/bytes': 'application/octet-stream',
+      '/checked/stream': 'application/octet-stream',
+      '/described/bytes': contentType,
+      '/described/stream': contentType,
+      '/own/bytes': contentType,
+      '/own/stream': contentType,
+    });
+  });
+
   it('leaves other undocumented statuses alone', async () => {
     const engine = new FakeEngine();
     await using app = new Application(engine)

@@ -15,6 +15,7 @@ import type {
 } from '@kiotajs/core/engine';
 import { sentBytes, sentValue } from '@kiotajs/core/testing';
 import { received } from './body.js';
+import { jsonText } from './json.js';
 
 /** A request as the test engine hands it to the application. */
 export interface TestRequest {
@@ -59,7 +60,8 @@ export interface TestEngineRequestOptions {
    * Sent as the body, as JSON, with `content-type: application/json`, as
    * `testClient`'s `json` is: the application parses it, and refuses what it
    * refuses on a server, such as one over its `bodyLimit`. It wins over
-   * `body` and `rawBody`.
+   * `body` and `rawBody`. The call rejects for a value JSON can't hold,
+   * such as a function.
    */
   readonly json?: unknown;
   /**
@@ -251,7 +253,7 @@ export class TestEngine implements HttpEngine {
     const headers = new Headers(options.headers);
     let { body, rawBody } = options;
     if (options.json !== undefined) {
-      rawBody = JSON.stringify(options.json);
+      rawBody = jsonText(options.json);
       body = undefined;
       headers.set('content-type', 'application/json');
     }

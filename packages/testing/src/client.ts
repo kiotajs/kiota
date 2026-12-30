@@ -1,4 +1,5 @@
 import type { ApplicationAddress, ListenOptions } from '@kiotajs/core';
+import { jsonText } from './json.js';
 
 /** What `testClient` needs of an application. */
 export interface Startable {
@@ -24,7 +25,10 @@ export interface TestClientResponse extends Response {
 
 /** A request for `TestClient.request`: `fetch` options, plus `json` to send a body as JSON. */
 export interface TestClientRequestInit extends RequestInit {
-  /** Sent as the body, as JSON, with `content-type: application/json`. */
+  /**
+   * Sent as the body, as JSON, with `content-type: application/json`. The
+   * request rejects for a value JSON can't hold, such as a function.
+   */
   readonly json?: unknown;
 }
 
@@ -107,18 +111,18 @@ function client(
   defaults: Headers,
   close: () => Promise<void>,
 ): TestClient {
-  const request = (
+  const request = async (
     path: string,
     { json, ...init }: TestClientRequestInit = {},
   ): Promise<TestClientResponse> => {
     const headers = withHeaders(defaults, init.headers);
     if (json !== undefined) headers.set('content-type', 'application/json');
     // Only the type of `json()` differs: it is the same `fetch` response.
-    return fetch(`${url}${path}`, {
+    return (await fetch(`${url}${path}`, {
       ...init,
       headers,
-      ...(json === undefined ? {} : { body: JSON.stringify(json) }),
-    }) as Promise<TestClientResponse>;
+      ...(json === undefined ? {} : { body: jsonText(json) }),
+    })) as TestClientResponse;
   };
   const method =
     (name: string) =>

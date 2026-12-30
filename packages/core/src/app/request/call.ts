@@ -220,22 +220,39 @@ export function withInput(call: Call, input: CallInput): Call {
 
 /**
  * `call`, a proxy, with `input`. Its traps don't show on its members, so each
- * is read through it: those with a getter, such as `headers`, when asked for.
+ * goes through it: those with a getter, such as `headers`, when they are used.
  */
 function throughProxy(call: Call, input: CallInput): Call {
   const members: PropertyDescriptorMap = {};
   for (const name of Reflect.ownKeys(call)) {
     const member = Reflect.getOwnPropertyDescriptor(call, name);
-    if (member === undefined) continue;
-    const read = (): unknown => Reflect.get(call, name);
-    members[name] =
-      'value' in member
-        ? { ...member, value: read() }
-        : { ...member, get: read };
+    if (member !== undefined) members[name] = through(call, name, member);
   }
   members.input = { value: input, enumerable: true };
   // What it has that isn't a member of its own is inherited.
   return Object.create(call, members) as Call;
+}
+
+/** `member`, which the proxy `call` has as `name`, as it is through the proxy. */
+function through(
+  call: Call,
+  name: string | symbol,
+  member: PropertyDescriptor,
+): PropertyDescriptor {
+  const proxy = call as unknown as Record<string | symbol, unknown>;
+  if (!('value' in member)) {
+    return {
+      ...member,
+      get: () => proxy[name],
+      set: (value: unknown) => {
+        proxy[name] = value;
+      },
+    };
+  }
+  // A proxy can't give another value for a member that can't change: reading
+  // one it hides or wraps, as it may `SOURCE`, throws.
+  if (!member.writable && !member.configurable) return member;
+  return { ...member, value: proxy[name] };
 }
 
 /**

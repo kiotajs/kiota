@@ -23,8 +23,9 @@ export class DisposalErrors extends AggregateError {}
 /**
  * Which objects the container and its scopes own now, so each is disposed
  * once, by the store that first created it, and values the caller registered
- * never are. An object is free again once it is disposed: a pool hands out the
- * same connection to one scope after another, and each must give it back.
+ * never are. An object is free again once its disposal starts: a pool hands out
+ * the same connection to one scope after another, and each must give it back.
+ * A singleton never is: a scope whose factory returns one leaves it alone.
  * Shared by a container and all its scopes. A scope's own values aren't kept
  * here, but looked up by the scope when it matters: a weak set filled on every
  * request makes each garbage collection slower.
@@ -32,6 +33,8 @@ export class DisposalErrors extends AggregateError {}
 export class Ownership {
   /** Registered values, which belong to the caller for good. */
   readonly #reserved = new WeakSet<object>();
+  /** The singletons made so far, also those there is no way to dispose. */
+  readonly #singletons = new WeakSet<object>();
   /** Instances a store has yet to dispose. */
   readonly #owned = new WeakSet<object>();
 
@@ -41,14 +44,17 @@ export class Ownership {
   }
 
   /**
-   * Takes ownership of `instance` if there is a way to dispose it and
-   * nothing owns it yet. A primitive with a hook always belongs to the
-   * caller: it can't be shared by identity.
+   * Takes ownership of `instance`, which `provider` built, if there is a
+   * way to dispose it and nothing owns it yet. A primitive with a hook always
+   * belongs to the caller: it can't be shared by identity.
    */
-  claim(instance: unknown, dispose: Disposer<never> | undefined): boolean {
+  claim(instance: unknown, { dispose, lifetime }: FactoryProvider): boolean {
+    const singleton = lifetime === 'singleton';
+    if (singleton && isObject(instance)) this.#singletons.add(instance);
     if (dispose === undefined && !isDisposable(instance)) return false;
     if (!isObject(instance)) return true;
     if (this.#reserved.has(instance) || this.#owned.has(instance)) return false;
+    if (!singleton && this.#singletons.has(instance)) return false;
     this.#owned.add(instance);
     return true;
   }

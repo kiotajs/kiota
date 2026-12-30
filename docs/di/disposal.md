@@ -105,15 +105,17 @@ services therefore close before the singletons they use.
 
 ## Who owns what
 
-Each object is disposed once, by the registration that first created it:
+Each object is disposed once, by the registration that first created it, unless a factory returns it again (the last
+point):
 
 - **Values are never disposed**, even when a factory returns one. The code that created the value owns it.
 - **Aliases share** their target's instance, so it is disposed once.
 - **A factory that returns another service's instance** doesn't own it. Only the registration that built it disposes
-  it.
+  it, so a scoped factory's `dispose` hook never runs for a singleton it returns.
 - **Async instances** are disposed once their promise settles: the resolved value, if it fulfilled.
-- **An object a factory returns again after it was disposed** is new to the container, and is disposed again: a pool
-  that hands the same connection to one scope after another gets it back from each.
+- **An object a factory returns again once its disposal has started** is new to the container, and is disposed again: a
+  pool that hands the same connection to one scope after another gets it back from each. Register an object that scopes
+  share, and must not close, as a value or a singleton.
 
 ```ts
 import { Container, Token } from '@kiotajs/core';

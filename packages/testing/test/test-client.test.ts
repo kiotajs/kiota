@@ -33,6 +33,17 @@ describe('testClient', () => {
     });
   });
 
+  it('refuses json that JSON can’t hold, rather than send no body', async () => {
+    await using client = await testClient(
+      new Application(new NodeEngine()).post('/', () => 'ok'),
+    );
+    for (const json of [() => ({ a: 1 }), { toJSON: () => undefined }]) {
+      await expect(client.post('/', { json })).rejects.toThrow(
+        /JSON can't hold/,
+      );
+    }
+  });
+
   it('stops the app on close', async () => {
     let stopped = false;
     const app = new Application(new NodeEngine())

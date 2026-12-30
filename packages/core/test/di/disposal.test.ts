@@ -121,6 +121,31 @@ describe('Disposal', () => {
     expect(dispose).toHaveBeenCalledOnce();
   });
 
+  it('leaves a singleton alone that a scoped factory with a hook returns, also one nothing disposes', async () => {
+    const hook = vi.fn();
+    const scoped = { lifetime: 'scoped', dispose: hook } as const;
+    const container = new Container()
+      .factory(key('sync'), () => ({ name: 'sync' }))
+      .factory(key('async'), () => Promise.resolve({ name: 'async' }))
+      .factory(key('scoped sync'), (r) => r.get(key('sync')), scoped)
+      .factory(
+        key('scoped async'),
+        async (r) => {
+          const instance = await r.get(key('async'));
+          return instance;
+        },
+        scoped,
+      );
+    for (let request = 1; request <= 2; request += 1) {
+      const scope = container.createScope();
+      expect(scope.get(key('scoped sync'))).toBe(container.get(key('sync')));
+      expect(await scope.get(key('scoped async'))).toEqual({ name: 'async' });
+      await scope.dispose();
+    }
+    await container.dispose();
+    expect(hook).not.toHaveBeenCalled();
+  });
+
   it('gives an object back to its pool each time a scope got it', async () => {
     const connection = { name: 'c1' };
     const idle = [connection];
@@ -143,6 +168,23 @@ describe('Disposal', () => {
       await scope.dispose();
       expect(idle).toEqual([connection]);
     }
+  });
+
+  it("gives an object back to its pool after it was a scope's value", async () => {
+    const connection = { name: 'c1' };
+    const giveBack = vi.fn();
+    const container = new Container().factory(key('pooled'), () => connection, {
+      lifetime: 'scoped',
+      dispose: giveBack,
+    });
+    const first = container.createScope().value(key('value'), connection);
+    first.get(key('pooled'));
+    await first.dispose();
+    expect(giveBack).not.toHaveBeenCalled();
+    const second = container.createScope();
+    second.get(key('pooled'));
+    await second.dispose();
+    expect(giveBack).toHaveBeenCalledOnce();
   });
 
   it('never disposes a value registered after a scope got it', async () => {

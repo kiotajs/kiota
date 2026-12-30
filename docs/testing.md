@@ -66,12 +66,13 @@ these docs use `finally`, and their examples run on Node.js 22 as they are.
 ## Testing without a server
 
 `new TestEngine()` takes the place of `ExpressEngine`: start the app on it, then send requests with `engine.call(method,
-path, options?)` or its shortcuts `get`, `post`, `put`, `patch` and `delete`. `options.body` is the body as a parsed
-value, which arrives as the JSON it would be sent as (a `Date` as a string), and `options.headers` the headers; abort
-`options.signal` to act as a client that goes away (`call.signal` follows it). Each resolves to the response as a client
-reads it, `{ sent, status, headers, body }`: the headers by lower-case name, and the body by its content type, so the
-value of JSON, a string for text, and otherwise a `Uint8Array`. It needs no web framework, so it fits a unit
-test of a [module](modules.md).
+path, options?)` or its shortcuts `get`, `post`, `put`, `patch` and `delete`. `options.json` is sent as a JSON body,
+which the application parses as it does on a server, so it refuses one over its `bodyLimit`. `options.body` is the body
+as a parsed value instead, which arrives as the JSON it would be sent as (a `Date` as a string). `options.headers` are
+the headers; abort `options.signal` to act as a client that goes away (`call.signal` follows it). Each resolves to the
+response as a client reads it, `{ sent, status, headers, body }`: the headers by lower-case name, and the body by its
+content type, so the value of JSON, a string for text, and otherwise a `Uint8Array`. It needs no web framework, so it
+fits a unit test of a [module](modules.md).
 
 Everything is as on a server, since the application itself matches routes, checks bodies and encodes responses. Only an
 error the app doesn't answer differs: it rejects the call, so the test sees it rather than a `500`.
