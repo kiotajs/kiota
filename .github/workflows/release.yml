@@ -7,6 +7,9 @@ name: Release
 # Only the last job may publish, and all it runs is Changesets: not the
 # tests, not the build, and no package's install script. So the many other
 # development dependencies never run where they could publish.
+#
+# The Changesets action is pinned to the commit of a release: its `v2` is a
+# branch, so whatever was pushed there would run where it could publish.
 
 on:
   push:
@@ -44,7 +47,7 @@ jobs:
       # The same checks as CI (typecheck, lint, format, tests, package
       # checks), so nothing is published from a red main.
       - run: pnpm run check
-      - uses: changesets/action/select-mode@v2
+      - uses: changesets/action/select-mode@8e7ff653316c02f4d48119ea3c54515d9625d65a # v2.2.0
         id: mode
 
   version:
@@ -64,7 +67,7 @@ jobs:
           package-manager-cache: false
       - uses: pnpm/action-setup@v6
       - run: pnpm install --frozen-lockfile --ignore-scripts
-      - uses: changesets/action/version@v2
+      - uses: changesets/action/version@8e7ff653316c02f4d48119ea3c54515d9625d65a # v2.2.0
         with:
           commit-message: 'Version packages'
           pr-title: 'Version packages'
@@ -88,7 +91,7 @@ jobs:
       - uses: pnpm/action-setup@v6
       - run: pnpm install --frozen-lockfile
       - run: pnpm run build
-      - uses: changesets/action/pack@v2
+      - uses: changesets/action/pack@8e7ff653316c02f4d48119ea3c54515d9625d65a # v2.2.0
         id: pack
         with:
           publish-plan-artifact-id: ${{ needs.check.outputs.publish-plan }}
@@ -110,6 +113,6 @@ jobs:
       - uses: pnpm/action-setup@v6
       # For Changesets alone, which publishes the tarballs as they are.
       - run: pnpm install --frozen-lockfile --ignore-scripts
-      - uses: changesets/action/publish@v2
+      - uses: changesets/action/publish@8e7ff653316c02f4d48119ea3c54515d9625d65a # v2.2.0
         with:
           pack-dir-artifact-id: ${{ needs.pack.outputs.tarballs }}
