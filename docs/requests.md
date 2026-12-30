@@ -273,7 +273,7 @@ A request without a body, or with an empty one, gives the schema `undefined`.
 
 To read another type, such as a form, use the parser of your engine's framework: what it makes of the body is what
 `readBody` checks (see [Express](express.md#request-bodies) and [Fastify](fastify.md#request-bodies)). Or read
-[the bytes](#the-raw-bytes) and parse them.
+[the bytes](#the-raw-bytes) and parse them, as the recipe for [file uploads](recipes.md#file-uploads) does on any engine.
 
 ### The body limit
 

@@ -3,7 +3,8 @@
 > **Packages:** `@kiotajs/core`, `@kiotajs/express`, `@kiotajs/testing`
 
 Short answers to common needs, built from what kiota already has: one database transaction across several services,
-CORS and security headers, access logs, request ids, a readiness check, and webhooks.
+CORS and security headers, access logs, request ids, traces and metrics by route, a readiness check, file uploads, and
+webhooks.
 
 ## One transaction across several services
 
@@ -205,7 +206,8 @@ try {
 ```
 
 The middleware sets the headers on errors too: an `HttpError`'s Problem Details and the app's 404 are sent through the
-same Express response. On Fastify, [`@fastify/cors`](fastify.md#plugins-and-hooks) does all of this.
+same Express response. On Fastify, [`@fastify/cors`](fastify.md#plugins-and-hooks) does all of this, and `NodeEngine`
+[takes the same package](#cors-on-the-node-engine) as Express.
 
 ### Origins from configuration
 
@@ -258,11 +260,52 @@ try {
 }
 ```
 
+### CORS on the Node engine
+
+`NodeEngine` has no middleware, but `cors` works without Express too, on the request and the response of Node.js. Run it
+in front of the application, in the [server you make](application.md#the-http-server) for the engine:
+
+```ts
+import { createServer } from 'node:http';
+import cors from 'cors';
+import { Application } from '@kiotajs/core';
+import { NodeEngine } from '@kiotajs/core/node';
+import { testClient } from '@kiotajs/testing';
+
+const allow = cors({ origin: ['https://shop.example.com'] });
+const engine = new NodeEngine({
+  createServer: (listener) =>
+    createServer((request, response) => {
+      allow(request, response, () => listener(request, response));
+    }),
+});
+const app = new Application(engine).post('/orders', () => ({ id: 1 }));
+
+const client = await testClient(app);
+try {
+  const preflight = await client.request('/orders', {
+    method: 'OPTIONS',
+    headers: {
+      origin: 'https://shop.example.com',
+      'access-control-request-method': 'POST',
+    },
+  });
+  console.log(preflight.status); // 204
+  console.log(preflight.headers.get('access-control-allow-origin')); // https://shop.example.com
+} finally {
+  await client.close();
+}
+```
+
+The engine calls `createServer` as the application starts, once the configuration is read. So for [origins from
+configuration](#origins-from-configuration), make the middleware inside it, from `app.container.get(CorsSettings)`.
+
 ## Security headers
 
 The same goes for security headers. [`helmet`](https://www.npmjs.com/package/helmet) (`@fastify/helmet` on Fastify) sets
 a sensible set of them and removes `X-Powered-By`. The engine's default Express app doesn't send `X-Powered-By` anyway;
-an app you pass to `new ExpressEngine({ express: app })` does until you call `app.disable('x-powered-by')`.
+an app you pass to `new ExpressEngine({ express: app })` does until you call `app.disable('x-powered-by')`. On
+`NodeEngine`, `helmet` runs in front of the application [as `cors` does](#cors-on-the-node-engine).
 
 ```ts
 import helmet from 'helmet';
@@ -380,11 +423,170 @@ Install it before other modules, so its interceptor runs outermost and every lin
 interceptors also run around the 404 of an unmatched request, so that has an id too. Singletons log through `LoggerKey`, so
 their lines don't have it: [pino can add it to those](logging.md#fields-on-the-lines-of-a-singleton).
 
+## Traces and metrics by route
+
+[OpenTelemetry](https://opentelemetry.io/docs/languages/js/) measures requests at the HTTP server, which doesn't know
+the application's routes. So every request's span is called `GET` or `POST`, and the durations of all routes are counted
+together. An interceptor can say [which route answers](interceptors.md#go-by-the-route), and then the span and the
+metrics have it, as `http.route`, on every engine:
+
+```ts no-run
+import { context } from '@opentelemetry/api';
+import { getRPCMetadata, RPCType } from '@opentelemetry/core';
+import { Application, type Module } from '@kiotajs/core';
+import { NodeEngine } from '@kiotajs/core/node';
+
+/** Tells OpenTelemetry which route answers each request. */
+const routeNames: Module = (app) => {
+  app.intercept((call, next) => {
+    const http = getRPCMetadata(context.active());
+    if (http?.type === RPCType.HTTP && call.route !== undefined) {
+      http.route = call.route.path;
+    }
+    return next.handle(call);
+  });
+};
+
+const app = new Application(new NodeEngine())
+  .install(routeNames)
+  .get('/users/:id', ({ params }) => params);
+await app.start({ port: 3000 });
+```
+
+OpenTelemetry must load before the application, so it goes on the command line:
+
+```sh
+npm install @opentelemetry/api @opentelemetry/core @opentelemetry/instrumentation \
+  @opentelemetry/auto-instrumentations-node
+
+node --experimental-loader=@opentelemetry/instrumentation/hook.mjs \
+  --import @opentelemetry/auto-instrumentations-node/register src/main.ts
+```
+
+The span of a request for `/users/7` is now called `GET /users/:id`. That of a request no route matched is still called
+`GET`, so the paths that strangers try don't each get a name.
+
+- **Keep `--experimental-loader`**, though Node.js warns about it. With it, OpenTelemetry sees [ES
+  modules](https://github.com/open-telemetry/opentelemetry-js/blob/main/doc/esm-support.md), such as kiota's packages.
+  Without it, an application on `NodeEngine` shows no requests at all.
+- To try it without a collector, set `OTEL_TRACES_EXPORTER=console` and `OTEL_METRICS_EXPORTER=console`, which print
+  what would be sent.
+- To find a request's trace from its log lines, add the trace's id to them in the same interceptor:
+  `call.addLogFields({ traceId: trace.getActiveSpan()?.spanContext().traceId })`, with `trace` from
+  `@opentelemetry/api`.
+- For another metrics library, the response hook of the [access log](#access-logs) has what a histogram takes: the
+  method, the route's path, the status and the duration.
+
 ## Readiness check
 
 A readiness endpoint that turns ready once the engine listens, and not ready as soon as the app begins to stop, is a
 pair of [lifecycle hooks](lifecycle.md#lifecycle-hooks): `onReady` and `onStopping`. [Lifecycle](lifecycle.md) has the
 complete recipe, with the wait that lets a load balancer stop sending traffic before the engine stops.
+
+## File uploads
+
+A browser sends files in a form, as `multipart/form-data`, and the application parses only JSON. So read the form's
+[bytes](requests.md#the-raw-bytes) and give them to a parser, such as
+[`@fastify/busboy`](https://github.com/fastify/busboy), which works without Fastify. This is the same on every engine, and
+the route's [`bodyLimit`](requests.md#the-body-limit) says how large an upload may be:
+
+```ts
+import { once } from 'node:events';
+import { Busboy } from '@fastify/busboy';
+import { z } from 'zod';
+import { Application, HttpError, reply, type Call } from '@kiotajs/core';
+import { NodeEngine } from '@kiotajs/core/node';
+import { testClient } from '@kiotajs/testing';
+
+/** The request's form: its fields as strings, and its files as `File`s. */
+async function readForm(call: Call): Promise<FormData> {
+  const contentType = call.headers.get('content-type') ?? '';
+  if (!contentType.toLowerCase().startsWith('multipart/form-data')) {
+    throw new HttpError(415, 'Expected a form, as multipart/form-data');
+  }
+  const bytes = await call.readRawBody();
+  const form = new FormData();
+  try {
+    const parser = new Busboy({
+      headers: { 'content-type': contentType },
+      // `bodyLimit` bounds the sizes. Many tiny parts would be slow to read.
+      limits: { parts: 100, fieldSize: Infinity },
+    });
+    parser
+      .on('field', (name, value) => form.append(name, value))
+      .on('file', (field, stream, name, _encoding, type) => {
+        const chunks: Buffer[] = [];
+        stream
+          .on('data', (chunk: Buffer) => chunks.push(chunk))
+          .on('end', () => form.append(field, new File(chunks, name, { type })))
+          // The parser fails too, so this only has to listen: see below.
+          .on('error', () => undefined);
+      })
+      // Thrown, so that the parser stops at once.
+      .on('partsLimit', () => {
+        throw new Error('Too many fields and files');
+      });
+    const finished = once(parser, 'finish');
+    parser.end(bytes);
+    await finished;
+  } catch (cause) {
+    throw new HttpError(400, 'The form could not be read', { cause });
+  }
+  return form;
+}
+
+const NewPhoto = z.object({
+  title: z.string().min(1),
+  photo: z.file().min(1).mime(['image/jpeg', 'image/png']),
+});
+
+const app = new Application(new NodeEngine()).post(
+  '/photos',
+  { bodyLimit: '5mb' },
+  async (call) => {
+    const form = Object.fromEntries(await readForm(call));
+    const checked = NewPhoto.safeParse(form);
+    if (!checked.success) {
+      throw new HttpError(400, 'The form is invalid', {
+        extensions: { errors: checked.error.issues },
+      });
+    }
+    const { title, photo } = checked.data;
+    // Store `photo.stream()` here, under a name of your own.
+    return reply(201, { title, size: photo.size });
+  },
+);
+
+const client = await testClient(app);
+try {
+  const form = new FormData();
+  form.append('title', 'An egg');
+  form.append('photo', new File(['...'], 'egg.png', { type: 'image/png' }));
+  const created = await client.post('/photos', { body: form });
+  console.log(created.status, await created.json()); // 201 { title: 'An egg', size: 3 }
+
+  form.delete('photo');
+  const refused = await client.post('/photos', { body: form });
+  console.log(refused.status, await refused.json());
+  // 400 { errors: [{ path: ['photo'], message: '...', ... }], detail: 'The form is invalid', ... }
+} finally {
+  await client.close();
+}
+```
+
+Things to know:
+
+- **Keep the listener for the file's `error`.** When a form ends in the middle of a file, that file's stream fails, and
+  Node.js ends the process on an error that nobody listens to. One bad request would stop the server.
+- The whole form is in memory while the request runs, which suits photos and documents. For larger files, such as
+  videos, let the browser send them to your file storage itself, at a URL that the application signs for it.
+- A file's name and type are only what the client says. Don't use the name as a path, or the type as proof of what the
+  file holds.
+- `Object.fromEntries` keeps one value for each name. For several files under one name, use `form.getAll('photos')`.
+- A `body` schema checks JSON, so this route has none. For [OpenAPI](openapi.md#what-the-document-says), describe the form
+  as the `requestBody` of the `openapi` entry in `docs.extensions`.
+- Node.js can parse a form without a package, with `new Response(bytes, { headers }).formData()`, but advises servers
+  not to.
 
 ## Webhooks
 

@@ -107,7 +107,8 @@ also refuses what Node.js can't strip, such as `constructor(private readonly db:
   app has them, and it is type-checked and linted with the rest
 - `docs/`: the documentation, one page per topic, with the container's pages in `docs/di/`; `test/docs-links.test.ts`
   checks its links, and `test/docs.test.ts` type-checks and runs every example in it and in the README, and
-  `test/docs-node.mjs` runs them on plain Node.js (both find them with `test/docs-examples.mjs`)
+  `test/docs-node.mjs` runs them on plain Node.js (both find them with `test/docs-examples.mjs`);
+  `test/recipes.test.ts` checks, on each engine, what the OpenTelemetry recipe needs, since its example isn't run
 - `website/`: the documentation website, made by [VitePress](https://vitepress.dev) from the same files in `docs/`.
   `index.md` is its home page. Its sidebar is read from `docs/README.md`, so a new page goes there. Links stay as GitHub
   needs them: `.vitepress/pages.ts` turns them into the website's, and links to code into links to GitHub. It also writes

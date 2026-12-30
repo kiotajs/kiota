@@ -47,7 +47,7 @@ features:
     link: /agents
     linkText: Coding agents
   - title: Recipes for common needs
-    details: One transaction across services, CORS, security headers, access logs, readiness checks and webhooks, ready to copy.
+    details: One transaction across services, CORS, file uploads, access logs, monitoring by route, readiness checks and webhooks, ready to copy.
     link: /recipes
     linkText: Recipes
 ---

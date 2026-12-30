@@ -183,6 +183,7 @@ work as they are.
 | Sign users in, or wrap many routes                      | [Interceptors](interceptors.md)                                                    |
 | Register services, and choose their lifetime            | [Registering services](di/registration.md), [Resolving services](di/resolution.md) |
 | Use one transaction in several services, CORS, webhooks | [Recipes](recipes.md)                                                              |
+| Take file uploads, or measure requests by route         | [Recipes](recipes.md)                                                              |
 | Read settings                                           | [Configuration](configuration.md)                                                  |
 | Run something at start or stop, or stream events        | [Lifecycle](lifecycle.md)                                                          |
 | Write tests                                             | [Testing](testing.md)                                                              |

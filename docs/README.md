@@ -51,8 +51,8 @@ One marked `no-run` is only type-checked, and the few marked `no-check` need fil
 
 ## Recipes
 
-- [Recipes](recipes.md): one transaction across several services, CORS, security headers, access logs, request ids, a
-  readiness check and webhooks.
+- [Recipes](recipes.md): one transaction across several services, CORS, security headers, access logs, request ids,
+  traces and metrics by route, a readiness check, file uploads and webhooks.
 
 ## Extending kiota
 
