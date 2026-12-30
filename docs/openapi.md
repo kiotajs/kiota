@@ -5,7 +5,8 @@
 `@kiotajs/openapi` builds an [OpenAPI 3.1](https://spec.openapis.org/oas/v3.1.1) document from the routes of an app:
 their paths, the input schemas they [declare](requests.md#declare-the-input) and the
 [documentation](routing.md#describe-routes) in their options. Clients and tools (code generators, API explorers,
-contract tests) build against it, and it can't drift from the code, since the same schemas check the requests.
+contract tests) build against it, and it can't drift from the code, since the same schemas check the requests. The code
+that calls the API can take [its types](#a-typed-client) from it.
 
 ```sh
 npm install @kiotajs/openapi
@@ -284,3 +285,53 @@ const app = new Application(new ExpressEngine())
 ```
 
 A [Content Security Policy](recipes.md#security-headers) that blocks other origins needs to allow the CDN on that route.
+
+## A typed client
+
+Code that calls the API, such as a web front end, can take its types from the document, so that a wrong path, a missing
+parameter or a value of the wrong type doesn't compile. [`openapi-typescript`](https://openapi-ts.dev) turns the
+document into types, and [`openapi-fetch`](https://openapi-ts.dev/openapi-fetch/) is a small client that uses them.
+
+Write the document with a script, which needs no running server:
+
+```ts no-check
+// scripts/openapi.ts
+import { writeFileSync } from 'node:fs';
+import { buildOpenApi } from '@kiotajs/openapi';
+import { createApp } from '../src/app.ts';
+
+const document = buildOpenApi(createApp().routes(), {
+  info: { title: 'Store API', version: '1.0.0' },
+});
+writeFileSync('openapi.json', JSON.stringify(document, null, 2));
+```
+
+Then make the types from it. `npx` keeps the generator out of the project, where it may ask for another version of
+TypeScript than yours:
+
+```sh
+node scripts/openapi.ts
+npx openapi-typescript@7 openapi.json --output web/src/api.d.ts
+```
+
+The client takes its types from there, and `openapi-fetch` is all it installs:
+
+```ts no-check
+import createClient from 'openapi-fetch';
+import type { paths } from './api.d.ts';
+
+const api = createClient<paths>({ baseUrl: 'https://api.example.com' });
+
+const { data, error } = await api.GET('/products/{id}', {
+  params: { path: { id: 'p1' } },
+});
+if (data !== undefined) {
+  console.log(data.price); // a number
+} else {
+  console.log(error.title); // of the Problem Details, such as 'Not Found'
+}
+```
+
+- Only what a route declares in its [`responses`](responses.md#check-responses-against-their-schemas) has a type here.
+- Commit `openapi.json` and the types, and have CI make them again: `git diff --exit-code` then fails when somebody
+  changed the API and not the client's types.
