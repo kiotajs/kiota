@@ -1,18 +1,6 @@
 import type { IncomingMessage, ServerResponse } from 'node:http';
 import type { HttpConnection } from '../http/client.js';
 
-/** `request`'s headers as a `Headers`: a repeated one has all its values. */
-export function requestHeaders(request: IncomingMessage): Headers {
-  const headers = new Headers();
-  for (const [name, value] of Object.entries(request.headers)) {
-    if (value === undefined) continue;
-    for (const item of Array.isArray(value) ? value : [value]) {
-      headers.append(name, item);
-    }
-  }
-  return headers;
-}
-
 /** The connection `request` came on: an exchange's `connection`. */
 export function requestConnection(request: IncomingMessage): HttpConnection {
   const { socket } = request;

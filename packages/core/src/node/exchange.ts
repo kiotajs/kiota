@@ -4,9 +4,9 @@ import type { BodySource } from '../http/body.js';
 import type { HttpConnection } from '../http/client.js';
 import type { EncodedResponse } from '../http/encode.js';
 import { requestBody } from './body.js';
+import { requestHeaders } from './headers.js';
 import {
   requestConnection,
-  requestHeaders,
   responseFinished,
   responseSignal,
 } from './message.js';

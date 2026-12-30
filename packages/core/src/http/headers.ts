@@ -1,5 +1,5 @@
 /** A header name: an HTTP token (RFC 9110). */
-const HEADER_NAME = /^[!#$%&'*+.^_`|~0-9A-Za-z-]+$/;
+export const HEADER_NAME = /^[!#$%&'*+.^_`|~0-9A-Za-z-]+$/;
 /** What a header value can't hold: controls (tab aside) and characters above U+00FF. */
 const BAD_VALUE = /[^\t\x20-\x7e\x80-\xff]/;
 
