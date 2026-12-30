@@ -97,7 +97,7 @@ jobs:
       - uses: pnpm/action-setup@v6
         with:
           cache: true
-      - uses: denoland/setup-deno@v2
+      - uses: denoland/setup-deno@22d081ff2d3a40755e97629de92e3bcbfa7cf2ed # v2.0.5
         with:
           deno-version: 2.x
       - run: pnpm install --frozen-lockfile
