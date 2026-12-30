@@ -87,8 +87,13 @@ export class InstanceStore {
    * if a factory returns it.
    */
   #adopt(instance: unknown, provider: FactoryProvider): void {
-    if (!this.context.ownership.claim(instance, provider)) return;
-    if (isObject(instance) && this.#isOwnValue(instance)) return;
+    const { ownership } = this.context;
+    if (!ownership.claim(instance, provider)) return;
+    if (isObject(instance) && this.#isOwnValue(instance)) {
+      // Not this scope's to dispose, but it may be a later one's.
+      ownership.release(instance);
+      return;
+    }
     this.#owned.push({ instance, provider });
   }
 

@@ -170,6 +170,23 @@ describe('Disposal', () => {
     }
   });
 
+  it("gives an object back to its pool after it was a scope's value", async () => {
+    const connection = { name: 'c1' };
+    const giveBack = vi.fn();
+    const container = new Container().factory(key('pooled'), () => connection, {
+      lifetime: 'scoped',
+      dispose: giveBack,
+    });
+    const first = container.createScope().value(key('value'), connection);
+    first.get(key('pooled'));
+    await first.dispose();
+    expect(giveBack).not.toHaveBeenCalled();
+    const second = container.createScope();
+    second.get(key('pooled'));
+    await second.dispose();
+    expect(giveBack).toHaveBeenCalledOnce();
+  });
+
   it('never disposes a value registered after a scope got it', async () => {
     let closed = 0;
     const shared = { [Symbol.dispose]: () => (closed += 1) };
