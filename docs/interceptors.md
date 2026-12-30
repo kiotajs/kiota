@@ -186,8 +186,9 @@ with a `ContainerBuildError` that says to make the handler scoped.
 
 `call.route` is the route that answers the request, as [`app.routes()`](routing.md) lists it: its `method`, its `path` as
 you wrote it, and its `docs`. So one interceptor on the app can treat routes by what they say of themselves, such as
-checking the user on each route whose [`docs.security`](openapi.md) isn't empty, or label a metric with `/users/:id`
-rather than with each URL. It is `undefined` for a request no route matched.
+checking the user on each route whose [`docs.security`](openapi.md) isn't empty, or [label a
+metric](recipes.md#traces-and-metrics-by-route) with `/users/:id` rather than with each URL. It is `undefined` for a
+request no route matched.
 
 ```ts
 import { Application, HttpError } from '@kiotajs/core';

@@ -183,10 +183,11 @@ work as they are.
 | Sign users in, or wrap many routes                      | [Interceptors](interceptors.md)                                                    |
 | Register services, and choose their lifetime            | [Registering services](di/registration.md), [Resolving services](di/resolution.md) |
 | Use one transaction in several services, CORS, webhooks | [Recipes](recipes.md)                                                              |
+| Take file uploads, or measure requests by route         | [Recipes](recipes.md)                                                              |
 | Read settings                                           | [Configuration](configuration.md)                                                  |
 | Run something at start or stop, or stream events        | [Lifecycle](lifecycle.md)                                                          |
 | Write tests                                             | [Testing](testing.md)                                                              |
-| Describe the API                                        | [OpenAPI](openapi.md)                                                              |
+| Describe the API, or type a client of it                | [OpenAPI](openapi.md)                                                              |
 | Look up a signature or an option                        | [Application API](reference.md), [Container API](di/reference.md)                  |
 | Use Express or Fastify                                  | [Express](express.md), [Fastify](fastify.md)                                       |
 | Understand an error at start                            | [Building and errors](di/building.md)                                              |

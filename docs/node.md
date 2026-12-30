@@ -4,7 +4,8 @@
 
 `new NodeEngine(options?)`, from `@kiotajs/core/node`, serves the application with the HTTP server of Node.js and
 nothing else. It suits an application that needs no Express middleware or Fastify plugins: it is the fastest engine, and
-the core is all there is to install.
+the core is all there is to install. [CORS](recipes.md#cors-on-the-node-engine), [security
+headers](recipes.md#security-headers) and [file uploads](recipes.md#file-uploads) work on it too.
 
 ```ts
 import { Application, inject } from '@kiotajs/core';

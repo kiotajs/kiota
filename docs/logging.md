@@ -76,6 +76,8 @@ GET /users/0: responded 404 in 0.4ms
 ```
 
 The lines name errors but never include request bodies, headers or query strings; the error itself goes along as `err`.
+To follow requests across services with OpenTelemetry, see [traces and metrics by
+route](recipes.md#traces-and-metrics-by-route).
 
 Tracing is off by default: `consoleLogger()` writes from `debug` up. Turn it on with
 `consoleLogger({ level: 'trace' })`, or by passing a logger whose trace level is on. Before it builds a trace line, the

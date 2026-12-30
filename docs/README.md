@@ -43,7 +43,8 @@ One marked `no-run` is only type-checked, and the few marked `no-check` need fil
 - [Requests](requests.md): reading the method, path, parameters, query, headers and body.
 - [Responses](responses.md): what a handler returns, `reply`, responding yourself, and response hooks.
 - [Handling errors](errors.md): `HttpError`, Problem Details and exception handlers.
-- [OpenAPI](openapi.md): an OpenAPI 3.1 document from the routes' schemas, with `@kiotajs/openapi`.
+- [OpenAPI](openapi.md): an OpenAPI 3.1 document from the routes' schemas, with `@kiotajs/openapi`, and a typed client
+  from the document.
 
 ## Testing
 
@@ -51,8 +52,8 @@ One marked `no-run` is only type-checked, and the few marked `no-check` need fil
 
 ## Recipes
 
-- [Recipes](recipes.md): one transaction across several services, CORS, security headers, access logs, request ids, a
-  readiness check and webhooks.
+- [Recipes](recipes.md): one transaction across several services, CORS, security headers, access logs, request ids,
+  traces and metrics by route, a readiness check, file uploads and webhooks.
 
 ## Extending kiota
 
