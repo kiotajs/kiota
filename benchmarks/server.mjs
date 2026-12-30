@@ -11,7 +11,13 @@ import { createServer } from 'node:http';
 import { connect } from 'node:net';
 import process from 'node:process';
 import { setTimeout as wait } from 'node:timers/promises';
-import { Application, consoleLogger, reply, service } from '@kiotajs/core';
+import {
+  Application,
+  HttpError,
+  consoleLogger,
+  reply,
+  service,
+} from '@kiotajs/core';
 import { NodeEngine } from '@kiotajs/core/node';
 import { ExpressEngine } from '@kiotajs/express';
 import { FastifyEngine } from '@kiotajs/fastify';
@@ -26,13 +32,17 @@ const ROUND_MS = 2000;
 
 const User = z.object({ name: z.string(), email: z.email() });
 const find = (id) => ({ id, name: 'Ada', email: 'ada@example.com' });
+const isAllowed = (token) => token?.startsWith('Bearer ') === true;
 
 /** Starts each server, and resolves to its port. */
 const servers = {
   'node:http': async () => {
-    const server = createServer((request, response) => {
+    const server = createServer(({ url, headers }, response) => {
+      if (url.startsWith('/account/') && !isAllowed(headers.authorization)) {
+        response.statusCode = 401;
+      }
       response.setHeader('content-type', 'application/json; charset=utf-8');
-      response.end(JSON.stringify(find(request.url.slice('/users/'.length))));
+      response.end(JSON.stringify(find(url.slice(url.lastIndexOf('/') + 1))));
     });
     await once(server.listen(0, '127.0.0.1'), 'listening');
     return server.address().port;
@@ -41,6 +51,15 @@ const servers = {
     const app = fastify();
     app.get('/users/:id', async ({ params }) => find(params.id));
     app.post('/users', async ({ body }) => User.parse(body));
+    app.get(
+      '/account/:id',
+      {
+        onRequest: async ({ headers }, reply) => {
+          if (!isAllowed(headers.authorization)) return reply.code(401).send();
+        },
+      },
+      async ({ params }) => find(params.id),
+    );
     return Number(
       (await app.listen({ port: 0, host: '127.0.0.1' })).split(':').at(-1),
     );
@@ -53,6 +72,16 @@ const servers = {
     app.post('/users', ({ body }, response) => {
       response.json(User.parse(body));
     });
+    app.get(
+      '/account/:id',
+      ({ headers }, response, next) => {
+        if (isAllowed(headers.authorization)) next();
+        else response.sendStatus(401);
+      },
+      ({ params }, response) => {
+        response.json(find(params.id));
+      },
+    );
     const server = app.listen(0, '127.0.0.1');
     await once(server, 'listening');
     return server.address().port;
@@ -68,20 +97,47 @@ class FindUser {
   }
 }
 
+function checkToken(call, next) {
+  if (!isAllowed(call.headers.get('authorization'))) throw new HttpError(401);
+  return next.handle(call);
+}
+
 async function startKiota(engine) {
   const log = consoleLogger({ level: 'warn' });
   const app = new Application(engine, { log });
   app.container.class(FindUser);
   app
     .get('/users/:id', service(FindUser))
-    .post('/users', { body: User }, ({ input }) => reply(200, input.body));
+    .post('/users', { body: User }, ({ input }) => reply(200, input.body))
+    .get('/account/:id', { interceptors: [checkToken] }, service(FindUser));
   return (await app.start({ host: '127.0.0.1' })).port;
 }
 
 const json = JSON.stringify({ name: 'Ada', email: 'ada@example.com' });
+/** What a browser sends with a request that a page makes. */
+const browserHeaders = [
+  'Host: localhost',
+  'Connection: keep-alive',
+  'sec-ch-ua-platform: "macOS"',
+  `Authorization: Bearer ${'0'.repeat(60)}`,
+  'User-Agent: Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/150.0.0.0 Safari/537.36',
+  'sec-ch-ua: "Chromium";v="150", "Not)A;Brand";v="8"',
+  'sec-ch-ua-mobile: ?0',
+  'Accept: application/json, text/plain, */*',
+  'Origin: http://localhost:5173',
+  'Sec-Fetch-Site: same-site',
+  'Sec-Fetch-Mode: cors',
+  'Sec-Fetch-Dest: empty',
+  'Referer: http://localhost:5173/',
+  'Accept-Encoding: gzip, deflate, br, zstd',
+  'Accept-Language: en-GB,en;q=0.9',
+  `Cookie: theme=dark; session=${'0'.repeat(32)}`,
+].join('\r\n');
 const requests = {
   GET: 'GET /users/7 HTTP/1.1\r\nHost: localhost\r\n\r\n',
   POST: `POST /users HTTP/1.1\r\nHost: localhost\r\nContent-Type: application/json\r\nContent-Length: ${json.length}\r\n\r\n${json}`,
+  // To a route that reads one of its headers, as nearly every app has.
+  'GET from a browser': `GET /account/7 HTTP/1.1\r\n${browserHeaders}\r\n\r\n`,
 };
 
 /** Send `request` over and over until `stop`, which resolves to how many were answered. */
@@ -135,7 +191,10 @@ if (name !== undefined) {
     const [port] = await once(server, 'message');
     const results = [];
     for (const [method, request] of Object.entries(requests)) {
-      if (name === 'node:http' && method === 'POST') continue;
+      if (name === 'node:http' && method === 'POST') {
+        results.push(' '.repeat('POST 1234.5 µs'.length));
+        continue;
+      }
       const clients = await load(port, request);
       await wait(WARM_UP_MS);
       const before = clients.answered();
