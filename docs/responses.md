@@ -344,6 +344,8 @@ as with `'throw'`.
 A route's `responses` say which type a body is sent with, so the document and the response agree:
 
 - the `contentType` a status gives, such as `200: { contentType: 'text/csv' }` for a handler that returns the text;
+- the `default` response's, for a `2xx` the route doesn't list though it lists another. Binary bodies and streams don't
+  take it when `default` has a schema: nothing checks that they are what it describes;
 - without one, `application/problem+json` for a JSON body with an error status (`4xx` or `5xx`), and otherwise the one
   [its value has](#return-a-value).
 

@@ -208,7 +208,9 @@ export class ResponseChecker {
  * `responses` say of its type: the `contentType` they give, or
  * `application/problem+json` for the JSON of an error status. A type the
  * reply has wins, and so does one of the server's response: `typed` is
- * whether that has one.
+ * whether that has one. Bytes and streams sent with a success that only
+ * `default` covers don't take its type when it has a schema: nothing checked
+ * that they are what it describes.
  */
 export function withDeclaredType(
   reply: Reply,
@@ -222,7 +224,11 @@ export function withDeclaredType(
   if (hasType(reply.headers) || BODILESS.has(status)) return reply;
   // A Blob says its own type.
   if (body instanceof Blob && body.type !== '') return reply;
-  const json = !unchecked(body) && typeof body !== 'string';
+  const raw = unchecked(body);
+  if (raw && schemaOf(doc) !== undefined && isOtherSuccess(route, status)) {
+    return reply;
+  }
+  const json = !raw && typeof body !== 'string';
   const declared = '~standard' in doc ? undefined : doc.contentType;
   const type = declared ?? (json && status >= 400 ? PROBLEM : undefined);
   if (type === undefined) return reply;
