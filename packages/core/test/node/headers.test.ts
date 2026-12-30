@@ -6,32 +6,39 @@ import { testLogger } from '@kiotajs/testing';
 import { Application } from '../../src/index.js';
 import { NodeEngine, requestHeaders } from '../../src/node/index.js';
 
+/** Bun and Deno copy them all at once. */
+const COPIES_AT_ONCE = 'Bun' in globalThis || 'Deno' in globalThis;
+
 function headersOf(headers: IncomingHttpHeaders): Headers {
   const request = new IncomingMessage(new Socket());
   request.headers = headers;
   return requestHeaders(request);
 }
 
+/** Text under names in lower case, as nearly all are: Node.js copies those late. */
 const given = {
   host: 'localhost',
   accept: '*/*',
   authorization: 'Bearer token',
   cookie: 'a=1; b=2',
-  'set-cookie': ['c=3', 'd=4'],
   'x-many': '1, 2',
   'x-empty': '',
 };
 
 /** The same headers, all in a `Headers` from the start. */
 function copied(): Headers {
-  return new Headers([
-    ...Object.entries({ ...given, 'set-cookie': 'c=3' }),
-    ['set-cookie', 'd=4'],
-  ]);
+  return new Headers(given);
 }
 
+/** What may have been done with a request's headers before. */
+const states: Record<string, (headers: Headers) => unknown> = {
+  'when none is read': () => undefined,
+  'once one is read': (headers) => headers.get('accept'),
+  'once they are copied': (headers) => headers.keys(),
+};
+
 describe('requestHeaders', () => {
-  const names = ['accept', 'Cookie', 'SET-COOKIE', 'x-empty', 'x-none'];
+  const names = ['accept', 'Cookie', 'X-MANY', 'x-empty', 'x-none'];
   const uses: Record<string, (headers: Headers) => unknown> = {
     get: (headers) => names.map((name) => headers.get(name)),
     has: (headers) => names.map((name) => headers.has(name)),
@@ -74,10 +81,11 @@ describe('requestHeaders', () => {
   it.each(Object.entries(uses))(
     '%s sees what it would of a Headers that has them all',
     (_, use) => {
-      expect(use(headersOf(given))).toEqual(use(copied()));
-      const read = headersOf(given);
-      read.get('accept');
-      expect(use(read)).toEqual(use(copied()));
+      for (const [state, read] of Object.entries(states)) {
+        const headers = headersOf(given);
+        read(headers);
+        expect(use(headers), state).toEqual(use(copied()));
+      }
     },
   );
 
@@ -85,12 +93,36 @@ describe('requestHeaders', () => {
     expect(headersOf(given)).toBeInstanceOf(Headers);
     expect(headersOf(given)).toEqual(copied());
     expect(headersOf(given)).not.toEqual(new Headers({ accept: '*/*' }));
+    // With which Node.js passes them on faster.
+    expect(headersOf(given)[Symbol.iterator]).toBe(Headers.prototype.entries);
   });
 
-  it('refuses a name that is none, as Headers does', () => {
-    expect(() => headersOf(given).get('no name')).toThrow(TypeError);
-    expect(() => headersOf(given).has('')).toThrow(TypeError);
+  it('keeps them as they were, whatever changes in the request', () => {
+    for (const [state, read] of Object.entries(states)) {
+      const inRequest: IncomingHttpHeaders = { ...given };
+      const headers = headersOf(inRequest);
+      read(headers);
+      delete inRequest.authorization;
+      inRequest.accept = 'text/html';
+      inRequest['x-later'] = '1';
+      expect(headers.get('accept'), state).toBe('*/*');
+      expect(headers.has('x-later'), state).toBe(false);
+      expect(headers.get('authorization'), state).toBe('Bearer token');
+      expect([...headers], state).toEqual([...copied()]);
+    }
   });
+
+  it.each(['get', 'has'] as const)(
+    '%s refuses what is no name, as that of a Headers does',
+    (read) => {
+      const ask = (headers: Headers, ...args: string[]): unknown =>
+        Reflect.apply(headers[read], headers, args);
+      expect(() => ask(headersOf(given), 'no name')).toThrow(TypeError);
+      expect(() => ask(headersOf(given), '')).toThrow(TypeError);
+      // The sign for kelvin, which is a `k` in lower case.
+      expect(() => ask(headersOf({ k: '1' }), '\u212A')).toThrow(TypeError);
+    },
+  );
 
   it.each([
     // Both, so that an app doesn't take the client's for its own.
@@ -110,21 +142,62 @@ describe('requestHeaders', () => {
     expect(headersOf({ ...given, ...added }).has('x-id')).toBe(value !== null);
   });
 
-  it.skipIf('Bun' in globalThis || 'Deno' in globalThis)(
-    'reads one header without copying the others',
+  it.each([
+    ['a list', ['c=3', 'd=4'], ['c=3', 'd=4']],
+    ['text', 'c=3' as unknown as string[], ['c=3']],
+  ])('has the cookies to set from %s', (_, cookies, each) => {
+    const headers = headersOf({ ...given, 'set-cookie': cookies });
+    expect(headers.getSetCookie()).toEqual(each);
+    expect(headers.get('set-cookie')).toBe(each.join(', '));
+  });
+
+  it('takes, trims and refuses each character as Headers does', () => {
+    /** What it reads, or that it refuses to. */
+    const answer = (name: string, value: string, make: typeof headersOf) => {
+      try {
+        const headers = make({ [name]: value });
+        return [headers.get(name), headers.has(name)].join();
+      } catch (error) {
+        return (error as Error).name;
+      }
+    };
+    const plain = (headers: IncomingHttpHeaders) =>
+      new Headers(headers as Record<string, string>);
+    const different: string[] = [];
+    // Those of a byte, and some that a header can't have.
+    for (let code = 0; code < 0x180; code += 1) {
+      const character = String.fromCharCode(code);
+      for (const [name, value] of [
+        ['x-id', character],
+        ['x-id', `${character}a`],
+        ['x-id', `a${character}`],
+        ['x-id', `a${character}a`],
+        [`x${character}`, '1'],
+      ] as const) {
+        if (answer(name, value, headersOf) === answer(name, value, plain)) {
+          continue;
+        }
+        different.push(`${code.toString(16)}: ${inspect({ [name]: value })}`);
+      }
+    }
+    expect(different).toEqual([]);
+  });
+
+  it.skipIf(COPIES_AT_ONCE)(
+    'reads the others when Headers refuses one, however often all are asked for',
     () => {
-      const read: unknown[] = [];
-      const headers = headersOf(
-        new Proxy(given, {
-          get(target, name) {
-            read.push(name);
-            return Reflect.get(target, name) as unknown;
-          },
-        }),
-      );
-      expect(headers.get('authorization')).toBe('Bearer token');
-      expect(headers.has('x-none')).toBe(false);
-      expect(read).toEqual(['authorization', 'x-none']);
+      // As middleware may set it: Node.js takes none from a client.
+      const refused = { 'x-name': 'Łukasz', 'x-last': '1' };
+      const headers = headersOf({ ...given, ...refused });
+      for (let time = 0; time < 2; time += 1) {
+        expect(headers.get('authorization')).toBe('Bearer token');
+        expect(headers.get('x-last')).toBe('1');
+        expect(headers.has('x-none')).toBe(false);
+        expect(() => headers.get('x-name')).toThrow(TypeError);
+        expect(() => headers.has('x-name')).toThrow(TypeError);
+        expect(() => [...headers]).toThrow(TypeError);
+        expect(() => new Headers(headers)).toThrow(TypeError);
+      }
     },
   );
 

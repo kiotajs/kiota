@@ -1,34 +1,57 @@
 import type { IncomingHttpHeaders, IncomingMessage } from 'node:http';
+import { HEADER_NAME } from '../http/headers.js';
 
 /** `request`'s headers as a `Headers`: a repeated one has all its values. */
 export function requestHeaders(request: IncomingMessage): Headers {
-  if (IS_NODE) return new RequestHeaders(request.headers);
+  const given = request.headers;
+  if (IS_NODE) {
+    const names = Object.keys(given);
+    const values = textOf(names, given);
+    if (values !== undefined) return new RequestHeaders(names, values);
+  }
   const headers = new Headers();
-  copy(request.headers, headers);
-  return headers;
-}
-
-function copy(given: IncomingHttpHeaders, headers: Headers): void {
   for (const [name, value] of Object.entries(given)) {
     if (value === undefined) continue;
     for (const item of Array.isArray(value) ? value : [value]) {
       headers.append(name, item);
     }
   }
+  return headers;
 }
 
 /**
- * A request's headers. `get` and `has` read them where `node:http` has them,
- * and anything else first copies them all into the `Headers` that this is.
- * Most requests need one or two, and copying all that a browser sends takes
- * as long as the rest of what kiota does for a small request.
+ * The values of `names`, when all are text and every name is in lower case, as
+ * `node:http` has them. It lists those of `set-cookie`, and middleware may have
+ * set a number, or `X-User` beside the client's own `x-user`.
+ */
+function textOf(
+  names: readonly string[],
+  given: IncomingHttpHeaders,
+): string[] | undefined {
+  const values: string[] = [];
+  for (const name of names) {
+    const value = given[name];
+    if (typeof value !== 'string' || name !== name.toLowerCase()) {
+      return undefined;
+    }
+    values.push(value);
+  }
+  return values;
+}
+
+const { get, has, set } = Headers.prototype;
+
+/**
+ * A request's headers, as they were when this was made. `get` and `has` answer
+ * from those, and anything else first copies them all into the `Headers` that
+ * this is. Most requests need one or two, and copying all that a browser sends
+ * takes as long as the rest of what kiota does for a small request.
  */
 class RequestHeaders extends Headers {
-  /** What `node:http` read, until it is copied. */
-  #given: IncomingHttpHeaders | undefined;
+  /** What is yet to be copied. Two lists are quicker to make than a `Map`. */
+  #given: { names: readonly string[]; values: readonly string[] } | undefined;
 
   static {
-    const { get, has } = Headers.prototype;
     // Reading a member, such as to call it, copies them, and gives `Headers`'
     // own: Node.js passes on a `Headers` faster when it has its iterator.
     for (const name of Reflect.ownKeys(Headers.prototype)) {
@@ -44,7 +67,7 @@ class RequestHeaders extends Headers {
       });
     }
     // Not as methods of the class: Node's types have properties, which those
-    // can't override. Without a value, `Headers` answers, or refuses the name.
+    // can't override.
     Object.defineProperties(this.prototype, {
       get: {
         value(this: RequestHeaders, name: string) {
@@ -59,43 +82,56 @@ class RequestHeaders extends Headers {
     });
   }
 
-  constructor(given: IncomingHttpHeaders) {
+  constructor(names: readonly string[], values: readonly string[]) {
     super();
-    this.#given = given;
+    this.#given = { names, values };
   }
 
-  /** The value of `name`, when that takes no copy. Otherwise makes it, and leaves the answer to `Headers`. */
+  /**
+   * The value of `name`, when a `Headers` would have it as it is. When there is
+   * none, or they are copied, `Headers` has the answer. Otherwise copies them,
+   * for it to trim the value, or to refuse that or the name.
+   */
   #read(name: unknown): string | undefined {
     const given = this.#given;
     if (given === undefined) return undefined;
-    const lower = String(name).toLowerCase();
-    const value = given[lower];
-    // A copy changes some: the space that `node:http` leaves at the end when a
-    // repeated header is empty the last time, and what middleware may have set,
-    // such as a number, or another value under the same name in capitals.
-    const isText = value === undefined || typeof value === 'string';
-    if (isText && value?.trim() === value && !hasInCapitals(given, lower)) {
-      return value;
+    if (typeof name === 'string') {
+      const at = given.names.indexOf(name.toLowerCase());
+      if (at === -1) return undefined;
+      const value = given.values[at];
+      if (value !== undefined && HEADER_NAME.test(name) && isKept(value)) {
+        return value;
+      }
     }
     this.#copy();
     return undefined;
   }
 
+  /**
+   * Throws if `Headers` refuses one, which middleware may have set, and does
+   * so every time: they stay as given until all are copied.
+   */
   #copy(): void {
     const given = this.#given;
     if (given === undefined) return;
+    given.names.forEach((name, at) => {
+      set.call(this, name, given.values[at] ?? '');
+    });
     this.#given = undefined;
-    copy(given, this);
   }
 }
 
-/** Whether `given` has `name`, which is in lower case, in capitals too. */
-function hasInCapitals(given: IncomingHttpHeaders, name: string): boolean {
-  return Object.keys(given).some(
-    (other) =>
-      other.length === name.length &&
-      other !== name &&
-      other.toLowerCase() === name,
+/**
+ * Whether a `Headers` has `value` as it is, rather than trim or refuse it. A
+ * single pattern would take five times as long for a token or a long cookie.
+ */
+function isKept(value: string): boolean {
+  return (
+    value.trim() === value &&
+    !value.includes('\0') &&
+    !value.includes('\r') &&
+    !value.includes('\n') &&
+    !/[\u0100-\uffff]/.test(value)
   );
 }
 
