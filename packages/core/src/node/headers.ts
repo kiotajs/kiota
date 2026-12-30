@@ -39,7 +39,7 @@ function textOf(
   return values;
 }
 
-const { get, has, set } = Headers.prototype;
+const { entries, get, has, set } = Headers.prototype;
 
 /**
  * A request's headers, as they were when this was made. `get` and `has` answer
@@ -52,31 +52,50 @@ class RequestHeaders extends Headers {
   #given: { names: readonly string[]; values: readonly string[] } | undefined;
 
   static {
-    // Reading a member, such as to call it, copies them, and gives `Headers`'
-    // own: Node.js passes on a `Headers` faster when it has its iterator.
     for (const name of Reflect.ownKeys(Headers.prototype)) {
       const member = Reflect.getOwnPropertyDescriptor(Headers.prototype, name);
       const method: unknown = member?.value;
       if (typeof method !== 'function') continue;
       Object.defineProperty(this.prototype, name, {
-        get(this: RequestHeaders) {
+        ...member,
+        value(this: RequestHeaders, ...args: unknown[]): unknown {
           this.#copy();
-          return method;
+          return Reflect.apply(method, this, args);
         },
-        configurable: true,
       });
     }
+    const copyFirst = this.prototype[Symbol.iterator];
     // Not as methods of the class: Node's types have properties, which those
     // can't override.
     Object.defineProperties(this.prototype, {
+      // To pass for a `Headers`, such as where a test compares it with one.
+      constructor: { value: Headers },
       get: {
-        value(this: RequestHeaders, name: string) {
-          return this.#read(name) ?? get.call(this, name);
+        value(this: RequestHeaders, ...args: [string]) {
+          return this.#read(args[0]) ?? get.apply(this, args);
         },
       },
       has: {
-        value(this: RequestHeaders, name: string) {
-          return this.#read(name) !== undefined || has.call(this, name);
+        value(this: RequestHeaders, ...args: [string]) {
+          return this.#read(args[0]) !== undefined || has.apply(this, args);
+        },
+      },
+      // Node.js passes on a `Headers` faster when this is its own `entries`,
+      // which copies nothing, so asking for it does.
+      [Symbol.iterator]: {
+        get(this: object | undefined) {
+          // Of the prototype, or of nothing, as Vitest asks before it spies.
+          if (this === undefined || !(#given in this)) return copyFirst;
+          this.#copy();
+          return entries;
+        },
+        set(this: object, value: unknown) {
+          Object.defineProperty(this, Symbol.iterator, {
+            value,
+            writable: true,
+            enumerable: true,
+            configurable: true,
+          });
         },
       },
     });

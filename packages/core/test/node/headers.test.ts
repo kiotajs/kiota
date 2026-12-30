@@ -1,7 +1,7 @@
 import { IncomingMessage, type IncomingHttpHeaders } from 'node:http';
 import { Socket } from 'node:net';
 import { inspect } from 'node:util';
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 import { testLogger } from '@kiotajs/testing';
 import { Application } from '../../src/index.js';
 import { NodeEngine, requestHeaders } from '../../src/node/index.js';
@@ -119,6 +119,7 @@ describe('requestHeaders', () => {
         Reflect.apply(headers[read], headers, args);
       expect(() => ask(headersOf(given), 'no name')).toThrow(TypeError);
       expect(() => ask(headersOf(given), '')).toThrow(TypeError);
+      expect(() => ask(headersOf(given))).toThrow(TypeError);
       // The sign for kelvin, which is a `k` in lower case.
       expect(() => ask(headersOf({ k: '1' }), '\u212A')).toThrow(TypeError);
     },
@@ -200,6 +201,37 @@ describe('requestHeaders', () => {
       }
     },
   );
+
+  const methods = [
+    ...['get', 'has', 'set', 'append', 'delete', 'getSetCookie'],
+    ...['entries', 'keys', 'values', 'forEach'],
+  ].map((name): [PropertyKey, string] => [name, name]);
+  it.each([...methods, [Symbol.iterator, 'for...of'] as const])(
+    'lets a test replace %s, and watch it',
+    (name, use) => {
+      const replaced = headersOf(given);
+      const replacement = () => 'replaced';
+      expect(Reflect.set(replaced, name, replacement)).toBe(true);
+      expect(Reflect.get(replaced, name)).toBe(replacement);
+
+      const watched = headersOf(given);
+      const spy = vi.spyOn(watched, name as 'get');
+      expect(uses[use]?.(watched)).toEqual(uses[use]?.(copied()));
+      expect(spy).toHaveBeenCalled();
+    },
+  );
+
+  it('has every member that a Headers has', () => {
+    const prototype = Object.getPrototypeOf(headersOf(given)) as object;
+    // Its own, even one that a later Node.js adds: before they are copied, an
+    // inherited one would see no headers.
+    const inherited = Object.getOwnPropertyNames(Headers.prototype).filter(
+      (name) => !Object.hasOwn(prototype, name),
+    );
+    expect(inherited).toEqual([]);
+    expect(Reflect.get(prototype, 'constructor')).toBe(Headers);
+    expect(Reflect.get(prototype, Symbol.iterator)).toBeTypeOf('function');
+  });
 
   it('passes them all on to another server with fetch', async () => {
     const app = new Application(new NodeEngine(), {
