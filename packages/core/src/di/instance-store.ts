@@ -82,12 +82,12 @@ export class InstanceStore {
   }
 
   /**
-   * Takes ownership of `instance` if nothing owns it now. An object is
-   * disposed once, by the store that first created it, and never when it
-   * was registered as a value, even if a factory returns it.
+   * Takes ownership of `instance`, to dispose it with this store, if
+   * `Ownership` lets it. Never of one that was registered as a value, even
+   * if a factory returns it.
    */
   #adopt(instance: unknown, provider: FactoryProvider): void {
-    if (!this.context.ownership.claim(instance, provider.dispose)) return;
+    if (!this.context.ownership.claim(instance, provider)) return;
     if (isObject(instance) && this.#isOwnValue(instance)) return;
     this.#owned.push({ instance, provider });
   }
