@@ -70,8 +70,8 @@ also refuses what Node.js can't strip, such as `constructor(private readonly db:
       who sent a request, behind trusted proxies too)
     - `src/engine/contract.ts`: `HttpEngine`, `HttpExchange` and `HttpApp`, between the app and a server
     - `src/node/`, the entry `@kiotajs/core/node`: `engine.ts` (`NodeEngine`) and the parts of any engine on a `node:http`
-      server: `exchange.ts`, `server.ts` (listening), `connections.ts` (stopping), `send.ts`, `body.ts`, `message.ts` and
-      `stream.ts`
+      server: `exchange.ts`, `server.ts` (listening), `connections.ts` (stopping), `send.ts`, `headers.ts`, `body.ts`,
+      `message.ts` and `stream.ts`
     - `src/app/`: `log.ts` (`Logger`, `consoleLogger`), `config.ts` (`ConfigKey`, `readConfig`), `address.ts`,
       `stop-signal.ts`, and then:
     - `src/app/request/`, answering one request: `dispatcher.ts` (what an engine calls: finds the route), `source.ts`
