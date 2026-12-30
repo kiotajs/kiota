@@ -1,5 +1,12 @@
 # @kiotajs/express
 
+## 0.17.1
+
+### Patch Changes
+
+- Updated dependencies [[`97aa1a1`](https://github.com/kiotajs/kiota/commit/97aa1a179f073ee169aa53c4f42458bed2814f49), [`e119f0e`](https://github.com/kiotajs/kiota/commit/e119f0e925e4162ba64f41217c7e2cba444c9e0a), [`d39c79a`](https://github.com/kiotajs/kiota/commit/d39c79a5f3317d321a61398469798fa3ad0856ba), [`b724b1c`](https://github.com/kiotajs/kiota/commit/b724b1cca74ca1e8f60da594a6d5d2afd52ea219), [`5403e6e`](https://github.com/kiotajs/kiota/commit/5403e6ecfebdf5bb3058c730d2d612fdfe2b732c)]:
+  - @kiotajs/core@0.17.1
+
 ## 0.17.0
 
 ### Patch Changes

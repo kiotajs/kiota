@@ -1,5 +1,13 @@
 # @kiotajs/testing
 
+## 0.17.1
+
+### Patch Changes
+
+- [#98](https://github.com/kiotajs/kiota/pull/98) [`d7fc75f`](https://github.com/kiotajs/kiota/commit/d7fc75f9cb24aaff7060cd7202445d62cdcae7b4) Thanks [@augusito](https://github.com/augusito)! - `testClient` and `TestEngine` reject a request whose `json` is a value JSON can't hold, such as a function passed by mistake. It was sent with no body, so a test could pass for the wrong reason.
+- Updated dependencies [[`97aa1a1`](https://github.com/kiotajs/kiota/commit/97aa1a179f073ee169aa53c4f42458bed2814f49), [`e119f0e`](https://github.com/kiotajs/kiota/commit/e119f0e925e4162ba64f41217c7e2cba444c9e0a), [`d39c79a`](https://github.com/kiotajs/kiota/commit/d39c79a5f3317d321a61398469798fa3ad0856ba), [`b724b1c`](https://github.com/kiotajs/kiota/commit/b724b1cca74ca1e8f60da594a6d5d2afd52ea219), [`5403e6e`](https://github.com/kiotajs/kiota/commit/5403e6ecfebdf5bb3058c730d2d612fdfe2b732c)]:
+  - @kiotajs/core@0.17.1
+
 ## 0.17.0
 
 ### Minor Changes
