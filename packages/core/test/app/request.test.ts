@@ -131,6 +131,84 @@ describe('The request view on the call', () => {
   });
 
   it.each([
+    [
+      'hides symbols',
+      (target: Call, name: string | symbol): unknown =>
+        typeof name === 'symbol' ? undefined : Reflect.get(target, name),
+    ],
+    [
+      'wraps objects',
+      (target: Call, name: string | symbol): unknown => {
+        const value: unknown = Reflect.get(target, name);
+        return typeof value === 'object' && value !== null
+          ? new Proxy(value, {})
+          : value;
+      },
+    ],
+  ])('can be passed on as a Proxy that %s', async (_name, get) => {
+    const engine = new FakeEngine();
+    const read = (call: Call) => ({
+      path: call.path,
+      page: (call as Call & { page?: number }).page,
+    });
+    await using app = new Application(engine)
+      .intercept((call, next) => {
+        if (call.query.has('page')) {
+          Object.assign(call, { page: 2 });
+          // Can't change, so a Proxy that gives another value throws when it is read.
+          Object.defineProperty(call, 'fixed', { value: { page: 2 } });
+        }
+        return next.handle(new Proxy(call, { get }));
+      })
+      .post('/plain', read)
+      .post('/checked', { body }, read);
+    await app.start();
+    for (const path of ['/plain', '/checked']) {
+      const sent = { name: 'Ada' };
+      expect((await engine.send('POST', path, sent)).body).toEqual({ path });
+      expect((await engine.send('POST', `${path}?page=2`, sent)).body).toEqual({
+        path,
+        page: 2,
+      });
+    }
+  });
+
+  it('writes through a Proxy of it to a setter that an interceptor added', async () => {
+    const engine = new FakeEngine();
+    const write = (call: Call) => {
+      const mine = call as Call & { user: string };
+      mine.user = 'ada';
+      return mine.user;
+    };
+    await using app = new Application(engine)
+      .intercept((call, next) => {
+        Object.defineProperty(call, 'user', {
+          get(this: { stored?: string }) {
+            return this.stored;
+          },
+          set(this: { stored?: string }, value: string) {
+            this.stored = value;
+          },
+        });
+        const refuses = call.query.has('refuse');
+        return next.handle(
+          new Proxy(call, refuses ? { set: () => false } : {}),
+        );
+      })
+      .post('/plain', write)
+      .post('/checked', { body }, write);
+    await app.start();
+    for (const path of ['/plain', '/checked']) {
+      const sent = { name: 'Ada' };
+      expect((await engine.send('POST', path, sent)).body, path).toBe('ada');
+      await expect(
+        engine.send('POST', `${path}?refuse`, sent),
+        path,
+      ).rejects.toThrow(TypeError);
+    }
+  });
+
+  it.each([
     ['a Proxy of it', (call: Call) => new Proxy(call, {})],
     [
       'an object that inherits from it',
