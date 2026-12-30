@@ -1,5 +1,21 @@
 # @kiotajs/core
 
+## 0.17.1
+
+### Patch Changes
+
+- [#98](https://github.com/kiotajs/kiota/pull/98) [`97aa1a1`](https://github.com/kiotajs/kiota/commit/97aa1a179f073ee169aa53c4f42458bed2814f49) Thanks [@augusito](https://github.com/augusito)! - Binary bodies and streams sent with a success the route doesn't document no longer take the `contentType` of a `default` response that has a schema, since nothing checks that they are what it describes. A `reply(206, bytes)` could go out as `application/problem+json`.
+
+- [#98](https://github.com/kiotajs/kiota/pull/98) [`e119f0e`](https://github.com/kiotajs/kiota/commit/e119f0e925e4162ba64f41217c7e2cba444c9e0a) Thanks [@augusito](https://github.com/augusito)! - An object that a scope had as a value of its own is given back when later scopes get it from a pool. A scoped factory that returned it in the first scope left it marked as owned, so its `dispose` hook never ran for it again.
+
+- [#98](https://github.com/kiotajs/kiota/pull/98) [`d39c79a`](https://github.com/kiotajs/kiota/commit/d39c79a5f3317d321a61398469798fa3ad0856ba) Thanks [@augusito](https://github.com/augusito)! - On routes with a `body`, `query` or `params` schema, a `Proxy` of the call that hides symbols or wraps objects no longer fails the request with a `TypeError`. What the handler writes to a member with a getter and a setter goes through the proxy too: the value was lost.
+
+- [#101](https://github.com/kiotajs/kiota/pull/101) [`b724b1c`](https://github.com/kiotajs/kiota/commit/b724b1cca74ca1e8f60da594a6d5d2afd52ea219) Thanks [@augusito](https://github.com/augusito)! - On Node.js, reading one of a request's headers, such as `call.headers.get('authorization')`, no longer makes a `Headers` of them all first. A browser sends about 16: a `GET` from one to a route that checks a token takes almost a fifth less processor time.
+
+- [#98](https://github.com/kiotajs/kiota/pull/98) [`5403e6e`](https://github.com/kiotajs/kiota/commit/5403e6ecfebdf5bb3058c730d2d612fdfe2b732c) Thanks [@augusito](https://github.com/augusito)! - A scoped factory with a `dispose` hook that returns a singleton no longer disposes it. When the singleton had no way of its own to be disposed, the hook ran at the end of every scope, such as each request, so it closed a client that they all share.
+
+  **If you rely on such a hook** after each request, for example to commit a transaction or flush a buffer on a shared object, it no longer runs. Have the scoped factory return an object of its own, such as `{ db: r.get(Database) }`, whose hook runs at the end of every scope. Only 0.17.0 ran the hook for a singleton every time; earlier versions ran it once.
+
 ## 0.17.0
 
 ### Minor Changes
