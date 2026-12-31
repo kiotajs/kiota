@@ -48,6 +48,11 @@
       "allowedVersions": "<6.1"
     },
     {
+      "description": "Renovate gives these updates no release date, so their age check would stay pending forever (renovatebot/renovate#45236). It still waits a day before it proposes an action's new commit, and pnpm applies its own wait to the lock file.",
+      "matchUpdateTypes": ["digest", "pinDigest", "lockFileMaintenance"],
+      "minimumReleaseAgeBehaviour": "timestamp-optional"
+    },
+    {
       "groupName": "dev dependencies (non-major)",
       "matchDepTypes": ["devDependencies"],
       "matchUpdateTypes": ["minor", "patch"],
